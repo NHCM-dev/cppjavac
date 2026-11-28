@@ -243,7 +243,10 @@ namespace javac
         bool error = false;
         if (!compilerConfig.noOutput)
         {
-            error |= writeOutput();
+            if (!writeOutput())
+            {
+                error = true;
+            }
         }
         if (error)
         {
