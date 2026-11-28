@@ -43,7 +43,7 @@ namespace javac
         std::string errorAndWarning = " ";
         if (errorCount != 0)
         {
-            errorAndWarning += std::to_string(errorCount) + " error" + (errorCount > 0 ? "s" : "") + " generated";
+            errorAndWarning += std::to_string(errorCount) + " error" + (errorCount > 1 ? "s" : "") + " generated";
         }
         if (warningCount != 0)
         {
@@ -51,7 +51,7 @@ namespace javac
             {
                 errorAndWarning += " and ";
             }
-            errorAndWarning += std::to_string(warningCount) + " warning" + (errorCount > 0 ? "s" : "") + " generated";
+            errorAndWarning += std::to_string(warningCount) + " warning" + (errorCount > 1 ? "s" : "") + " generated";
         }
         if (errorAndWarning == " ")
         {
