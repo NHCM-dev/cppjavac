@@ -14,7 +14,7 @@ namespace javac
         {
             return;
         }
-        jcutils::printErrorBy("Compiler forced to terminate. " + errsWarnsStr());
+        jcutils::printErrorBy("Compiler forced to terminate." + errsWarnsStr());
     }
 
     void Compiler::noticeError(const std::string& error, std::string_view owner)
