@@ -82,6 +82,8 @@ namespace javac
             const ParserResult& parserResult);
         bool parseExperimental();
 
+        bool writeOutput();
+
         bool preProcess();
         bool postProcess();
 

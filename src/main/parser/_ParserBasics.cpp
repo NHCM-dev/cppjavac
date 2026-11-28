@@ -10,39 +10,166 @@
 
 namespace javac
 {
-    void Parser::recover(size_t start, bool leaveClosingBrace)
+    bool Parser::canStartRecoveryUnit(RecoveryContext context)
+    {
+        if (context == RecoveryContext::TopLevel || context == RecoveryContext::TypeMember
+            || context == RecoveryContext::Header)
+        {
+            if (checkTypeDecl() || lookAhead([this, context]
+            {
+                parseModifierFlags();
+                return checkTypeDecl() || (context != RecoveryContext::TypeMember
+                    && (checkKeyword(MODULE) || checkKeyword(OPEN)));
+            }))
+            {
+                return true;
+            }
+            if (context != RecoveryContext::TypeMember)
+            {
+                return checkKeyword(IMPORT) || checkKeyword(MODULE) || checkKeyword(OPEN);
+            }
+            return checkVariableDecl() || (checkKeyword() && flagTypeFromKeyword(*peek().keyword))
+                || (checkIdentifier() && peek(1).symbol == SymbolType::LParen)
+                || checkSymbol(SymbolType::LAngleBracket) || checkSymbol(SymbolType::LBrace);
+        }
+        if (context == RecoveryContext::ModuleDirective)
+        {
+            return checkKeyword(REQUIRES) || checkKeyword(EXPORTS) || checkKeyword(OPENS)
+                || checkKeyword(USES) || checkKeyword(PROVIDES);
+        }
+        if (checkTypeDecl() || checkVariableDecl() || checkSymbol(SymbolType::LBrace)
+            || checkSymbol(SymbolType::PlusPlus) || checkSymbol(SymbolType::MinusMinus)
+            || checkKeyword(THIS) || checkKeyword(SUPER) || checkKeyword(NEW) || checkKeyword(RETURN)
+            || checkKeyword(THROW) || checkKeyword(IF) || checkKeyword(FOR) || checkKeyword(WHILE)
+            || checkKeyword(DO) || checkKeyword(SWITCH) || checkKeyword(TRY) || checkKeyword(SYNCHRONIZED)
+            || checkKeyword(BREAK) || checkKeyword(CONTINUE) || checkKeyword(ASSERT) || checkKeyword(GOTO)
+            || checkKeyword(YIELD))
+        {
+            return true;
+        }
+
+        const auto next = peek(1).symbol;
+        return checkIdentifier() && (next == SymbolType::LParen || next == SymbolType::Dot
+            || next == SymbolType::LBracket || next == SymbolType::Colon || next == SymbolType::PlusPlus
+            || next == SymbolType::MinusMinus || (next >= SymbolType::Assign && next <= SymbolType::UnsignedRightShiftAssign));
+    }
+
+    void Parser::recover(size_t start, RecoveryContext context, const ParsingError* error)
     {
         const size_t failedAt = tokenPointer;
         tokenPointer = start;
         typeCloseRemainder.reset();
 
+        const bool enclosingBrace = context != RecoveryContext::TopLevel && context != RecoveryContext::Header;
+        const bool statement = context == RecoveryContext::Statement || context == RecoveryContext::SwitchGroup;
+        const auto expectedSymbol = [&](SymbolType symbol)
+        {
+            return error && error->type == ParserExceptionType::ExpectSymbol && !error->stringAsArgument.empty()
+                && error->stringAsArgument.front() == symbolSpelling(symbol);
+        };
+        const bool missingSemicolon = expectedSymbol(SymbolType::Semicolon);
+        const bool missingClosingParen = expectedSymbol(SymbolType::RParen);
+        const bool missingOpeningBrace = expectedSymbol(SymbolType::LBrace);
+        const bool missingTypeName = context == RecoveryContext::TopLevel && error
+            && error->type == ParserExceptionType::ExpectIdentifier;
         size_t braces = 0;
+        size_t parens = 0;
+        size_t brackets = 0;
+        size_t pendingDo = 0;
+        bool sawIf = false;
+        bool sawTry = false;
+
+        const auto continuesStatement = [&]
+        {
+            return statement && ((sawIf && checkKeyword(ELSE)) || (sawTry && (checkKeyword(CATCH) || checkKeyword(FINALLY)))
+                || (pendingDo > 0 && checkKeyword(WHILE)));
+        };
         while (!isAtEnd())
         {
-            if (matchSymbol(SymbolType::LBrace))
+            const bool atSurface = braces == 0 && parens == 0 && brackets == 0;
+            if (braces == 0 && tokenPointer > start && tokenPointer >= failedAt)
             {
+                if ((context == RecoveryContext::SwitchGroup && (checkKeyword(CASE) || checkKeyword(DEFAULT)))
+                    || (context == RecoveryContext::CatchClause && (checkKeyword(CATCH) || checkKeyword(FINALLY))))
+                {
+                    return;
+                }
+                if (atSurface && !continuesStatement())
+                {
+                    if ((context == RecoveryContext::Header || (tokenPointer == failedAt
+                        && (missingSemicolon || missingOpeningBrace || missingTypeName)))
+                        && canStartRecoveryUnit(context))
+                    {
+                        return;
+                    }
+                }
+            }
+
+            // Semicolons inside headers, arguments and nested bodies belong to the failed construct.
+            const auto symbol = peek().symbol;
+            bool boundary = false;
+            if (symbol == SymbolType::RBrace)
+            {
+                if (braces == 0)
+                {
+                    if (!enclosingBrace)
+                    {
+                        advance();
+                    }
+                    return;
+                }
+                --braces;
+                boundary = braces == 0 && parens == 0 && brackets == 0;
+            }
+            else if (symbol == SymbolType::LBrace)
+            {
+                // A block can begin where a malformed header omitted its closing parenthesis.
+                if (braces == 0 && parens == 1 && brackets == 0 && tokenPointer >= failedAt
+                    && (context == RecoveryContext::CatchClause || (missingClosingParen && tokenPointer == failedAt)))
+                {
+                    parens = 0;
+                }
                 ++braces;
             }
-            else if (checkSymbol(SymbolType::RBrace))
+            else if (braces == 0)
             {
-                if (braces == 0 && leaveClosingBrace)
+                if (symbol == SymbolType::LParen)       ++parens;
+                else if (symbol == SymbolType::RParen && parens > 0) --parens;
+                else if (symbol == SymbolType::LBracket) ++brackets;
+                else if (symbol == SymbolType::RBracket && brackets > 0) --brackets;
+                else if (atSurface && symbol == SymbolType::Semicolon) boundary = true;
+                else if (statement && atSurface)
                 {
-                    return;
-                }
-                advance();
-                if (braces == 0 || --braces == 0)
-                {
-                    return;
+                    sawIf |= checkKeyword(IF);
+                    sawTry |= checkKeyword(TRY);
+                    pendingDo += checkKeyword(DO);
                 }
             }
-            else if (braces == 0 && checkSymbol(SymbolType::Semicolon) && tokenPointer >= failedAt)
+
+            advance();
+            if (boundary && continuesStatement())
             {
-                advance();
+                if (checkKeyword(WHILE))
+                {
+                    --pendingDo;
+                }
+                continue;
+            }
+            if (boundary && symbol == SymbolType::RBrace)
+            {
+                // An initializer or anonymous body can be followed by more of the same declaration or expression.
+                const auto next = peek().symbol;
+                if (next == SymbolType::Comma || next == SymbolType::Dot || next == SymbolType::DoubleColon
+                    || next == SymbolType::LBracket || next == SymbolType::Question || next == SymbolType::Plus
+                    || next == SymbolType::Minus || next == SymbolType::Star || next == SymbolType::Slash
+                    || next == SymbolType::Percent || next == SymbolType::AmpersandAmpersand || next == SymbolType::PipePipe)
+                {
+                    continue;
+                }
+            }
+            if (boundary && (tokenPointer > failedAt || (symbol == SymbolType::RBrace && tokenPointer == failedAt)))
+            {
                 return;
-            }
-            else
-            {
-                advance();
             }
         }
     }

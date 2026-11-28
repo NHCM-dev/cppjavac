@@ -70,7 +70,7 @@ int main(int argc, char** argv)
     }
 
     javac::compiler = new javac::Compiler();
-    bool success = javac::compiler->run();
+    bool success = success = javac::compiler->run();
 
     delete javac::compiler;
     delete javac::config;

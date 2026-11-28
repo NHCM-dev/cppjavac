@@ -39,6 +39,7 @@ namespace javac
 
         bool verbose; // Print debug information during compile or no
         bool nowarn; // Disable warning
+        bool noOutput;
         std::set<JavacExtension> extensions;
 
         JavacConfig(
@@ -52,6 +53,7 @@ namespace javac
             LangLevel targetLangLevel,
             bool verbose,
             bool nowarn,
+            bool noOutput,
             std::set<JavacExtension> extensions = {}
         )
         : action(action),
@@ -64,6 +66,7 @@ namespace javac
           targetLangLevel(targetLangLevel),
           verbose(verbose),
           nowarn(nowarn),
+          noOutput(noOutput),
           extensions(std::move(extensions))
         {
         }

@@ -37,6 +37,7 @@ namespace javac
         LangLevel targetLangLevel = LangLevel::Eight;
         bool verbose = false;
         bool nowarn = false;
+        bool noOutput = false;
         std::set<JavacExtension> extensions;
 
         for (std::size_t i = 0; i < args.size(); ++i)
@@ -143,6 +144,12 @@ namespace javac
                 continue;
             }
 
+            if (argIs("--no-output"))
+            {
+                noOutput = true;
+                continue;
+            }
+
             if (argIs("--source"))
             {
                 if (sourceLangGiven)
@@ -238,7 +245,7 @@ namespace javac
         }
 
         return new JavacConfig(*action, srcPaths, outputDir, classPaths, encoding, debugs,
-            sourceLangLevel, targetLangLevel, verbose, nowarn, std::move(extensions));
+            sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, std::move(extensions));
     }
 
     std::set<DebugInfo> ConfigParser::parseDebugInfo(std::string_view value)

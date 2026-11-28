@@ -126,6 +126,37 @@ namespace javac
         return !hasError;
     }
 
+    bool Compiler::writeOutput()
+    {
+        bool error = false;
+        for (const auto& path2Bytes : compileRtData->filesToWrite)
+        {
+            int result = FileIOTool::writeFile(path2Bytes.first, path2Bytes.second);
+            switch (result)
+            {
+                case -2:
+                    error = true;
+                    noticeError("Failed to open or create file \"" + path2Bytes.first.string() + "\"");
+                    break;
+                case -1:
+                    error = true;
+                    noticeError("Failed to write to file \"" + path2Bytes.first.string() + "\"");
+                    break;
+                case 0:
+                    if (verbose())
+                    {
+                        jcutils::printDebugCustom("Successfully saved file \"" + path2Bytes.first.string() + "\"");
+                    }
+                    break;
+                default:
+                    error = true;
+                    noticeError("Unknown error occurred when trying to writing to file \"" + path2Bytes.first.string() + "\"");
+                    break;
+            }
+        }
+        return !error;
+    }
+
     bool Compiler::preProcess()
     {
         bool hasError = false;
@@ -210,38 +241,23 @@ namespace javac
         }
 
         bool error = false;
-        for (const auto& path2Bytes : compileRtData->filesToWrite)
+        if (!compilerConfig.noOutput)
         {
-            int result = FileIOTool::writeFile(path2Bytes.first, path2Bytes.second);
-            switch (result)
-            {
-                case -2:
-                    error = true;
-                    noticeError("Failed to open or create file \"" + path2Bytes.first.string() + "\"");
-                    break;
-                case -1:
-                    error = true;
-                    noticeError("Failed to write to file \"" + path2Bytes.first.string() + "\"");
-                    break;
-                case 0:
-                    if (verbose())
-                    {
-                        jcutils::printDebugCustom("Successfully saved file \"" + path2Bytes.first.string() + "\"");
-                    }
-                    break;
-                default:
-                    error = true;
-                    noticeError("Unknown error occurred when trying to writing to file \"" + path2Bytes.first.string() + "\"");
-                    break;
-            }
+            error |= writeOutput();
         }
         if (error)
         {
             return false;
         }
-        if (verbose())
+        if (compilerConfig.noOutput)
         {
-            jcutils::printInfoCustom("Saved " + std::to_string(compileRtData->filesToWrite.size()) + " file(s)", VERBOSE);
+            jcutils::printNoteCustom("Did not save " + std::to_string(compileRtData->filesToWrite.size()) + " file(s) because --no-output option is enabled");
+        } else
+        {
+            if (verbose())
+            {
+                jcutils::printInfoCustom("Saved " + std::to_string(compileRtData->filesToWrite.size()) + " file(s)", VERBOSE);
+            }
         }
         return true;
     }

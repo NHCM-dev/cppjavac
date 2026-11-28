@@ -36,21 +36,21 @@ namespace jcutils
     };
 
     using Color = PrintColor;
-    inline Color DEFAULT_COLOR = Color::Default;
-    inline Color OWNER_COLOR = Color::Default;
-    inline Color MESSAGE_COLOR = Color::BrightWhite;
-    inline Color PREFIX_COLOR = Color::Default;
-    inline Color INFO_COLOR = Color::BrightCyan;
-    inline Color DEBUG_COLOR = Color::BrightYellow;
-    inline Color SUCCESS_COLOR = Color::BrightGreen;
-    inline Color WARNING_COLOR = Color::Magenta;
-    inline Color ERROR_COLOR = Color::Red;
-    inline Color NOTE_COLOR = Color::BrightBlack;
-    inline Color REMARK_COLOR = Color::Blue;
-    inline Color FATAL_ERROR_COLOR = Color::Red;
+    inline constexpr Color DEFAULT_COLOR = Color::Default;
+    inline constexpr Color OWNER_COLOR = Color::Default;
+    inline constexpr Color MESSAGE_COLOR = Color::BrightWhite;
+    inline constexpr Color PREFIX_COLOR = Color::Default;
+    inline constexpr Color INFO_COLOR = Color::BrightCyan;
+    inline constexpr Color DEBUG_COLOR = Color::BrightBlack;
+    inline constexpr Color SUCCESS_COLOR = Color::BrightGreen;
+    inline constexpr Color WARNING_COLOR = Color::Magenta;
+    inline constexpr Color ERROR_COLOR = Color::Red;
+    inline constexpr Color NOTE_COLOR = Color::BrightYellow;
+    inline constexpr Color REMARK_COLOR = Color::Blue;
+    inline constexpr Color FATAL_ERROR_COLOR = Color::Red;
 
-    inline Color DIAGNOSTIC_PATH_COLOR = Color::BrightGreen;
-    inline Color DIAGNOSTIC_SITE_COLOR = Color::BrightCyan;
+    inline constexpr Color DIAGNOSTIC_PATH_COLOR = Color::BrightGreen;
+    inline constexpr Color DIAGNOSTIC_SITE_COLOR = Color::BrightCyan;
 
     void printDiagnosticHeader(std::string_view message, std::string_view owner,
         std::string_view path, std::string_view location, std::string_view severity, Color severityColor);

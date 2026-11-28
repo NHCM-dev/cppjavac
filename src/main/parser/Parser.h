@@ -105,8 +105,20 @@ namespace javac
          * @throw ParsingError if the current token cannot provide a closing angle bracket
          */
         void expectTypeClose();
-        // Skip the failed declaration or statement and leave the enclosing brace unread.
-        void recover(size_t start, bool leaveClosingBrace);
+        enum class RecoveryContext
+        {
+            TopLevel,
+            Header,
+            ModuleDirective,
+            TypeMember,
+            Statement,
+            CatchClause,
+            SwitchGroup
+        };
+
+        // Skip the failed declaration or statement and resume at the next boundary.
+        void recover(size_t start, RecoveryContext context, const ParsingError* error = nullptr);
+        bool canStartRecoveryUnit(RecoveryContext context);
 
         template<typename Check>
         bool lookAhead(Check check)
@@ -552,7 +564,7 @@ namespace javac
 
         void parseOrdinary();
         void parseModular();
-        void parseImports();
+        void parseImports(bool misplaced = false);
         ModuleDirective parseModuleDirective();
 
         void checkModifierConflicts(const std::vector<ModifierFlag>& modifiers, jcutils::ModifierDeclaration declaration);

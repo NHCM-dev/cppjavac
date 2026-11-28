@@ -182,7 +182,7 @@ namespace javac
             catch (const ParsingError& error)
             {
                 recordError(error);
-                recover(start, true);
+                recover(start, RecoveryContext::TypeMember, &error);
             }
         }
     }
@@ -352,6 +352,11 @@ namespace javac
                 decl.components.push_back(std::move(component));
                 if (varargs)
                 {
+                    if (checkSymbol(SymbolType::Comma) && peek(1).symbol != SymbolType::RParen)
+                    {
+                        throw ParsingError(ParserExceptionType::VarargsMustBeLast,
+                            ParserErrorFormat::VarargsRecordComponentMustBeLast, peek());
+                    }
                     break;
                 }
             } while (matchSymbol(SymbolType::Comma));
@@ -472,16 +477,6 @@ namespace javac
                     std::move(type),
                     typeStart,
                     name));
-        }
-
-        if (!checkSymbol(SymbolType::LBracket)
-            && !canBeAnnotation()
-            && !checkSymbol(SymbolType::Assign)
-            && !checkSymbol(SymbolType::Comma)
-            && !checkSymbol(SymbolType::Semicolon))
-        {
-            throw ParsingError(ParserExceptionType::InvalidClassMember,
-                ParserErrorFormat::InvalidClassMember, peek());
         }
 
         // <T> void method(), field declaration cannot start with <
@@ -965,6 +960,10 @@ namespace javac
             decls.push_back(std::move(parameter));
             if (isVarargs)
             {
+                if (checkSymbol(SymbolType::Comma) && peek(1).symbol != SymbolType::RParen)
+                {
+                    throw ParsingError(ParserExceptionType::VarargsMustBeLast, ParserErrorFormat::VarargsMustBeLast, peek());
+                }
                 break;
             }
         } while (matchSymbol(SymbolType::Comma));

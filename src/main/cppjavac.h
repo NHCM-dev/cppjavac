@@ -61,6 +61,8 @@ Options:
     -v, --verbose                  Print debug information while compiling
 
     --list-extensions              List available compiler extensions
+    --no-output                    Disable writing results to files as output
+
     --source <language level>      Set the source language level
     --target <language level>      Set the target class file level
     --encoding <encode>            Set the source file encoding

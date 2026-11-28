@@ -96,7 +96,7 @@ namespace javac
             catch (const ParsingError& error)
             {
                 recordError(error);
-                recover(start, false);
+                recover(start, RecoveryContext::Header, &error);
             }
         }
 
@@ -116,7 +116,7 @@ namespace javac
                 {
                     return checkVariableDecl() || checkKeyword(VOID) || checkSymbol(SymbolType::LAngleBracket);
                 }
-                recover(tokenPointer, false);
+                recover(tokenPointer, RecoveryContext::TopLevel);
             }
             return false;
         });
@@ -124,6 +124,12 @@ namespace javac
         bool hasMethod = false;
         while (!isAtEnd())
         {
+            if (checkKeyword(IMPORT))
+            {
+                parseImports(true);
+                continue;
+            }
+
             const auto start = tokenPointer;
             if (matchSymbol(SymbolType::Semicolon))
             {
@@ -143,7 +149,7 @@ namespace javac
             catch (const ParsingError& error)
             {
                 recordError(error);
-                recover(start, false);
+                recover(start, RecoveryContext::TopLevel, &error);
             }
         }
 
@@ -184,7 +190,7 @@ namespace javac
             catch (const ParsingError& error)
             {
                 recordError(error);
-                recover(directiveStart, true);
+                recover(directiveStart, RecoveryContext::ModuleDirective, &error);
             }
         }
         expectSymbol(SymbolType::RBrace);
@@ -197,19 +203,27 @@ namespace javac
         }
     }
 
-    void Parser::parseImports()
+    void Parser::parseImports(bool misplaced)
     {
         while (checkKeyword(IMPORT))
         {
             const auto start = tokenPointer;
             try
             {
-                compilationUnit.importDecls.push_back(parseImportDecl());
+                auto decl = parseImportDecl();
+                if (misplaced)
+                {
+                    recordError(ParsingError(ParserExceptionType::MisplacedImport, ParserErrorFormat::MisplacedImport, decl.range));
+                }
+                else
+                {
+                    compilationUnit.importDecls.push_back(std::move(decl));
+                }
             }
             catch (const ParsingError& error)
             {
                 recordError(error);
-                recover(start, false);
+                recover(start, RecoveryContext::Header, &error);
             }
         }
     }

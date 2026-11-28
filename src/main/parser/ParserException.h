@@ -138,6 +138,8 @@ namespace javac
 
         InstanceMemberNotAllowedInRecord,
         InvalidTokenStream,
+        MisplacedImport,
+        VarargsMustBeLast,
     };
 
     namespace ParserErrorFormat
@@ -236,6 +238,9 @@ namespace javac
         inline constexpr std::string_view InitializerNotAllowedForEnhancedFor = "An enhanced-for variable cannot have an initializer";
         inline constexpr std::string_view InstanceMemberNotAllowedInRecord = "A record cannot declare an instance field or initializer";
         inline constexpr std::string_view InvalidTokenStream = "Token stream contains invalid tokens";
+        inline constexpr std::string_view MisplacedImport = "An import declaration must precede type declarations";
+        inline constexpr std::string_view VarargsMustBeLast = "A variable-arity parameter must be last";
+        inline constexpr std::string_view VarargsRecordComponentMustBeLast = "A variable-arity record component must be last";
 
         inline constexpr std::string_view EndOfFile = "end of file";
         inline constexpr std::string_view CompactUnitRequiresMethod = "A compact compilation unit requires a method declaration";

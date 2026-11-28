@@ -107,7 +107,7 @@ namespace javac
             catch (const ParsingError& error)
             {
                 recordError(error);
-                recover(start, true);
+                recover(start, RecoveryContext::Statement, &error);
             }
             allowConstructorCall &= langLevelMeet(LangLevel::TwentyFive);
         }
@@ -211,7 +211,7 @@ namespace javac
 
         statement->range = expectKeyword(RETURN).range;
 
-        if (!checkSymbol(SymbolType::Semicolon))
+        if (!checkSymbol(SymbolType::Semicolon) && !checkSymbol(SymbolType::RBrace) && !isAtEnd())
         {
             statement->value = parseValue();
         }
@@ -414,9 +414,19 @@ namespace javac
             {
                 while (!isAtEnd() && !checkSymbol(SymbolType::RBrace) && !checkKeyword(CASE) && !checkKeyword(DEFAULT))
                 {
-                    Uptr<Statement> child = parseStatement(jcutils::StatementContext::Block);
-                    branch.range->end = child->range->end;
-                    branch.statements.push_back(std::move(child));
+                    const auto start = tokenPointer;
+                    try
+                    {
+                        Uptr<Statement> child = parseStatement(jcutils::StatementContext::Block);
+                        branch.range->end = child->range->end;
+                        branch.statements.push_back(std::move(child));
+                    }
+                    catch (const ParsingError& error)
+                    {
+                        recordError(error);
+                        recover(start, RecoveryContext::SwitchGroup, &error);
+                        branch.range->end = rangeFrom(start).end;
+                    }
                 }
             }
             else if (checkSymbol(SymbolType::LBrace))
@@ -571,10 +581,21 @@ namespace javac
         statement->tryBlock = parseBlock();
         statement->range->end = statement->tryBlock->range->end;
 
+        const bool hasCatch = checkKeyword(CATCH);
         while (checkKeyword(CATCH))
         {
-            statement->catches.push_back(parseCatchClause());
-            statement->range->end = statement->catches.back().range->end;
+            const auto start = tokenPointer;
+            try
+            {
+                statement->catches.push_back(parseCatchClause());
+                statement->range->end = statement->catches.back().range->end;
+            }
+            catch (const ParsingError& error)
+            {
+                recordError(error);
+                recover(start, RecoveryContext::CatchClause, &error);
+                statement->range->end = rangeFrom(start).end;
+            }
         }
 
         if (matchKeyword(FINALLY))
@@ -582,7 +603,7 @@ namespace javac
             statement->finallyBlock = parseBlock();
             statement->range->end = statement->finallyBlock->range->end;
         }
-        else if (statement->resources.empty() && statement->catches.empty())
+        else if (statement->resources.empty() && !hasCatch)
         {
             throw ParsingError(ParserExceptionType::ExpectCatchOrFinally,
                 ParserErrorFormat::ExpectCatchOrFinally, peek());
