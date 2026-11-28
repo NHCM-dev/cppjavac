@@ -4,6 +4,7 @@
 
 #ifndef CPPJAVAC_PARSERUTIL_H
 #define CPPJAVAC_PARSERUTIL_H
+#include <expected>
 #include <string_view>
 
 #include "ParserException.h"
@@ -12,28 +13,30 @@
 
 namespace jcutils
 {
+    enum class NumberLiteralError
+    {
+        Invalid,
+        OutOfRange
+    };
+
     /**
      * Parse a Java integer literal and return its signed value.
-     * @throw std::invalid_argument if entered string is invalid
-     * @throw std::out_of_range if the value is outside the literal's int or long range
      * @param str UTF-16 integer with an optional sign and l/L suffix
      * @return parsed int64_t result
      */
-    javac::jlong int64FromString(std::u16string_view str);
+    std::expected<javac::jlong, NumberLiteralError> int64FromString(std::u16string_view str);
     // Check the l/L suffix when a spelling is provided, otherwise check the int32_t range.
     bool int64IsLong(javac::jlong val, std::u16string_view spelling = {});
 
     /**
      * Parse a decimal or hexadecimal floating-point number as a double.
-     * @throw std::invalid_argument if str has invalid syntax
-     * @throw std::out_of_range if the value overflows or underflows to zero
      * @param str UTF-16 number with an optional sign and Java floating-point suffix
      * @return parsed double value
      */
-    javac::jdouble doubleFromString(std::u16string_view str);
+    std::expected<javac::jdouble, NumberLiteralError> doubleFromString(std::u16string_view str);
 
-    // Parse at float precision with the same syntax and exceptions as doubleFromString.
-    javac::jfloat floatFromString(std::u16string_view str);
+    // Parse at float precision with the same syntax and errors as doubleFromString.
+    std::expected<javac::jfloat, NumberLiteralError> floatFromString(std::u16string_view str);
 
     // Return true if the spelling is a Java floating-point literal with an f/F suffix.
     bool is32Float(std::u16string_view str);
@@ -100,8 +103,9 @@ namespace jcutils
 
     struct ModifierConflict
     {
-        javac::ParserExceptionType exception;
+        javac::ParserExceptionType type;
         std::optional<SourceRange> range;
+        std::optional<SourceRange> relatedRange;
     };
 
     // Duplicate errors take priority over access conflicts and declaration-specific conflicts.

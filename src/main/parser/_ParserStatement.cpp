@@ -70,7 +70,8 @@ namespace javac
         auto statement = makeUniq<ConstructorCallStatement>();
         if (!parseConstructorCallPrefix(*statement))
         {
-            throw parser_exception(ParserExceptionType::InvalidConstructorInvocation, peek());
+            throw ParsingError(ParserExceptionType::InvalidConstructorInvocation,
+                ParserErrorFormat::InvalidConstructorInvocation, peek());
         }
         statement->arguments = parseArguments();
         expectSymbol(SymbolType::Semicolon);
@@ -103,9 +104,9 @@ namespace javac
                     blockStatement->statements.push_back(parseStatement(jcutils::StatementContext::Block));
                 }
             }
-            catch (const parser_exception& error)
+            catch (const ParsingError& error)
             {
-                exceptions.push_back(error);
+                recordError(error);
                 recover(start, true);
             }
             allowConstructorCall &= langLevelMeet(LangLevel::TwentyFive);
@@ -146,7 +147,8 @@ namespace javac
         {
             if (peek(1).symbol != SymbolType::LParen)
             {
-                throw parser_exception(ParserExceptionType::ExpectLParenAfterFor, peek(1));
+                throw ParsingError(ParserExceptionType::ExpectLParenAfterFor,
+                    ParserErrorFormat::ExpectLParenAfterFor, peek(1));
             }
             if (lookAhead([this]
             {
@@ -372,7 +374,7 @@ namespace javac
         expectSymbol(SymbolType::LBrace);
         std::vector<SwitchCase> cases;
         const bool allowArrow = langLevelMeet(LangLevel::Fourteen);
-        std::optional<SymbolType> switchSeparator;
+        std::optional<Token> switchSeparator;
         while (checkKeyword(CASE) || checkKeyword(DEFAULT))
         {
             SwitchCase branch;
@@ -382,24 +384,33 @@ namespace javac
                 const Token& separator = peek();
                 if (!checkSymbol(SymbolType::Colon) && !(allowArrow && checkSymbol(SymbolType::Arrow)))
                 {
-                    throw parser_exception(allowArrow ? ParserExceptionType::ExpectColonOrArrow
-                        : ParserExceptionType::ExpectColon, separator);
+                    if (allowArrow)
+                    {
+                        throw ParsingError(ParserExceptionType::ExpectColonOrArrow,
+                            ParserErrorFormat::ExpectColonOrArrow, separator);
+                    }
+                    throw ParsingError(ParserExceptionType::ExpectColon,
+                        ParserErrorFormat::ExpectColon, separator);
                 }
-                if (switchSeparator && switchSeparator != separator.symbol)
+                if (switchSeparator && switchSeparator->symbol != separator.symbol)
                 {
-                    throw parser_exception(ParserExceptionType::ArrowColonMixUseInSwitch, separator);
+                    throw ParsingError(ParserExceptionType::ArrowColonMixUseInSwitch,
+                        ParserErrorFormat::ArrowColonMixUseInSwitch, separator.range, {*switchSeparator, separator});
                 }
 
-                switchSeparator = separator.symbol;
+                if (!switchSeparator)
+                {
+                    switchSeparator.emplace(separator);
+                }
                 advance();
                 if (!branch.range)
                 {
                     branch.range = branch.labels.front().range;
                 }
                 branch.range->end = separator.range.end;
-            } while (switchSeparator == SymbolType::Colon && (checkKeyword(CASE) || checkKeyword(DEFAULT)));
+            } while (switchSeparator->symbol == SymbolType::Colon && (checkKeyword(CASE) || checkKeyword(DEFAULT)));
 
-            if (switchSeparator == SymbolType::Colon)
+            if (switchSeparator->symbol == SymbolType::Colon)
             {
                 while (!isAtEnd() && !checkSymbol(SymbolType::RBrace) && !checkKeyword(CASE) && !checkKeyword(DEFAULT))
                 {
@@ -477,7 +488,7 @@ namespace javac
     {
         if (!extensionEnabled(JavacExtension::AllowGoto) && checkKeyword(GOTO))
         {
-            throw parser_exception(ParserExceptionType::GotoIsReserved, peek());
+            throw ParsingError(ParserExceptionType::GotoIsReserved, ParserErrorFormat::GotoIsReserved, peek());
         }
 
         Uptr<GotoStatement> statement = makeUniq<GotoStatement>();
@@ -573,7 +584,8 @@ namespace javac
         }
         else if (statement->resources.empty() && statement->catches.empty())
         {
-            throw parser_exception(ParserExceptionType::ExpectCatchOrFinally, peek());
+            throw ParsingError(ParserExceptionType::ExpectCatchOrFinally,
+                ParserErrorFormat::ExpectCatchOrFinally, peek());
         }
 
         return statement;
@@ -581,14 +593,15 @@ namespace javac
 
     TryResource Parser::parseTryResource()
     {
+        const auto resourceStart = tokenPointer;
         const Token start = peek();
         if (isAtEnd() || checkSymbol(SymbolType::Semicolon) || checkSymbol(SymbolType::RParen))
         {
-            throw parser_exception(ParserExceptionType::ExpectVarDeclarationOrVarReference, start);
+            throw ParsingError(ParserExceptionType::ExpectVarDeclarationOrVarReference,
+                ParserErrorFormat::ExpectVarDeclarationOrVarReference, start);
         }
 
         TryResource resource;
-        resource.range = start.range;
         if (checkVariableDecl())
         {
             resource.resourceDecl = parseVariableDecl({}, false, jcutils::VariableDeclContext::TryResource);
@@ -599,19 +612,22 @@ namespace javac
             if (!dynamic_cast<const NameExpr*>(resource.referenceExpr.get())
                 && !dynamic_cast<const FieldAccessExpr*>(resource.referenceExpr.get()))
             {
-                throw parser_exception(ParserExceptionType::ExpectVarDeclarationOrVarReference, start);
+                throw ParsingError(ParserExceptionType::ExpectVarDeclarationOrVarReference,
+                    ParserErrorFormat::ExpectVarDeclarationOrVarReference, start);
             }
         }
         else
         {
-            throw parser_exception(ParserExceptionType::ExpectVarDeclarationOrVarReference, start);
+            throw ParsingError(ParserExceptionType::ExpectVarDeclarationOrVarReference,
+                ParserErrorFormat::ExpectVarDeclarationOrVarReference, start);
         }
 
         if (!checkSymbol(SymbolType::Semicolon) && !checkSymbol(SymbolType::RParen))
         {
-            throw parser_exception(ParserExceptionType::ExpectRParenOrSemicolon, peek());
+            throw ParsingError(ParserExceptionType::ExpectRParenOrSemicolon,
+                ParserErrorFormat::ExpectRParenOrSemicolon, peek());
         }
-        resource.range->end = tokens().at(tokenPointer - 1).range.end;
+        resource.range = rangeFrom(resourceStart);
         return resource;
     }
 

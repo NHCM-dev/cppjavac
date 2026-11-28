@@ -117,6 +117,8 @@ namespace javac
         Arrow,                     // ->
     };
 
+    [[nodiscard]] std::string_view symbolSpelling(SymbolType symbol);
+
     // The entire spelling must match one symbol.
     [[nodiscard]] std::optional<SymbolType> findSymbol(std::string_view spelling);
     [[nodiscard]] std::optional<SymbolType> findSymbol(std::u16string_view spelling);

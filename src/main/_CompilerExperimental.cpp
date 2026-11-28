@@ -63,29 +63,13 @@ namespace javac
     bool Compiler::reportParsingErrorExperimental(const Path& file, std::u16string_view source,
         const ParserResult& parserResult)
     {
-        for (const auto& error : parserResult.exceptions)
+        for (const auto& error : parserResult.errors)
         {
-            std::string message = error.what();
-            if (message.empty())
-            {
-                switch (error.exception)
-                {
-                    case ParserExceptionType::ExpectSymbol: message = "Expected a symbol"; break;
-                    case ParserExceptionType::ExpectKeyword: message = "Expected a keyword"; break;
-                    case ParserExceptionType::ExpectIdentifier: message = "Expected an identifier"; break;
-                    case ParserExceptionType::InvalidClassMember: message = "Invalid class member declaration"; break;
-                    case ParserExceptionType::ConstructorNameMismatch: message = "Constructor name must match its class"; break;
-                    case ParserExceptionType::AbstractMethodInNonAbstractClass: message = "Abstract method requires an abstract class"; break;
-                    case ParserExceptionType::UnsupportedFieldInitializer: message = "Field initializer parsing is not implemented"; break;
-                    case ParserExceptionType::UnsupportedMemberTypeDeclaration: message = "Parsing this nested type is not implemented"; break;
-                    case ParserExceptionType::UnsupportedElementExpression: message = "Annotation expression parsing is not implemented"; break;
-                    default: message = "Parsing error (code " + std::to_string(static_cast<unsigned>(error.exception)) + ')';
-                }
-            }
+            auto message = error.message();
             jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error.range, source);
             compileRtData->errors.push_back(std::move(message));
         }
-        return !parserResult.exceptions.empty();
+        return !parserResult.errors.empty();
     }
 
     bool Compiler::parseExperimental()
@@ -95,7 +79,7 @@ namespace javac
         hasError |= !parse();
         for (const auto& [file, result] : compileRtData->parserResults)
         {
-            if (!result.exceptions.empty())
+            if (!result.errors.empty())
             {
                 continue;
             }

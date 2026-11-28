@@ -49,11 +49,8 @@ namespace javac
 
     SourceRange Parser::rangeFrom(size_t start) const
     {
-        SourceRange range = tokens().at(start).range;
-        if (tokenPointer > start)
-        {
-            range.end = tokens().at(tokenPointer - 1).range.end;
-        }
+        const auto begin = tokens().at(start).range.begin;
+        SourceRange range{begin, tokenPointer > start ? tokens().at(tokenPointer - 1).range.end : begin};
         if (typeCloseRemainder && typeCloseRemainder->first == tokenPointer)
         {
             range.end = typeCloseRemainder->second.range.begin;
@@ -154,7 +151,8 @@ namespace javac
         {
             return advance();
         }
-        throw parser_exception(ParserExceptionType::ExpectSymbol, peek());
+        throw ParsingError(ParserExceptionType::ExpectSymbol, ParserErrorFormat::ExpectSymbol,
+            peek(), {peek()}, {std::string(symbolSpelling(type))});
     }
 
     void Parser::expectTypeClose()
@@ -181,14 +179,16 @@ namespace javac
                 }
                 else
                 {
-                    begin.offsetInFile = *std::upper_bound(offsets.begin(), offsets.end(), begin.offsetInFile);
+                    const auto next = std::upper_bound(offsets.begin(), offsets.end(), begin.offsetInFile);
+                    begin.offsetInFile = next == offsets.end() ? remainder.range.end.offsetInFile : *next;
                 }
                 typeCloseRemainder.emplace(tokenPointer, std::move(remainder));
                 return;
             }
         }
 
-        throw parser_exception(ParserExceptionType::ExpectSymbol, token, "Expected '>'");
+        throw ParsingError(ParserExceptionType::ExpectSymbol, ParserErrorFormat::ExpectSymbol,
+            token, {token}, {std::string(symbolSpelling(SymbolType::RAngleBracket))});
     }
 
     bool Parser::checkKeyword() const
@@ -217,7 +217,8 @@ namespace javac
         {
             return advance();
         }
-        throw parser_exception(ParserExceptionType::ExpectKeyword, peek());
+        throw ParsingError(ParserExceptionType::ExpectKeyword, ParserErrorFormat::ExpectKeyword,
+            peek(), {peek()}, {std::string(keyword.getString())});
     }
 
     bool Parser::checkIdentifier() const
@@ -241,6 +242,7 @@ namespace javac
         {
             return advance();
         }
-        throw parser_exception(ParserExceptionType::ExpectIdentifier, peek());
+        throw ParsingError(ParserExceptionType::ExpectIdentifier, ParserErrorFormat::ExpectIdentifier,
+            peek(), {peek()});
     }
 }

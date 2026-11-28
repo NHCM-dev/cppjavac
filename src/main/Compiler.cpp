@@ -108,15 +108,15 @@ namespace javac
                 jcutils::printDebugCustom("Parsing file \"" + displayPath + "\"", PARSER);
             }
 
-            Parser parser = {std::move(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
-
             ParserResult result;
             try
             {
+                Parser parser = {std::move(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
                 result = parser.parse();
-            } catch (const parser_exception& error)
+            }
+            catch (const ParsingError& error)
             {
-                result.exceptions.push_back(error);
+                result.errors.push_back(error);
             }
 
             hasError |= reportParsingErrorExperimental(file, compileRtData->sourcesDisplay.at(file), result);

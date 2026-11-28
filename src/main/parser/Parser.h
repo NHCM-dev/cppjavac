@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "ParserException.h"
 #include "ParserUtil.h"
 #include "ast/ASTDef.h"
 #include "main/parser/ast/astdefs/Declarations.h"
@@ -20,7 +21,7 @@ namespace javac
     struct ParserResult
     {
         CompilationUnit compilationUnit;
-        std::vector<parser_exception> exceptions;
+        std::vector<ParsingError> errors;
     };
 
     /**
@@ -34,7 +35,7 @@ namespace javac
         const LangLevel sourceLangLevel;
 
         CompilationUnit compilationUnit = {};
-        std::vector<parser_exception> exceptions;
+        std::vector<ParsingError> errors;
 
 
         static CompilationUnitType decideType(const Path& filePath);
@@ -92,7 +93,7 @@ namespace javac
 
         /**
          * If current token match the given symbol, return the current token and advance, otherwise throw exception
-         * @throw parser_exception if the current token does not match the given type
+         * @throw ParsingError if the current token does not match the given type
          * @param type symbol type that needs to be matched
          * @return expected token
          */
@@ -101,7 +102,7 @@ namespace javac
          * Consume one closing angle bracket in a generic type.
          * If the current token starts with '>' and contains more characters,
          * leave the remaining symbol at the cursor.
-         * @throw parser_exception if the current token cannot provide a closing angle bracket
+         * @throw ParsingError if the current token cannot provide a closing angle bracket
          */
         void expectTypeClose();
         // Skip the failed declaration or statement and leave the enclosing brace unread.
@@ -112,13 +113,13 @@ namespace javac
         {
             const auto savedPointer = tokenPointer;
             const auto savedRemainder = typeCloseRemainder;
-            const auto savedExceptions = exceptions.size();
+            const auto savedErrors = errors.size();
             bool matched = false;
             try
             {
                 matched = check();
             }
-            catch (const parser_exception&)
+            catch (const ParsingError&)
             {
                 // A shared prefix can belong to a different production.
             }
@@ -128,9 +129,9 @@ namespace javac
             {
                 typeCloseRemainder.emplace(*savedRemainder);
             }
-            while (exceptions.size() > savedExceptions)
+            while (errors.size() > savedErrors)
             {
-                exceptions.pop_back();
+                errors.pop_back();
             }
             return matched;
         }
@@ -149,7 +150,7 @@ namespace javac
         bool matchKeyword(const JavaKeyword& keyword);
         /**
          * If current token match the given keyword, return the current token and advance, otherwise throw exception
-         * @throw parser_exception if the current token does not match the given keyword
+         * @throw ParsingError if the current token does not match the given keyword
          * @param keyword keyword that needs to be matched
          * @return expected token
          */
@@ -162,7 +163,7 @@ namespace javac
         bool matchIdentifier();
         /**
           * If current token is an identifier, return the current token and advance, otherwise throw exception
-          * @throw parser_exception if the current token is not an identifier
+          * @throw ParsingError if the current token is not an identifier
           * @return expected token
           */
         const Token& expectIdentifier();
@@ -176,14 +177,14 @@ namespace javac
 
         /**
          * Try parse a package declaration start from keyword "package"
-         * @throw parser_exception if any exception occurred during parsing
+         * @throw ParsingError if any exception occurred during parsing
          * @param annotations if there is any annotation need to be passed to the declaration
          * @return the constructed package declaration
          */
         PackageDecl parsePackageDecl(std::vector<Annotation> annotations = {});
         /**
          * Try parse an import declaration start from keyword "import"
-         * @throw parser_exception if any exception occurred during parsing
+         * @throw ParsingError if any exception occurred during parsing
          * @return the constructed import declaration
          */
         ImportDecl parseImportDecl();
@@ -202,7 +203,7 @@ namespace javac
             jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext);
         /**
          * Try parse class members within class
-         * @throws parser_exception if failed to parse any class member
+         * @throws ParsingError if failed to parse any class member
          * @param className name of the enclosing class
          * @param classContext current class context provided to member parsing
          * @param methodContext context for methods declared in the class body
@@ -215,7 +216,7 @@ namespace javac
         /**
          * Parse a field declaration after its type and first name have been consumed
          * This function will consume the semicolon at the end
-         * @throws parser_exception if the field declaration or its initializer is invalid
+         * @throws ParsingError if the field declaration or its initializer is invalid
          * @param modifiers parsed keyword modifiers and annotations
          * @param context context of the body containing the field declaration
          * @param type parsed type shared by all declarators
@@ -227,7 +228,7 @@ namespace javac
 
         /**
          * Parse a local variable declaration with one or more declarators
-         * @throws parser_exception if failed to parse the variable declaration
+         * @throws ParsingError if failed to parse the variable declaration
          * @param modifiers already parsed modifiers and annotations, or empty to parse them from the input
          * @param consumeSemiColon whether to consume the semicolon at the end
          * @param context syntactic context of the declaration
@@ -247,7 +248,7 @@ namespace javac
         /**
          * Parse parameters declaration in the parenthesis of a method declaration
          * Expect that a '(' token has been consumed. This function will consume a ')' token at the end
-         * @throws parser_exception if failed to parse parameters
+         * @throws ParsingError if failed to parse parameters
          * @return parsed method parameters
          */
         std::vector<Uptr<ParameterDecl>> parseMethodParameters(
@@ -285,13 +286,13 @@ namespace javac
 
         /**
          * Treat current token as basic literal (string, int, etc) and try to parse it
-         * @throw parser_exception if rhw token is not a valid basic literal
+         * @throw ParsingError if the token is not a valid basic literal
          * @return parsed basic literal
          */
         Uptr<Expr> parseBasicLiteral(bool negative = false);
          /**
          * Try to parse until construct a valid class literal (XXX.class) and return it
-         * @throw parser_exception if there is no class literal to parse start from now
+         * @throw ParsingError if there is no class literal to parse start from now
          * @return parsed class literal
          */
         Uptr<ClassLiteralExpr> parseClassLiteral();
@@ -300,7 +301,7 @@ namespace javac
          * Parse one statement expression: an assignment, an increment or decrement,
          * a method invocation, or a class instance creation expression.
          * Leave the following semicolon, comma or right parenthesis for the caller.
-         * @throws parser_exception if the expression is invalid or cannot be used as a statement
+         * @throws ParsingError if the expression is invalid or cannot be used as a statement
          * @return parsed expression
          */
         Uptr<Expr> parseStatementExpression();
@@ -350,7 +351,7 @@ namespace javac
         /**
          * Parse an expression quoted with (), current token is expected to be '('.
          * It is required to have a value within the parenthesis
-         * @throw parser_exception if there is nothing inside the parenthesis
+         * @throw ParsingError if there is nothing inside the parenthesis
          * @return parsed parenthesis expression
          */
         Uptr<ParenExpr> parseParenExpr();
@@ -392,7 +393,7 @@ namespace javac
          * Parse a new expression when its qualifier is resolved already.
          * The current token must be 'new'. For a qualified creation such as outer.new Inner(),
          * the caller consumes the qualifier and the dot first.
-         * @throw parser_exception if the class being initialized have invalid generic or invalid type
+         * @throw ParsingError if the class being initialized have invalid generic or invalid type
          * @param qualifier parsed enclosing instance expression, or nullptr for an unqualified creation
          * @return parsed class instance creation expression
          */
@@ -402,7 +403,7 @@ namespace javac
         /**
          * Parse an array creation expression starting at 'new'.
          * Consume the element type, annotated or unannotated dimensions, and any initializer.
-         * @throws parser_exception if the element type, dimensions or initializer are invalid
+         * @throws ParsingError if the element type, dimensions or initializer are invalid
          * @return parsed array creation expression
          */
         Uptr<NewArrayExpr> parseNewArrayExpr();
@@ -411,7 +412,7 @@ namespace javac
         /**
          * Parse 'instanceof' and its type or pattern, leaving the following token for the caller.
          * @param value parsed left operand
-         * @throws parser_exception if the type or pattern is invalid
+         * @throws ParsingError if the type or pattern is invalid
          * @return parsed instanceof expression
          */
         Uptr<InstanceOfExpr> parseInstanceOfExpr(Uptr<Expr> value);
@@ -419,7 +420,7 @@ namespace javac
         /**
          * Parse a lambda starting at its parameter name or opening parenthesis.
          * The caller identifies the lambda before calling this function.
-         * @throws parser_exception if the parameters, arrow or body are invalid
+         * @throws ParsingError if the parameters, arrow or body are invalid
          * @return parsed lambda with either an expression body or a block body
          */
         Uptr<LambdaExpr> parseLambdaExpr();
@@ -428,7 +429,7 @@ namespace javac
          * Supply exactly one of the expression qualifier and the type qualifier.
          * @param exprQualifier parsed expression or unresolved name before '::'
          * @param typeQualifier parsed type before '::'
-         * @throws parser_exception if the qualifier, type arguments or target are invalid
+         * @throws ParsingError if the qualifier, type arguments or target are invalid
          * @return parsed method or constructor reference
          */
         Uptr<MethodRefExpr> parseMethodRefExpr(Uptr<Expr> exprQualifier,
@@ -436,7 +437,7 @@ namespace javac
         /**
          * Parse a switch expression starting at 'switch', including its selector and cases.
          * Consume the closing brace of the switch body.
-         * @throws parser_exception if the selector or switch body is invalid
+         * @throws ParsingError if the selector or switch body is invalid
          * @return parsed switch expression
          */
         Uptr<SwitchExpr> parseSwitchExpr();
@@ -462,13 +463,13 @@ namespace javac
 
         /**
          * Parse code block start with '{' and end with '}'
-         * @throw parser_exception if the block is invalid
+         * @throw ParsingError if the block is invalid
          * @return parsed block statement
          */
         Uptr<BlockStatement> parseBlock(bool constructorBody = false);
         /**
        * Parse a single code statement
-       * @throw parser_exception if the statement is invalid
+       * @throw ParsingError if the statement is invalid
        * @return parsed statement
        */
         Uptr<Statement> parseStatement(jcutils::StatementContext context);
@@ -554,9 +555,15 @@ namespace javac
         void parseImports();
         ModuleDirective parseModuleDirective();
 
+        void checkModifierConflicts(const std::vector<ModifierFlag>& modifiers, jcutils::ModifierDeclaration declaration);
+        static void attachTypeAnnotations(TypeNode& type, std::vector<ModifierFlag>& modifiers);
+
+        void recordError(ParsingError error);
+        [[nodiscard]] std::vector<Token> tokensInRange(const SourceRange& range) const;
+
     public:
         /**
-         * @throws std::invalid_argument if the given token streams contains invalid tokens
+         * @throws ParsingError if the given token stream contains invalid tokens
          * @param inputStream Token streams which contains no invalid tokens
          * @param filePath path of source file
          */

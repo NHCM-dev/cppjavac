@@ -8,7 +8,6 @@
 #include <bit>
 #include <charconv>
 #include <limits>
-#include <set>
 
 #include "main/tool/EncodingTool.h"
 #include "main/util/MathUtil.h"
@@ -27,7 +26,7 @@ namespace jcutils
         return number;
     }
 
-    javac::jlong int64FromString(std::u16string_view str)
+    std::expected<javac::jlong, NumberLiteralError> int64FromString(std::u16string_view str)
     {
         const bool negative = str.starts_with(u'-');
         if (negative || str.starts_with(u'+'))
@@ -36,7 +35,7 @@ namespace jcutils
         }
         if (!isInteger(str))
         {
-            throw std::invalid_argument("Invalid integer literal");
+            return std::unexpected(NumberLiteralError::Invalid);
         }
 
         const bool wide = hasLongSuffix(str);
@@ -71,11 +70,11 @@ namespace jcutils
             : (wide ? std::numeric_limits<std::uint64_t>::max() : std::numeric_limits<std::uint32_t>::max());
         if (result.ec == std::errc::result_out_of_range || magnitude > limit)
         {
-            throw std::out_of_range("Integer literal out of range");
+            return std::unexpected(NumberLiteralError::OutOfRange);
         }
         if (result.ec != std::errc{} || result.ptr != end)
         {
-            throw std::invalid_argument("Invalid integer literal");
+            return std::unexpected(NumberLiteralError::Invalid);
         }
 
         // Non-decimal literals use the entire bit width of their declared type.
@@ -95,7 +94,7 @@ namespace jcutils
     }
 
     template<typename Float>
-    static Float floatingFromString(std::u16string_view str)
+    static std::expected<Float, NumberLiteralError> floatingFromString(std::u16string_view str)
     {
         const bool negative = str.starts_with(u'-');
         if (negative || str.starts_with(u'+'))
@@ -109,7 +108,7 @@ namespace jcutils
         });
         if (!decimalInteger && !isFloat(str))
         {
-            throw std::invalid_argument("Invalid floating-point number");
+            return std::unexpected(NumberLiteralError::Invalid);
         }
 
         if (str.ends_with(u'f') || str.ends_with(u'F') || str.ends_with(u'd') || str.ends_with(u'D'))
@@ -129,21 +128,21 @@ namespace jcutils
             hex ? std::chars_format::hex : std::chars_format::general);
         if (result.ec == std::errc::result_out_of_range)
         {
-            throw std::out_of_range("Floating-point literal out of range");
+            return std::unexpected(NumberLiteralError::OutOfRange);
         }
         if (result.ec != std::errc{} || result.ptr != end)
         {
-            throw std::invalid_argument("Invalid floating-point number");
+            return std::unexpected(NumberLiteralError::Invalid);
         }
         return negative ? -value : value;
     }
 
-    javac::jfloat floatFromString(std::u16string_view str)
+    std::expected<javac::jfloat, NumberLiteralError> floatFromString(std::u16string_view str)
     {
         return floatingFromString<javac::jfloat>(str);
     }
 
-    javac::jdouble doubleFromString(std::u16string_view str)
+    std::expected<javac::jdouble, NumberLiteralError> doubleFromString(std::u16string_view str)
     {
         return floatingFromString<javac::jdouble>(str);
     }
@@ -308,71 +307,77 @@ namespace jcutils
     std::optional<ModifierConflict> findModifierConflict(
         const std::vector<javac::ModifierFlag>& modifiers, ModifierDeclaration declaration)
     {
+        using enum javac::FlagType;
         using javac::FlagType;
         using javac::ParserExceptionType;
 
-        std::set<FlagType> flags;
-        const auto declarationConflict = [&]() -> std::optional<ParserExceptionType>
+        const auto isAccess = [](FlagType flag)
         {
-            switch (declaration)
-            {
-            case ModifierDeclaration::Class:
-                if ((flags.contains(FlagType::Abstract) && flags.contains(FlagType::Final))
-                    || flags.count(FlagType::Sealed) + flags.count(FlagType::NonSealed) + flags.count(FlagType::Final) > 1)
-                {
-                    return ParserExceptionType::ConflictingClassModifiers;
-                }
-                break;
-
-            case ModifierDeclaration::Field:
-                if (flags.contains(FlagType::Final) && flags.contains(FlagType::Volatile))
-                {
-                    return ParserExceptionType::ConflictingFieldModifiers;
-                }
-                break;
-
-            case ModifierDeclaration::Method:
-                if ((flags.contains(FlagType::Abstract)
-                        && (flags.contains(FlagType::Private) || flags.contains(FlagType::Static)
-                            || flags.contains(FlagType::Final) || flags.contains(FlagType::Synchronized)
-                            || flags.contains(FlagType::Native) || flags.contains(FlagType::Strictfp)
-                            || flags.contains(FlagType::Default)))
-                    || (flags.contains(FlagType::Native) && flags.contains(FlagType::Strictfp))
-                    || (flags.contains(FlagType::Default)
-                        && (flags.contains(FlagType::Static) || flags.contains(FlagType::Private))))
-                {
-                    return ParserExceptionType::ConflictingMethodModifiers;
-                }
-                break;
-
-            case ModifierDeclaration::Constructor:
-                break;
-            }
-            return std::nullopt;
+            return flag == Public || flag == Protected || flag == Private;
+        };
+        const auto isSealing = [](FlagType flag)
+        {
+            return flag == Sealed || flag == NonSealed || flag == Final;
+        };
+        const auto conflictsWithAbstractMethod = [](FlagType flag)
+        {
+            return flag == Private || flag == Static || flag == Final || flag == Synchronized
+                || flag == Native || flag == Strictfp || flag == Default;
+        };
+        const auto conflictsWithDefaultMethod = [](FlagType flag)
+        {
+            return flag == Static || flag == Private;
         };
 
         std::optional<ModifierConflict> accessConflict;
         std::optional<ModifierConflict> specificConflict;
-        for (const auto& modifier : modifiers)
+        for (auto current = modifiers.begin(); current != modifiers.end(); ++current)
         {
-            if (!modifier.flagType)
+            if (!current->flagType)
             {
                 continue;
             }
-            if (!flags.insert(*modifier.flagType).second)
+            const auto flag = *current->flagType;
+            for (auto previous = modifiers.begin(); previous != current; ++previous)
             {
-                return ModifierConflict{ParserExceptionType::DuplicateModifier, modifier.range};
-            }
-            if (!accessConflict
-                && flags.count(FlagType::Public) + flags.count(FlagType::Protected) + flags.count(FlagType::Private) > 1)
-            {
-                accessConflict = ModifierConflict{ParserExceptionType::ConflictingAccessModifiers, modifier.range};
-            }
-            if (!specificConflict)
-            {
-                if (const auto exception = declarationConflict())
+                if (!previous->flagType)
                 {
-                    specificConflict = ModifierConflict{*exception, modifier.range};
+                    continue;
+                }
+                const auto other = *previous->flagType;
+                const auto pair = [flag, other](FlagType first, FlagType second)
+                {
+                    return (flag == first && other == second) || (flag == second && other == first);
+                };
+                if (flag == other)
+                {
+                    return ModifierConflict{ParserExceptionType::DuplicateModifier,
+                        current->range, previous->range};
+                }
+                if (!accessConflict && isAccess(flag) && isAccess(other))
+                {
+                    accessConflict = ModifierConflict{ParserExceptionType::ConflictingAccessModifiers, current->range, previous->range};
+                }
+                if (!specificConflict)
+                {
+                    if (declaration == ModifierDeclaration::Class
+                        && (pair(Abstract, Final) || (isSealing(flag) && isSealing(other))))
+                    {
+                        specificConflict = ModifierConflict{ParserExceptionType::ConflictingClassModifiers, current->range, previous->range};
+                    }
+                    if (declaration == ModifierDeclaration::Field && pair(Final, Volatile))
+                    {
+                        specificConflict = ModifierConflict{ParserExceptionType::ConflictingFieldModifiers, current->range, previous->range};
+                    }
+                    if (declaration == ModifierDeclaration::Method
+                        && ((flag == Abstract && conflictsWithAbstractMethod(other))
+                            || (other == Abstract && conflictsWithAbstractMethod(flag))
+                            || pair(Native, Strictfp)
+                            || (flag == Default && conflictsWithDefaultMethod(other))
+                            || (other == Default && conflictsWithDefaultMethod(flag))))
+                    {
+                        specificConflict = ModifierConflict{ParserExceptionType::ConflictingMethodModifiers, current->range, previous->range};
+                    }
                 }
             }
         }

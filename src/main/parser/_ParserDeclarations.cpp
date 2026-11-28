@@ -5,6 +5,7 @@
 
 #include "ParserException.h"
 #include "ParserUtil.h"
+#include "main/tool/EncodingTool.h"
 
 namespace javac
 {
@@ -68,17 +69,16 @@ namespace javac
     {
         if (!checkTypeDecl())
         {
-            throw parser_exception(ParserExceptionType::InvalidTypeDeclaration, peek(), "Expected a type declaration");
+            throw ParsingError(ParserExceptionType::InvalidTypeDeclaration,
+                ParserErrorFormat::InvalidTypeDeclaration, peek());
         }
 
         if (const auto* invalid = jcutils::findInvalidClassModifier(modifiers, sourceLangLevel, context))
         {
-            throw parser_exception(ParserExceptionType::ModifierNotAllowedForClass, invalid->range);
+            throw ParsingError(ParserExceptionType::ModifierNotAllowedForClass,
+                ParserErrorFormat::ModifierNotAllowedForClass, invalid->range);
         }
-        if (const auto conflict = jcutils::findModifierConflict(modifiers, jcutils::ModifierDeclaration::Class))
-        {
-            throw parser_exception(conflict->exception, conflict->range);
-        }
+        checkModifierConflicts(modifiers, jcutils::ModifierDeclaration::Class);
 
         const bool normalClass = checkKeyword(CLASS);
         const bool normalInterface = checkKeyword(INTERFACE);
@@ -91,7 +91,8 @@ namespace javac
                 || (!(normalClass || normalInterface)
                     && (modifier.flagType == FlagType::Sealed || modifier.flagType == FlagType::NonSealed)))
             {
-                throw parser_exception(ParserExceptionType::ModifierNotAllowedForClass, modifier.range);
+                throw ParsingError(ParserExceptionType::ModifierNotAllowedForClass,
+                    ParserErrorFormat::ModifierNotAllowedForClass, modifier.range);
             }
         }
 
@@ -130,12 +131,24 @@ namespace javac
         std::vector<TypeNode> types;
         do
         {
-            const Token start = peek();
             auto type = parseTypeNode();
             if (!(invalidType == ParserExceptionType::CannotPermitsTo
                 ? jcutils::canPermit(type) : jcutils::canExtImplTo(type)))
             {
-                throw parser_exception(invalidType, start);
+                switch (invalidType)
+                {
+                    case ParserExceptionType::CannotExtendsTo:
+                        throw ParsingError(ParserExceptionType::CannotExtendsTo, ParserErrorFormat::CannotExtendsTo, type.range);
+                    case ParserExceptionType::CannotImplementsTo:
+                        throw ParsingError(ParserExceptionType::CannotImplementsTo, ParserErrorFormat::CannotImplementsTo, type.range);
+                    case ParserExceptionType::CannotPermitsTo:
+                        throw ParsingError(ParserExceptionType::CannotPermitsTo, ParserErrorFormat::CannotPermitsTo, type.range);
+                    case ParserExceptionType::InvalidThrowsType:
+                        throw ParsingError(ParserExceptionType::InvalidThrowsType, ParserErrorFormat::InvalidThrowsType, type.range);
+                    default:
+                        throw ParsingError(ParserExceptionType::ExpectTypeSpecification,
+                            ParserErrorFormat::ExpectTypeSpecification, type.range);
+                }
             }
             types.push_back(std::move(type));
         } while (matchSymbol(separator));
@@ -166,9 +179,9 @@ namespace javac
                 member->range = rangeFrom(start);
                 members.push_back(std::move(member));
             }
-            catch (const parser_exception& error)
+            catch (const ParsingError& error)
             {
-                exceptions.push_back(error);
+                recordError(error);
                 recover(start, true);
             }
         }
@@ -188,11 +201,11 @@ namespace javac
 
         if (matchKeyword(EXTENDS))
         {
-            const Token start = peek();
             decl.superClass = parseTypeNode();
             if (!jcutils::canExtImplTo(*decl.superClass))
             {
-                throw parser_exception(ParserExceptionType::CannotExtendsTo, start);
+                throw ParsingError(ParserExceptionType::CannotExtendsTo,
+                    ParserErrorFormat::CannotExtendsTo, decl.superClass->range);
             }
         }
         if (matchKeyword(IMPLEMENTS))
@@ -217,7 +230,8 @@ namespace javac
         const auto& start = expectKeyword(INTERFACE);
         if (context == jcutils::ClassDeclContext::Local && !langLevelMeet(LangLevel::Sixteen))
         {
-            throw parser_exception(ParserExceptionType::InvalidTypeDeclaration, start);
+            throw ParsingError(ParserExceptionType::InvalidTypeDeclaration,
+                ParserErrorFormat::LocalInterfaceRequiresJava16, start);
         }
         InterfaceDecl decl;
         decl.modifiers = std::move(modifiers);
@@ -245,7 +259,8 @@ namespace javac
         expectKeyword(INTERFACE);
         if (context == jcutils::ClassDeclContext::Local)
         {
-            throw parser_exception(ParserExceptionType::InvalidTypeDeclaration, start);
+            throw ParsingError(ParserExceptionType::InvalidTypeDeclaration,
+                ParserErrorFormat::LocalAnnotationDeclaration, start);
         }
         AnnotationDecl decl;
         decl.modifiers = std::move(modifiers);
@@ -260,7 +275,8 @@ namespace javac
         const auto& start = expectKeyword(ENUM);
         if (context == jcutils::ClassDeclContext::Local && !langLevelMeet(LangLevel::Sixteen))
         {
-            throw parser_exception(ParserExceptionType::InvalidTypeDeclaration, start);
+            throw ParsingError(ParserExceptionType::InvalidTypeDeclaration,
+                ParserErrorFormat::LocalEnumRequiresJava16, start);
         }
         EnumDecl decl;
         decl.modifiers = std::move(modifiers);
@@ -327,7 +343,8 @@ namespace javac
                 component.type = parseTypeNode({}, &component.varargs);
                 if (component.type.objectType == ObjectType::Void)
                 {
-                    throw parser_exception(ParserExceptionType::VoidAsTypeSpecification, typeStart);
+                    throw ParsingError(ParserExceptionType::VoidAsTypeSpecification,
+                        ParserErrorFormat::VoidAsTypeSpecification, typeStart);
                 }
                 component.name = expectIdentifier().content;
                 component.range = rangeFrom(start);
@@ -364,20 +381,24 @@ namespace javac
         {
             if (!modifiers.empty() || jcutils::isInterfaceBody(classContext) || compactUnit)
             {
-                throw parser_exception(ParserExceptionType::InvalidClassMember, peek());
+                throw ParsingError(ParserExceptionType::InvalidClassMember,
+                    ParserErrorFormat::InvalidClassMember, peek());
             }
             if (isStatic && restrictAnonymousStatics)
             {
-                throw parser_exception(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16, peek());
+                throw ParsingError(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16,
+                    ParserErrorFormat::StaticMemberInAnonymousClassBeforeJava16, peek());
             }
             if (isStatic && !langLevelMeet(LangLevel::Sixteen)
                 && (classContext == jcutils::ClassDeclContext::Member || classContext == jcutils::ClassDeclContext::Local))
             {
-                throw parser_exception(ParserExceptionType::StaticInitializerInMemberClass, peek());
+                throw ParsingError(ParserExceptionType::StaticInitializerInMemberClass,
+                    ParserErrorFormat::StaticInitializerInMemberClass, peek());
             }
             if (!isStatic && record)
             {
-                throw parser_exception(ParserExceptionType::InstanceMemberNotAllowedInRecord, peek());
+                throw ParsingError(ParserExceptionType::InstanceMemberNotAllowedInRecord,
+                    ParserErrorFormat::InstanceMemberNotAllowedInRecord, peek());
             }
             return parseInitializerDecl();
         }
@@ -392,7 +413,8 @@ namespace javac
         {
             if (restrictedStatic || (restrictAnonymousStatics && !checkKeyword(CLASS)))
             {
-                throw parser_exception(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16, peek());
+                throw ParsingError(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16,
+                    ParserErrorFormat::StaticMemberInAnonymousClassBeforeJava16, peek());
             }
             const auto context = jcutils::isInterfaceBody(classContext)
                 ? classContext : jcutils::ClassDeclContext::Member;
@@ -412,15 +434,18 @@ namespace javac
             const Token& name = expectIdentifier();
             if (isAnonymous)
             {
-                throw parser_exception(ParserExceptionType::ConstructorInAnonymousClass, name);
+                throw ParsingError(ParserExceptionType::ConstructorInAnonymousClass,
+                    ParserErrorFormat::ConstructorInAnonymousClass, name);
             }
             if (compactUnit)
             {
-                throw parser_exception(ParserExceptionType::ConstructorNotAllowedInContext, name);
+                throw ParsingError(ParserExceptionType::ConstructorNotAllowedInContext,
+                    ParserErrorFormat::ConstructorNotAllowedInContext, name);
             }
             if (name.content != className)
             {
-                throw parser_exception(ParserExceptionType::ConstructorNameMismatch, name);
+                throw ParsingError(ParserExceptionType::ConstructorNameMismatch, ParserErrorFormat::ConstructorNameMismatch,
+                    name, {name}, {EncodingTool::utf16ToUtf8(className)});
             }
             return makeUniq<ConstructorDecl>(parseConstructorDecl(std::move(modifiers), classContext,
                 std::move(typeParameters), name, compactConstructor));
@@ -437,7 +462,8 @@ namespace javac
         {
             if (restrictedStatic)
             {
-                throw parser_exception(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16, name);
+                throw ParsingError(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16,
+                    ParserErrorFormat::StaticMemberInAnonymousClassBeforeJava16, name);
             }
             return makeUniq<MethodDecl>(
                 parseMethodDecl(std::move(modifiers),
@@ -454,22 +480,26 @@ namespace javac
             && !checkSymbol(SymbolType::Comma)
             && !checkSymbol(SymbolType::Semicolon))
         {
-            throw parser_exception(ParserExceptionType::InvalidClassMember, peek());
+            throw ParsingError(ParserExceptionType::InvalidClassMember,
+                ParserErrorFormat::InvalidClassMember, peek());
         }
 
         // <T> void method(), field declaration cannot start with <
         if (!typeParameters.empty())
         {
-            throw parser_exception(ParserExceptionType::TypeParametersNotAllowedForField, prefixStart);
+            throw ParsingError(ParserExceptionType::TypeParametersNotAllowedForField,
+                ParserErrorFormat::TypeParametersNotAllowedForField, prefixStart);
         }
         // void method(), field declaration cannot have type void
         if (type.objectType == ObjectType::Void)
         {
-            throw parser_exception(ParserExceptionType::VoidAsTypeSpecification, typeStart);
+            throw ParsingError(ParserExceptionType::VoidAsTypeSpecification,
+                ParserErrorFormat::VoidAsTypeSpecification, typeStart);
         }
         if (record && !jcutils::haveModifier(modifiers, FlagType::Static))
         {
-            throw parser_exception(ParserExceptionType::InstanceMemberNotAllowedInRecord, name);
+            throw ParsingError(ParserExceptionType::InstanceMemberNotAllowedInRecord,
+                ParserErrorFormat::InstanceMemberNotAllowedInRecord, name);
         }
         return makeUniq<FieldDecl>(parseFieldDecl(std::move(modifiers), classContext, std::move(type), name));
     }
@@ -480,12 +510,10 @@ namespace javac
         FieldDecl fieldDecl;
         if (const auto* invalid = jcutils::findInvalidFieldModifier(modifiers, context))
         {
-            throw parser_exception(ParserExceptionType::ModifierNotAllowedForField, invalid->range);
+            throw ParsingError(ParserExceptionType::ModifierNotAllowedForField,
+                ParserErrorFormat::ModifierNotAllowedForField, invalid->range);
         }
-        if (const auto conflict = jcutils::findModifierConflict(modifiers, jcutils::ModifierDeclaration::Field))
-        {
-            throw parser_exception(conflict->exception, conflict->range);
-        }
+        checkModifierConflicts(modifiers, jcutils::ModifierDeclaration::Field);
         fieldDecl.modifiers = std::move(modifiers);
 
         fieldDecl.type = std::move(type);
@@ -494,7 +522,8 @@ namespace javac
             && !langLevelMeet(LangLevel::Sixteen) && jcutils::haveModifier(fieldDecl.modifiers, FlagType::Static);
         if (requiresConstantInitializer && !jcutils::haveModifier(fieldDecl.modifiers, FlagType::Final))
         {
-            throw parser_exception(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16, firstName);
+            throw ParsingError(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16,
+                ParserErrorFormat::StaticMemberInAnonymousClassBeforeJava16, firstName);
         }
 
         const Token* name = &firstName;
@@ -507,7 +536,8 @@ namespace javac
             if (requiresConstantInitializer && (fieldDecl.type.objectType == ObjectType::Array
                 || !variableDeclarator.dimensions.empty() || !checkSymbol(SymbolType::Assign)))
             {
-                throw parser_exception(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16, *name);
+                throw ParsingError(ParserExceptionType::StaticMemberInAnonymousClassBeforeJava16,
+                    ParserErrorFormat::StaticMemberInAnonymousClassBeforeJava16, *name);
             }
             if (matchSymbol(SymbolType::Assign))
             {
@@ -515,7 +545,8 @@ namespace javac
             }
             else if (jcutils::isInterfaceBody(context))
             {
-                throw parser_exception(ParserExceptionType::InterfaceFieldRequiresInitializer, peek());
+                throw ParsingError(ParserExceptionType::InterfaceFieldRequiresInitializer,
+                    ParserErrorFormat::InterfaceFieldRequiresInitializer, *name);
             }
             variableDeclarator.range = rangeFrom(start);
             fieldDecl.declarators.push_back(std::move(variableDeclarator));
@@ -554,11 +585,13 @@ namespace javac
             }
             if (modifier.flagType != FlagType::Final)
             {
-                throw parser_exception(ParserExceptionType::ModifierNotAllowedForLocalVariable, modifier.range);
+                throw ParsingError(ParserExceptionType::ModifierNotAllowedForLocalVariable,
+                    ParserErrorFormat::ModifierNotAllowedForLocalVariable, modifier.range);
             }
             if (seenFinal)
             {
-                throw parser_exception(ParserExceptionType::DuplicateModifier, modifier.range);
+                throw ParsingError(ParserExceptionType::DuplicateModifier,
+                    ParserErrorFormat::DuplicateModifier, modifier.range);
             }
             seenFinal = true;
         }
@@ -574,7 +607,8 @@ namespace javac
             declaration.type.range = advance().range;
             if (checkSymbol(SymbolType::LBracket) || canBeAnnotation())
             {
-                throw parser_exception(ParserExceptionType::ArrayDimensionInInferredVar, peek());
+                throw ParsingError(ParserExceptionType::ArrayDimensionInInferredVar,
+                    ParserErrorFormat::ArrayDimensionInInferredVar, peek());
             }
         }
         else
@@ -582,56 +616,63 @@ namespace javac
             declaration.type = parseTypeNode();
             if (declaration.type.objectType == ObjectType::Void)
             {
-                throw parser_exception(ParserExceptionType::VoidAsTypeSpecification, typeStart);
+                throw ParsingError(ParserExceptionType::VoidAsTypeSpecification,
+                    ParserErrorFormat::VoidAsTypeSpecification, typeStart);
             }
         }
 
         do
         {
+            const auto start = tokenPointer;
             VariableDeclarator declarator;
             const Token& name = allowUnnamedVariables() && checkKeyword(UNDERSCORE)
                 ? advance() : expectIdentifier();
-            declarator.range = name.range;
             declarator.name = name.content;
             const Token dimensionsStart = peek();
             declarator.dimensions = parseArrayDimension();
             if (inferred && !declarator.dimensions.empty())
             {
-                throw parser_exception(ParserExceptionType::ArrayDimensionInInferredVar,dimensionsStart);
+                throw ParsingError(ParserExceptionType::ArrayDimensionInInferredVar,
+                    ParserErrorFormat::ArrayDimensionInInferredVar, dimensionsStart);
             }
 
             if (tryResource && !declarator.dimensions.empty())
             {
-                throw parser_exception(ParserExceptionType::ArrayDimensionInTryResource,dimensionsStart);
+                throw ParsingError(ParserExceptionType::ArrayDimensionInTryResource,
+                    ParserErrorFormat::ArrayDimensionInTryResource, dimensionsStart);
             }
 
             if (checkSymbol(SymbolType::Assign))
             {
                 if (enhancedFor)
                 {
-                    throw parser_exception(ParserExceptionType::InitializerNotAllowedForEnhancedFor, peek());
+                    throw ParsingError(ParserExceptionType::InitializerNotAllowedForEnhancedFor,
+                        ParserErrorFormat::InitializerNotAllowedForEnhancedFor, peek());
                 }
                 advance();
                 if (inferred && checkSymbol(SymbolType::LBrace))
                 {
-                    throw parser_exception(ParserExceptionType::ArrayInitializerInInferredVar,peek());
+                    throw ParsingError(ParserExceptionType::ArrayInitializerInInferredVar,
+                        ParserErrorFormat::ArrayInitializerInInferredVar, peek());
                 }
                 declarator.initializer = parseVariableInitializer();
             }
             else if (tryResource)
             {
-                throw parser_exception(ParserExceptionType::ExpectAssign, peek());
+                throw ParsingError(ParserExceptionType::ExpectAssign, ParserErrorFormat::ExpectAssign, peek());
             }
             else if (inferred && !enhancedFor)
             {
-                throw parser_exception(ParserExceptionType::ExpectInitializerForInferredVar,name);
+                throw ParsingError(ParserExceptionType::ExpectInitializerForInferredVar,
+                    ParserErrorFormat::ExpectInitializerForInferredVar, name);
             }
 
-            declarator.range->end = tokens().at(tokenPointer - 1).range.end;
+            declarator.range = rangeFrom(start);
             declaration.declarators.push_back(std::move(declarator));
             if ((inferred || enhancedFor || tryResource) && checkSymbol(SymbolType::Comma))
             {
-                throw parser_exception(ParserExceptionType::MultipleVarDeclarations, peek());
+                throw ParsingError(ParserExceptionType::MultipleVarDeclarations,
+                    ParserErrorFormat::MultipleVarDeclarations, peek());
             }
         } while (matchSymbol(SymbolType::Comma));
 
@@ -660,17 +701,16 @@ namespace javac
         MethodDecl methodDecl;
         if (const auto* invalid = jcutils::findInvalidMethodModifier(modifiers, context, sourceLangLevel))
         {
-            throw parser_exception(ParserExceptionType::ModifierNotAllowedForMethod, invalid->range);
+            throw ParsingError(ParserExceptionType::ModifierNotAllowedForMethod,
+                ParserErrorFormat::ModifierNotAllowedForMethod, invalid->range);
         }
-        if (const auto conflict = jcutils::findModifierConflict(modifiers, jcutils::ModifierDeclaration::Method))
-        {
-            throw parser_exception(conflict->exception, conflict->range);
-        }
+        checkModifierConflicts(modifiers, jcutils::ModifierDeclaration::Method);
         const auto abstractModifier = std::ranges::find(modifiers, FlagType::Abstract, &ModifierFlag::flagType);
         const bool isAbstract = abstractModifier != modifiers.end();
         if (isAbstract && context == jcutils::MethodDeclContext::Normal)
         {
-            throw parser_exception(ParserExceptionType::AbstractMethodInNonAbstractClass, abstractModifier->range);
+            throw ParsingError(ParserExceptionType::AbstractMethodInNonAbstractClass,
+                ParserErrorFormat::AbstractMethodInNonAbstractClass, abstractModifier->range);
         }
 
         const bool annotationElement = context == jcutils::MethodDeclContext::WithinAnnotation;
@@ -687,7 +727,8 @@ namespace javac
         methodDecl.modifiers = std::move(modifiers);
         if (annotationElement && !typeParameters.empty())
         {
-            throw parser_exception(ParserExceptionType::TypeParametersNotAllowedForAnnotationElement, returnTypeStart);
+            throw ParsingError(ParserExceptionType::TypeParametersNotAllowedForAnnotationElement,
+                ParserErrorFormat::TypeParametersNotAllowedForAnnotationElement, returnTypeStart);
         }
         methodDecl.typeParameters = std::move(typeParameters);
         methodDecl.returnType = std::move(returnType);
@@ -698,12 +739,13 @@ namespace javac
         methodDecl.parameters = parseMethodParameters(&methodDecl.receiverParam);
         if (methodDecl.receiverParam && (annotationElement || isStatic || methodDecl.receiverParam->qualifier))
         {
-            throw parser_exception(ParserExceptionType::ReceiverParameterNotAllowed, methodDecl.receiverParam->range);
+            throw ParsingError(ParserExceptionType::ReceiverParameterNotAllowed,
+                ParserErrorFormat::ReceiverParameterNotAllowed, methodDecl.receiverParam->range);
         }
         if (annotationElement && !methodDecl.parameters.empty())
         {
-            throw parser_exception(ParserExceptionType::ExpectSymbol, firstParameter,
-                "Annotation elements cannot declare parameters");
+            throw ParsingError(ParserExceptionType::ExpectSymbol,
+                ParserErrorFormat::AnnotationElementHasParameters, firstParameter);
         }
 
         if (methodDecl.returnType.objectType != ObjectType::Void)
@@ -726,7 +768,8 @@ namespace javac
                     && (!classLiteralType || elementType.nameParts.back().typeArguments.size() != 1))
                 || returnType.dimensions.size() + methodDecl.returnDimensions.size() > 1)
             {
-                throw parser_exception(ParserExceptionType::InvalidAnnotationElementType, returnTypeStart);
+                throw ParsingError(ParserExceptionType::InvalidAnnotationElementType,
+                    ParserErrorFormat::InvalidAnnotationElementType, returnTypeStart);
             }
             if (matchKeyword(DEFAULT))
             {
@@ -758,18 +801,17 @@ namespace javac
     {
         if (jcutils::isInterfaceBody(context))
         {
-            throw parser_exception(ParserExceptionType::ConstructorNotAllowedInContext, name);
+            throw ParsingError(ParserExceptionType::ConstructorNotAllowedInContext,
+                ParserErrorFormat::ConstructorNotAllowedInContext, name);
         }
 
         ConstructorDecl methodDecl;
         if (const auto* invalid = jcutils::findInvalidConstructorModifier(modifiers))
         {
-            throw parser_exception(ParserExceptionType::ModifierNotAllowedForConstructor, invalid->range);
+            throw ParsingError(ParserExceptionType::ModifierNotAllowedForConstructor,
+                ParserErrorFormat::ModifierNotAllowedForConstructor, invalid->range);
         }
-        if (const auto conflict = jcutils::findModifierConflict(modifiers, jcutils::ModifierDeclaration::Constructor))
-        {
-            throw parser_exception(conflict->exception, conflict->range);
-        }
+        checkModifierConflicts(modifiers, jcutils::ModifierDeclaration::Constructor);
         methodDecl.modifiers = std::move(modifiers);
 
         methodDecl.typeParameters = std::move(typeParameters);
@@ -780,13 +822,15 @@ namespace javac
             && (jcutils::haveModifier(methodDecl.modifiers, FlagType::Public)
                 || jcutils::haveModifier(methodDecl.modifiers, FlagType::Protected)))
         {
-            throw parser_exception(ParserExceptionType::ModifierNotAllowedForConstructor, name);
+            throw ParsingError(ParserExceptionType::ModifierNotAllowedForConstructor,
+                ParserErrorFormat::ModifierNotAllowedForConstructor, name);
         }
         if (compact)
         {
             if (!methodDecl.typeParameters.empty())
             {
-                throw parser_exception(ParserExceptionType::InvalidClassMember, name);
+                throw ParsingError(ParserExceptionType::InvalidClassMember,
+                    ParserErrorFormat::InvalidClassMember, name);
             }
             methodDecl.body = parseBlock();
             return methodDecl;
@@ -798,7 +842,8 @@ namespace javac
         {
             if (context != jcutils::ClassDeclContext::Member || !receiver->qualifier)
             {
-                throw parser_exception(ParserExceptionType::ReceiverParameterNotAllowed, receiver->range);
+                throw ParsingError(ParserExceptionType::ReceiverParameterNotAllowed,
+                    ParserErrorFormat::ReceiverParameterNotAllowed, receiver->range);
             }
         }
 
@@ -841,7 +886,8 @@ namespace javac
                 {
                     if (seenFinal)
                     {
-                        throw parser_exception(ParserExceptionType::DuplicateFinalInParameterTypeSpecification,peek());
+                        throw ParsingError(ParserExceptionType::DuplicateFinalInParameterTypeSpecification,
+                            ParserErrorFormat::DuplicateFinalInParameterTypeSpecification, peek());
                     }
                     seenFinal = true;
                     ModifierFlag modifier;
@@ -865,28 +911,19 @@ namespace javac
             }
             if (lambda && inferredLambda && *inferredLambda != inferred)
             {
-                throw parser_exception(ParserExceptionType::InvalidInferredVariableDeclaration, typeStart);
+                throw ParsingError(ParserExceptionType::InvalidInferredVariableDeclaration,
+                    ParserErrorFormat::InvalidInferredVariableDeclaration, typeStart);
             }
             inferredLambda = inferred;
             if (parameter->type->objectType == ObjectType::Void)
             {
-                throw parser_exception(ParserExceptionType::VoidAsTypeSpecification,typeStart);
+                throw ParsingError(ParserExceptionType::VoidAsTypeSpecification,
+                    ParserErrorFormat::VoidAsTypeSpecification, typeStart);
             }
             if (checkKeyword(THIS) || (checkIdentifier() && peek(1).symbol == SymbolType::Dot
                 && peek(2).keyword == THIS))
             {
-                if (!receiver || !decls.empty() || *receiver || seenFinal || parameter->varargs
-                    || !jcutils::isActualClass(*parameter->type))
-                {
-                    throw parser_exception(ParserExceptionType::ReceiverParameterNotAllowed, rangeFrom(start));
-                }
                 ReceiverParameter parameterDecl;
-                parameterDecl.type = std::move(*parameter->type);
-                auto& annotations = parameterDecl.type.nameParts.front().annotations;
-                for (auto& modifier : parameter->modifiers)
-                {
-                    annotations.push_back(std::move(*modifier.annotation));
-                }
                 if (!checkKeyword(THIS))
                 {
                     parameterDecl.qualifier = expectIdentifier().content;
@@ -894,6 +931,14 @@ namespace javac
                 }
                 expectKeyword(THIS);
                 parameterDecl.range = rangeFrom(start);
+                if (!receiver || !decls.empty() || *receiver || seenFinal || parameter->varargs
+                    || !jcutils::isActualClass(*parameter->type))
+                {
+                    throw ParsingError(ParserExceptionType::ReceiverParameterNotAllowed,
+                        ParserErrorFormat::ReceiverParameterNotAllowed, parameterDecl.range);
+                }
+                parameterDecl.type = std::move(*parameter->type);
+                attachTypeAnnotations(parameterDecl.type, parameter->modifiers);
                 receiver->emplace(std::move(parameterDecl));
                 continue;
             }
@@ -907,7 +952,8 @@ namespace javac
 
             if (inferred && !parameter->dimensions.empty())
             {
-                throw parser_exception(ParserExceptionType::ArrayDimensionInInferredVar, rangeFrom(start));
+                throw ParsingError(ParserExceptionType::ArrayDimensionInInferredVar,
+                    ParserErrorFormat::ArrayDimensionInInferredVar, rangeFrom(start));
             }
             if (!lambda && extensionEnabled(JavacExtension::AllowDefaultParameters) && matchSymbol(SymbolType::Assign))
             {

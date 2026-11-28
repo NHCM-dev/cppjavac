@@ -68,6 +68,12 @@ namespace javac
         {SymbolType::Arrow, "->"},
     };
 
+    std::string_view symbolSpelling(SymbolType symbol)
+    {
+        const auto* match = std::ranges::find(symbolSpellings, symbol, &SymbolSpelling::type);
+        return match == std::end(symbolSpellings) ? std::string_view{} : match->spelling;
+    }
+
     template <typename Char>
     static std::optional<SymbolType> lookupSymbol(std::basic_string_view<Char> spelling)
     {
