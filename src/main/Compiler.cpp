@@ -202,13 +202,13 @@ namespace javac
                 }
             }
         }
+        if (hasError)
+        {
+            return false;
+        }
         if (compileRtData->filesToCompile.empty())
         {
             jcutils::printErrorBy("Missing files");
-            return false;
-        }
-        if (hasError)
-        {
             return false;
         }
         if (verbose())
@@ -220,24 +220,9 @@ namespace javac
 
     bool Compiler::postProcess()
     {
-        size_t errorCount = compileRtData->errors.size();
-        size_t warningCount = compileRtData->warnings.size();
-        std::string errorAndWarning;
-        if (errorCount != 0)
+        if (errsWarnsCount() > 0)
         {
-            errorAndWarning += std::to_string(errorCount) + " error" + (errorCount > 0 ? "s" : "") + " generated";
-        }
-        if (warningCount != 0)
-        {
-            if (errorCount != 0)
-            {
-                errorAndWarning += " and ";
-            }
-            errorAndWarning += std::to_string(warningCount) + " warning" + (errorCount > 0 ? "s" : "") + " generated";
-        }
-        if (!errorAndWarning.empty())
-        {
-            jcutils::printWarningBy(errorAndWarning);
+            jcutils::printWarningBy(errsWarnsStr());
         }
 
         bool error = false;

@@ -56,6 +56,8 @@ namespace javac
         void noticeError(const std::string& error, std::string_view owner = {});
         void noticeWarning(const std::string& warning);
 
+        size_t errsWarnsCount();
+        std::string errsWarnsStr();
 
         bool addParentPath(const Path& sourcePath, const Path& parentPath);
         Path* getParentPath(const Path& sourceFilePath);

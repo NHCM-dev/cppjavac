@@ -10,13 +10,11 @@ namespace javac
 {
     void Compiler::printTerminate()
     {
-        if (compileRtData->errors.empty() && compileRtData->warnings.empty())
+        if (errsWarnsCount() == 0)
         {
             return;
         }
-        jcutils::printErrorCustom("Compiler terminated. " +
-                std::to_string(compileRtData->errors.size()) + " errors occurred, " +
-                std::to_string(compileRtData->warnings.size()) + " warnings generated.");
+        jcutils::printErrorBy("Compiler forced to terminate. " + errsWarnsStr());
     }
 
     void Compiler::noticeError(const std::string& error, std::string_view owner)
@@ -31,6 +29,35 @@ namespace javac
             compileRtData->warnings.push_back(warning);
             jcutils::printWarningCustom(warning);
         }
+    }
+
+    size_t Compiler::errsWarnsCount()
+    {
+        return compileRtData->errors.size() + compileRtData->warnings.size();
+    }
+
+    std::string Compiler::errsWarnsStr()
+    {
+        size_t errorCount = compileRtData->errors.size();
+        size_t warningCount = compileRtData->warnings.size();
+        std::string errorAndWarning = " ";
+        if (errorCount != 0)
+        {
+            errorAndWarning += std::to_string(errorCount) + " error" + (errorCount > 0 ? "s" : "") + " generated";
+        }
+        if (warningCount != 0)
+        {
+            if (errorCount != 0)
+            {
+                errorAndWarning += " and ";
+            }
+            errorAndWarning += std::to_string(warningCount) + " warning" + (errorCount > 0 ? "s" : "") + " generated";
+        }
+        if (errorAndWarning == " ")
+        {
+            return {};
+        }
+        return errorAndWarning;
     }
 
     bool Compiler::addParentPath(const Path& sourcePath, const Path& parentPath)
