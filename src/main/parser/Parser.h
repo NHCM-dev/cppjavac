@@ -274,13 +274,25 @@ namespace javac
 
         Uptr<BinaryExpr> parseBinaryExpr();
 
-        Uptr<ArithmeticExpr> parseAdd();
-        Uptr<ArithmeticExpr> parseMinus();
-        Uptr<ArithmeticExpr> parseMultiply();
-        Uptr<ArithmeticExpr> parseSubtract();
-        Uptr<ArithmeticExpr> parseModulo();
+        Uptr<Expr> parseUnaryExpr();
 
-        Uptr<UnaryExpr> parseUnaryExpr();
+        Uptr<Expr> parseArithmeticExpr();
+        Uptr<Expr> parseMultiplicativeExpr();
+        Uptr<Expr> parseArithmeticOperand();
+
+        Uptr<IncDecExpr> parseIncDecExpr(Uptr<Expr> value = nullptr);
+        Uptr<Expr> parseAssignExpr();
+        Uptr<Expr> parseConditionalOperand();
+        Uptr<Expr> parseCompareExpr();
+        Uptr<Expr> parseRelationalExpr();
+        Uptr<Expr> parseLogicalExpr();
+        Uptr<Expr> parseLogicalAndExpr();
+        Uptr<Expr> parseBitwiseExpr();
+        Uptr<Expr> parseBitwiseXorExpr();
+        Uptr<Expr> parseBitwiseAndExpr();
+        Uptr<Expr> parseShiftExpr();
+
+        Uptr<ConditionalExpr> parseConditionalExpr(Uptr<Expr> condition);
 
         /**
          * Parse current token as a identifier

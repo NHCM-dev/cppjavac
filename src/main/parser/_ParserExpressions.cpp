@@ -339,40 +339,385 @@ namespace javac
 
     Uptr<BinaryExpr> Parser::parseBinaryExpr()
     {
-
+        //TODO: implement
     }
 
-
-    Uptr<ArithmeticExpr> Parser::parseAdd()
+    Uptr<Expr> Parser::parseArithmeticExpr()
     {
-
+        Uptr<Expr> left = parseMultiplicativeExpr();
+        while (checkSymbol(SymbolType::Plus) || checkSymbol(SymbolType::Minus))
+        {
+            const ArithmeticOp op = advance().symbol == SymbolType::Plus
+                ? ArithmeticOp::Add : ArithmeticOp::Minus;
+            Uptr<ArithmeticExpr> expr = makeUniq<ArithmeticExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseMultiplicativeExpr();
+            left = std::move(expr);
+        }
+        return left;
     }
 
-    Uptr<ArithmeticExpr> Parser::parseMinus()
+    Uptr<Expr> Parser::parseUnaryExpr()
     {
+        if (checkSymbol(SymbolType::PlusPlus) || checkSymbol(SymbolType::MinusMinus))
+        {
+            return parseIncDecExpr();
+        }
 
+        UnaryOp op;
+        if (matchSymbol(SymbolType::Plus))
+        {
+            op = UnaryOp::Plus;
+        }
+        else if (matchSymbol(SymbolType::Minus))
+        {
+            op = UnaryOp::Minus;
+        }
+        else if (matchSymbol(SymbolType::Bang))
+        {
+            op = UnaryOp::Not;
+        }
+        else if (matchSymbol(SymbolType::Tilde))
+        {
+            op = UnaryOp::Complement;
+        }
+        else
+        {
+            Uptr<Expr> value = parseArithmeticOperand();
+            while (checkSymbol(SymbolType::PlusPlus) || checkSymbol(SymbolType::MinusMinus))
+            {
+                value = parseIncDecExpr(std::move(value));
+            }
+            return value;
+        }
+
+        Uptr<UnaryExpr> expr = makeUniq<UnaryExpr>();
+        expr->op = op;
+        expr->operand = parseUnaryExpr();
+        return expr;
     }
 
-    Uptr<ArithmeticExpr> Parser::parseMultiply()
+    Uptr<Expr> Parser::parseMultiplicativeExpr()
     {
+        Uptr<Expr> left = parseUnaryExpr();
+        while (checkSymbol(SymbolType::Star)
+            || checkSymbol(SymbolType::Slash)
+            || checkSymbol(SymbolType::Percent))
+        {
+            const SymbolType symbol = *advance().symbol;
+            ArithmeticOp op = ArithmeticOp::Modulo;
+            if (symbol == SymbolType::Star)
+            {
+                op = ArithmeticOp::Multiply;
+            }
+            else if (symbol == SymbolType::Slash)
+            {
+                op = ArithmeticOp::Divide;
+            }
 
+            Uptr<ArithmeticExpr> expr = makeUniq<ArithmeticExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseUnaryExpr();
+            left = std::move(expr);
+        }
+        return left;
     }
 
-    Uptr<ArithmeticExpr> Parser::parseSubtract()
+    Uptr<Expr> Parser::parseArithmeticOperand()
     {
+        Uptr<Expr> value;
+        if (matchSymbol(SymbolType::LParen))
+        {
+            Uptr<ParenExpr> expr = makeUniq<ParenExpr>();
+            expr->expression = parseAssignExpr();
+            expectSymbol(SymbolType::RParen);
+            value = std::move(expr);
+        }
+        else if (checkKeyword(THIS))
+        {
+            value = parseThisExpr();
+        }
+        else if (checkKeyword(SUPER))
+        {
+            value = parseFieldAccessExpr(parseSuperExpr());
+        }
+        else if (checkIdentifier())
+        {
+            value = parseNameExpr();
+        }
+        else
+        {
+            value = parseBasicLiteral();
+        }
 
+        for (;;)
+        {
+            if (checkSymbol(SymbolType::Dot) && peek(1).canBeIdentifier)
+            {
+                value = parseFieldAccessExpr(std::move(value));
+            }
+            else if (checkSymbol(SymbolType::LBracket))
+            {
+                value = parseArrayAccessExpr(std::move(value));
+            }
+            else
+            {
+                return value;
+            }
+        }
     }
 
-    Uptr<ArithmeticExpr> Parser::parseModulo()
+    Uptr<IncDecExpr> Parser::parseIncDecExpr(Uptr<Expr> value)
     {
+        IncDecOp op;
+        if (matchSymbol(SymbolType::PlusPlus))
+        {
+            op = IncDecOp::PlusPlus;
+        }
+        else if (matchSymbol(SymbolType::MinusMinus))
+        {
+            op = IncDecOp::MinusMinus;
+        }
+        else
+        {
+            throw parser_exception(ParserExceptionType::ExpectIncDecSymbol, peek());
+        }
 
+        Uptr<IncDecExpr> expr = makeUniq<IncDecExpr>();
+        expr->op = op;
+        expr->isPostfix = static_cast<bool>(value);
+        expr->operand = expr->isPostfix ? std::move(value) : parseUnaryExpr();
+        return expr;
     }
 
-
-    Uptr<UnaryExpr> Parser::parseUnaryExpr()
+    Uptr<Expr> Parser::parseAssignExpr()
     {
+        Uptr<Expr> left = parseConditionalOperand();
+        const std::optional<SymbolType> symbol = peek().symbol;
+        if (!symbol)
+        {
+            return left;
+        }
+        AssignOp op;
+        switch (*symbol)
+        {
+            case SymbolType::Assign: op = AssignOp::Assign; break;
+            case SymbolType::PlusAssign: op = AssignOp::PlusAssign; break;
+            case SymbolType::MinusAssign: op = AssignOp::MinusAssign; break;
+            case SymbolType::StarAssign: op = AssignOp::StarAssign; break;
+            case SymbolType::SlashAssign: op = AssignOp::SlashAssign; break;
+            case SymbolType::PercentAssign: op = AssignOp::PercentAssign; break;
+            case SymbolType::AmpersandAssign: op = AssignOp::AmpersandAssign; break;
+            case SymbolType::PipeAssign: op = AssignOp::PipeAssign; break;
+            case SymbolType::CaretAssign: op = AssignOp::CaretAssign; break;
+            case SymbolType::LeftShiftAssign: op = AssignOp::LeftShiftAssign; break;
+            case SymbolType::RightShiftAssign: op = AssignOp::RightShiftAssign; break;
+            case SymbolType::UnsignedRightShiftAssign: op = AssignOp::UnsignedRightShiftAssign; break;
+            default: return left;
+        }
 
+        if (!dynamic_cast<const NameExpr*>(left.get())
+            && !dynamic_cast<const FieldAccessExpr*>(left.get())
+            && !dynamic_cast<const ArrayAccessExpr*>(left.get()))
+        {
+            throw parser_exception(ParserExceptionType::InvalidAssignmentTarget, peek());
+        }
+        advance();
+
+        Uptr<AssignExpr> expr = makeUniq<AssignExpr>();
+        expr->op = op;
+        expr->left = std::move(left);
+        expr->right = parseAssignExpr();
+        return expr;
     }
+
+    Uptr<Expr> Parser::parseConditionalOperand()
+    {
+        Uptr<Expr> condition = parseLogicalExpr();
+        if (checkSymbol(SymbolType::Question))
+        {
+            return parseConditionalExpr(std::move(condition));
+        }
+        return condition;
+    }
+
+    Uptr<Expr> Parser::parseLogicalExpr()
+    {
+        Uptr<Expr> left = parseLogicalAndExpr();
+        while (matchSymbol(SymbolType::PipePipe))
+        {
+            const LogicalOp op = LogicalOp::Or;
+            Uptr<LogicalExpr> expr = makeUniq<LogicalExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseLogicalAndExpr();
+            left = std::move(expr);
+        }
+        return left;
+    }
+
+    Uptr<Expr> Parser::parseLogicalAndExpr()
+    {
+        Uptr<Expr> left = parseBitwiseExpr();
+        while (matchSymbol(SymbolType::AmpersandAmpersand))
+        {
+            const LogicalOp op = LogicalOp::And;
+            Uptr<LogicalExpr> expr = makeUniq<LogicalExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseBitwiseExpr();
+            left = std::move(expr);
+        }
+        return left;
+    }
+
+    Uptr<Expr> Parser::parseBitwiseExpr()
+    {
+        Uptr<Expr> left = parseBitwiseXorExpr();
+        while (matchSymbol(SymbolType::Pipe))
+        {
+            const BitwiseOp op = BitwiseOp::Or;
+            Uptr<BitwiseExpr> expr = makeUniq<BitwiseExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseBitwiseXorExpr();
+            left = std::move(expr);
+        }
+        return left;
+    }
+
+    Uptr<Expr> Parser::parseBitwiseXorExpr()
+    {
+        Uptr<Expr> left = parseBitwiseAndExpr();
+        while (matchSymbol(SymbolType::Caret))
+        {
+            const BitwiseOp op = BitwiseOp::Xor;
+            Uptr<BitwiseExpr> expr = makeUniq<BitwiseExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseBitwiseAndExpr();
+            left = std::move(expr);
+        }
+        return left;
+    }
+
+    Uptr<Expr> Parser::parseBitwiseAndExpr()
+    {
+        Uptr<Expr> left = parseCompareExpr();
+        while (matchSymbol(SymbolType::Ampersand))
+        {
+            const BitwiseOp op = BitwiseOp::And;
+            Uptr<BitwiseExpr> expr = makeUniq<BitwiseExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseCompareExpr();
+            left = std::move(expr);
+        }
+        return left;
+    }
+
+    Uptr<Expr> Parser::parseCompareExpr()
+    {
+        Uptr<Expr> left = parseRelationalExpr();
+        for (;;)
+        {
+            const std::optional<SymbolType> symbol = peek().symbol;
+            if (!symbol)
+            {
+                return left;
+            }
+            CompareOp op;
+            switch (*symbol)
+            {
+                case SymbolType::EqualEqual: op = CompareOp::Equal; break;
+                case SymbolType::BangEqual: op = CompareOp::NotEqual; break;
+                default: return left;
+            }
+            advance();
+            Uptr<CompareExpr> expr = makeUniq<CompareExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseRelationalExpr();
+            left = std::move(expr);
+        }
+    }
+
+    Uptr<Expr> Parser::parseRelationalExpr()
+    {
+        Uptr<Expr> left = parseShiftExpr();
+        for (;;)
+        {
+            if (checkKeyword(INSTANCEOF))
+            {
+                left = parseInstanceOfExpr(std::move(left));
+                continue;
+            }
+            const std::optional<SymbolType> symbol = peek().symbol;
+            if (!symbol)
+            {
+                return left;
+            }
+            CompareOp op;
+            switch (*symbol)
+            {
+                case SymbolType::LAngleBracket: op = CompareOp::Less; break;
+                case SymbolType::LessEqual: op = CompareOp::LessEqual; break;
+                case SymbolType::RAngleBracket: op = CompareOp::Greater; break;
+                case SymbolType::GreaterEqual: op = CompareOp::GreaterEqual; break;
+                default: return left;
+            }
+            advance();
+            Uptr<CompareExpr> expr = makeUniq<CompareExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseShiftExpr();
+            left = std::move(expr);
+        }
+    }
+
+    Uptr<Expr> Parser::parseShiftExpr()
+    {
+        Uptr<Expr> left = parseArithmeticExpr();
+        for (;;)
+        {
+            const std::optional<SymbolType> symbol = peek().symbol;
+            if (!symbol)
+            {
+                return left;
+            }
+            ShiftOp op;
+            switch (*symbol)
+            {
+                case SymbolType::LeftShift: op = ShiftOp::Left; break;
+                case SymbolType::RightShift: op = ShiftOp::Right; break;
+                case SymbolType::UnsignedRightShift: op = ShiftOp::UnsignedRight; break;
+                default: return left;
+            }
+            advance();
+            Uptr<ShiftExpr> expr = makeUniq<ShiftExpr>();
+            expr->op = op;
+            expr->left = std::move(left);
+            expr->right = parseArithmeticExpr();
+            left = std::move(expr);
+        }
+    }
+
+    Uptr<ConditionalExpr> Parser::parseConditionalExpr(Uptr<Expr> condition)
+    {
+        Uptr<ConditionalExpr> expr = makeUniq<ConditionalExpr>();
+
+        expr->condition = std::move(condition);
+
+        expectSymbol(SymbolType::Question);
+        expr->whenTrue = parseAssignExpr();
+        expectSymbol(SymbolType::Colon);
+        expr->whenFalse = parseConditionalOperand();
+
+        return expr;
+    }
+
 
     Uptr<NameExpr> Parser::parseNameExpr()
     {
@@ -433,7 +778,7 @@ namespace javac
 
         expectSymbol(SymbolType::LBracket);
 
-        expr->indexExpr = parseValue();
+        expr->indexExpr = parseAssignExpr();
 
         expectSymbol(SymbolType::RBracket);
 
@@ -838,14 +1183,14 @@ namespace javac
             {
                 TypeNode type;
                 const Expr* qualifier = expr->exprQualifier.get();
-                while (const FieldAccessExpr* field = dynamic_cast<const FieldAccessExpr*>(qualifier))
+                while (const auto* field = dynamic_cast<const FieldAccessExpr*>(qualifier))
                 {
                     TypeNamePart part;
                     part.name = field->name;
                     type.nameParts.push_back(std::move(part));
                     qualifier = field->receiver.get();
                 }
-                const NameExpr* name = dynamic_cast<const NameExpr*>(qualifier);
+                const auto* name = dynamic_cast<const NameExpr*>(qualifier);
                 if (!name)
                 {
                     throw parser_exception(ParserExceptionType::InvalidMethodReference, peek());

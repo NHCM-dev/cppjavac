@@ -35,6 +35,11 @@ namespace javac
         ExpectCatchOrFinally,
         ExpectStatementExpression,
         ExpectTypeSpecification,
+        ExpectShiftSymbol,
+        ExpectBitwiseSymbol,
+        ExpectLogicalSymbol,
+        ExpectIncDecSymbol,
+        InvalidAssignmentTarget,
 
         MultipleExtends,
         MultipleImplements,
