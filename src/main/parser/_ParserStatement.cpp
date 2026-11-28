@@ -8,34 +8,114 @@ namespace javac
 {
     Uptr<ExprStatement> Parser::parseExprStatement()
     {
-        //TODO: Implement
+        const auto start = tokenPointer;
+        auto statement = makeUniq<ExprStatement>();
+        statement->expression = parseStatementExpression();
+        expectSymbol(SymbolType::Semicolon);
+        statement->range = rangeFrom(start);
+        return statement;
     }
 
     Uptr<DeclStatement> Parser::parseVarDeclStatement()
     {
-        //TODO: Implement
+        auto statement = makeUniq<DeclStatement>();
+        statement->declaration = makeUniq<VariableDecl>(parseVariableDecl());
+        statement->range = statement->declaration->range;
+        return statement;
+    }
+
+    bool Parser::checkVariableDecl()
+    {
+        if (canBeAnnotation() || checkKeyword(FINAL) || checkKeyword(VOID)
+            || (checkKeyword() && primitiveTypeFromKeyword(*peek().keyword)))
+        {
+            return true;
+        }
+        return checkIdentifier() && lookAhead([this]
+        {
+            parseTypeNode();
+            return checkIdentifier() || (allowUnnamedVariables() && checkKeyword(UNDERSCORE));
+        });
+    }
+
+    bool Parser::parseConstructorCallPrefix(ConstructorCallStatement& statement)
+    {
+        const bool unqualified = (checkKeyword(THIS) || checkKeyword(SUPER))
+            && peek(1).symbol == SymbolType::LParen;
+        if (!unqualified && !checkSymbol(SymbolType::LAngleBracket))
+        {
+            statement.qualifier = parseArithmeticOperand(true);
+            if (!matchSymbol(SymbolType::Dot))
+            {
+                return false;
+            }
+        }
+        if (checkSymbol(SymbolType::LAngleBracket))
+        {
+            statement.typeArguments = parseExplicitTypeArgs();
+        }
+        statement.isSuper = checkKeyword(SUPER);
+        if ((!statement.isSuper && (statement.qualifier || !checkKeyword(THIS)))
+            || peek(1).symbol != SymbolType::LParen)
+        {
+            return false;
+        }
+        advance();
+        return true;
     }
 
     Uptr<ConstructorCallStatement> Parser::parseConstructorCallStatement()
     {
-        //TODO: Implement
+        const auto start = tokenPointer;
+        auto statement = makeUniq<ConstructorCallStatement>();
+        if (!parseConstructorCallPrefix(*statement))
+        {
+            throw parser_exception(ParserExceptionType::InvalidConstructorInvocation, peek());
+        }
+        statement->arguments = parseArguments();
+        expectSymbol(SymbolType::Semicolon);
+        statement->range = rangeFrom(start);
+        return statement;
     }
 
-    Uptr<BlockStatement> Parser::parseBlock()
+    Uptr<BlockStatement> Parser::parseBlock(bool constructorBody)
     {
-        Uptr<BlockStatement> blockStatement = makeUniq<BlockStatement>();
+        auto blockStatement = makeUniq<BlockStatement>();
         blockStatement->range = expectSymbol(SymbolType::LBrace).range;
 
+        bool allowConstructorCall = constructorBody;
         while (!isAtEnd() && !checkSymbol(SymbolType::RBrace))
         {
-            blockStatement->statements.push_back(parseStatement(jcutils::StatementContext::Block));
+            const auto start = tokenPointer;
+            try
+            {
+                if (allowConstructorCall && lookAhead([this]
+                {
+                    ConstructorCallStatement statement;
+                    return parseConstructorCallPrefix(statement);
+                }))
+                {
+                    allowConstructorCall = false;
+                    blockStatement->statements.push_back(parseConstructorCallStatement());
+                }
+                else
+                {
+                    blockStatement->statements.push_back(parseStatement(jcutils::StatementContext::Block));
+                }
+            }
+            catch (const parser_exception& error)
+            {
+                exceptions.push_back(error);
+                recover(start, true);
+            }
+            allowConstructorCall &= langLevelMeet(LangLevel::TwentyFive);
         }
 
         blockStatement->range->end = expectSymbol(SymbolType::RBrace).range.end;
         return blockStatement;
     }
 
-    Uptr<Statement> Parser::parseStatement([[maybe_unused]] jcutils::StatementContext context)
+    Uptr<Statement> Parser::parseStatement(jcutils::StatementContext context)
     {
         if (checkSymbol(SymbolType::LBrace))
         {
@@ -68,34 +148,19 @@ namespace javac
             {
                 throw parser_exception(ParserExceptionType::ExpectLParenAfterFor, peek(1));
             }
-
-            const auto savedPointer = tokenPointer;
-            const auto savedRemainder = typeCloseRemainder;
-            bool enhanced = false;
-
-            advance(); // for
-            advance(); // (
-            try
+            if (lookAhead([this]
             {
+                advance(); // for
+                advance(); // (
                 parseModifierFlags();
                 parseTypeNode();
-                expectIdentifier();
+                if (!(allowUnnamedVariables() && matchKeyword(UNDERSCORE)))
+                {
+                    expectIdentifier();
+                }
                 parseArrayDimension();
-                enhanced = checkSymbol(SymbolType::Colon);
-            }
-            catch (const parser_exception&)
-            {
-                // This prefix is not an enhanced-for declaration.
-            }
-
-            tokenPointer = savedPointer;
-            typeCloseRemainder.reset();
-            if (savedRemainder)
-            {
-                typeCloseRemainder.emplace(*savedRemainder);
-            }
-
-            if (enhanced)
+                return checkSymbol(SymbolType::Colon);
+            }))
             {
                 return parseEnhancedForStatement();
             }
@@ -107,17 +172,35 @@ namespace javac
             return parseLabeledStatement();
         }
 
-        if (checkKeyword(YIELD))            return parseYieldStatement();
-
-        std::vector<Annotation> pendingAnnotations = {};
-        if (canBeAnnotation())
+        if (langLevelMeet(LangLevel::Fourteen) && checkKeyword(YIELD) && lookAhead([this]
         {
-            pendingAnnotations = parseAnnotations();
+            advance();
+            parseValue();
+            return checkSymbol(SymbolType::Semicolon);
+        }))
+        {
+            return parseYieldStatement();
         }
 
-        //TODO: Parse local declarations only in StatementContext::Block.
-        //TODO: Implement rest of the statement parsing
-        throw parser_exception(ParserExceptionType::UnsupportedStatement, peek());
+        if (context == jcutils::StatementContext::Block)
+        {
+            if (checkTypeDecl() || lookAhead([this]
+            {
+                parseModifierFlags();
+                return checkTypeDecl();
+            }))
+            {
+                auto statement = makeUniq<DeclStatement>();
+                statement->declaration = parseTypeDecl(parseModifierFlags(), jcutils::ClassDeclContext::Local);
+                statement->range = statement->declaration->range;
+                return statement;
+            }
+            if (checkVariableDecl() || (checkKeyword() && !checkIdentifier() && flagTypeFromKeyword(*peek().keyword)))
+            {
+                return parseVarDeclStatement();
+            }
+        }
+        return parseExprStatement();
     }
 
     Uptr<ReturnStatement> Parser::parseReturnStatement()
@@ -202,32 +285,7 @@ namespace javac
         expectSymbol(SymbolType::LParen);
         if (!checkSymbol(SymbolType::Semicolon))
         {
-            bool hasDeclaration = canBeAnnotation() || checkKeyword(FINAL) || checkKeyword(VOID)
-                || (checkKeyword() && primitiveTypeFromKeyword(*peek().keyword));
-
-            if (!hasDeclaration && checkIdentifier())
-            {
-                const auto savedPointer = tokenPointer;
-                const auto savedRemainder = typeCloseRemainder;
-                try
-                {
-                    parseTypeNode();
-                    hasDeclaration = checkIdentifier();
-                }
-                catch (const parser_exception&)
-                {
-                    // The initializer can start with tokens shared by types and expressions.
-                }
-
-                tokenPointer = savedPointer;
-                typeCloseRemainder.reset();
-                if (savedRemainder)
-                {
-                    typeCloseRemainder.emplace(*savedRemainder);
-                }
-            }
-
-            if (hasDeclaration)
+            if (checkVariableDecl())
             {
                 statement->initializerDecl = parseVariableDecl({}, false);
             }
@@ -309,7 +367,7 @@ namespace javac
         return statement;
     }
 
-    std::vector<SwitchCase> Parser::parseSwitchCases(SourceRange& range)
+    std::vector<SwitchCase> Parser::parseSwitchCases(SourceRange& range, bool expression)
     {
         expectSymbol(SymbolType::LBrace);
         std::vector<SwitchCase> cases;
@@ -362,7 +420,7 @@ namespace javac
             }
             else
             {
-                branch.ruleExpr = parseValue();
+                branch.ruleExpr = expression ? parseValue() : parseStatementExpression();
                 branch.range->end = expectSymbol(SymbolType::Semicolon).range.end;
             }
             cases.push_back(std::move(branch));
@@ -529,47 +587,24 @@ namespace javac
             throw parser_exception(ParserExceptionType::ExpectVarDeclarationOrVarReference, start);
         }
 
-        bool hasDeclaration = canBeAnnotation() || checkKeyword(FINAL) || checkKeyword(VOID)
-            || (checkKeyword() && primitiveTypeFromKeyword(*peek().keyword));
-        if (!hasDeclaration && checkIdentifier())
-        {
-            const auto savedPointer = tokenPointer;
-            const auto savedRemainder = typeCloseRemainder;
-            try
-            {
-                parseTypeNode();
-                hasDeclaration = checkIdentifier();
-            }
-            catch (const parser_exception&)
-            {
-                // The prefix may be a reference expression.
-            }
-
-            tokenPointer = savedPointer;
-            typeCloseRemainder.reset();
-            if (savedRemainder)
-            {
-                typeCloseRemainder.emplace(*savedRemainder);
-            }
-        }
-
         TryResource resource;
         resource.range = start.range;
-        if (hasDeclaration)
+        if (checkVariableDecl())
         {
             resource.resourceDecl = parseVariableDecl({}, false, jcutils::VariableDeclContext::TryResource);
         }
+        else if (langLevelMeet(LangLevel::Nine))
+        {
+            resource.referenceExpr = parseValue();
+            if (!dynamic_cast<const NameExpr*>(resource.referenceExpr.get())
+                && !dynamic_cast<const FieldAccessExpr*>(resource.referenceExpr.get()))
+            {
+                throw parser_exception(ParserExceptionType::ExpectVarDeclarationOrVarReference, start);
+            }
+        }
         else
         {
-            if (langLevelMeet(LangLevel::Nine))
-            {
-                resource.referenceExpr = parseValue();
-                if (!dynamic_cast<const NameExpr*>(resource.referenceExpr.get())
-                    && !dynamic_cast<const FieldAccessExpr*>(resource.referenceExpr.get()))
-                {
-                    throw parser_exception(ParserExceptionType::ExpectVarDeclarationOrVarReference, start);
-                }
-            }
+            throw parser_exception(ParserExceptionType::ExpectVarDeclarationOrVarReference, start);
         }
 
         if (!checkSymbol(SymbolType::Semicolon) && !checkSymbol(SymbolType::RParen))

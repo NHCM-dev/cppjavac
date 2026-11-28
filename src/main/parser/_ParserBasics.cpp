@@ -10,9 +10,66 @@
 
 namespace javac
 {
-    void Parser::errorProcessPlaceholder()
+    void Parser::recover(size_t start, bool leaveClosingBrace)
     {
+        const size_t failedAt = tokenPointer;
+        tokenPointer = start;
+        typeCloseRemainder.reset();
 
+        size_t braces = 0;
+        while (!isAtEnd())
+        {
+            if (matchSymbol(SymbolType::LBrace))
+            {
+                ++braces;
+            }
+            else if (checkSymbol(SymbolType::RBrace))
+            {
+                if (braces == 0 && leaveClosingBrace)
+                {
+                    return;
+                }
+                advance();
+                if (braces == 0 || --braces == 0)
+                {
+                    return;
+                }
+            }
+            else if (braces == 0 && checkSymbol(SymbolType::Semicolon) && tokenPointer >= failedAt)
+            {
+                advance();
+                return;
+            }
+            else
+            {
+                advance();
+            }
+        }
+    }
+
+    SourceRange Parser::rangeFrom(size_t start) const
+    {
+        SourceRange range = tokens().at(start).range;
+        if (tokenPointer > start)
+        {
+            range.end = tokens().at(tokenPointer - 1).range.end;
+        }
+        if (typeCloseRemainder && typeCloseRemainder->first == tokenPointer)
+        {
+            range.end = typeCloseRemainder->second.range.begin;
+        }
+        return range;
+    }
+
+    std::u16string Parser::parseQualifiedName()
+    {
+        std::u16string name = expectIdentifier().content;
+        while (matchSymbol(SymbolType::Dot))
+        {
+            name += u'.';
+            name += expectIdentifier().content;
+        }
+        return name;
     }
 
     CompilationUnitType Parser::decideType(const Path& filePath)
@@ -45,17 +102,18 @@ namespace javac
         return static_cast<uint8_t>(sourceLangLevel) >= static_cast<uint8_t>(targetLangLevel);
     }
 
+    bool Parser::allowUnnamedVariables() const
+    {
+        return langLevelMeet(static_cast<LangLevel>(22));
+    }
+
     const Token& Parser::peek(std::size_t offset) const
     {
         if (offset == 0 && typeCloseRemainder && typeCloseRemainder->first == tokenPointer)
         {
             return typeCloseRemainder->second;
         }
-        if (tokenPointer + offset >= tokens().size())
-        {
-            offset = 0;
-        }
-        return tokens().at(tokenPointer + offset);
+        return tokenPointer + offset < tokens().size() ? tokens().at(tokenPointer + offset) : tokens().back();
     }
     const Token& Parser::advance()
     {

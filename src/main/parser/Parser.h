@@ -5,6 +5,7 @@
 #ifndef JAVACOMPILER_PARSER_H
 #define JAVACOMPILER_PARSER_H
 
+#include <utility>
 #include <vector>
 
 #include "ParserUtil.h"
@@ -33,6 +34,7 @@ namespace javac
         const LangLevel sourceLangLevel;
 
         CompilationUnit compilationUnit = {};
+        std::vector<parser_exception> exceptions;
 
 
         static CompilationUnitType decideType(const Path& filePath);
@@ -40,6 +42,7 @@ namespace javac
         // index which point to current unread-unconsumed token
         size_t tokenPointer = 0;
         std::optional<std::pair<std::size_t, Token>> typeCloseRemainder;
+        bool allowCastLambda = true;
 
 
 
@@ -63,6 +66,8 @@ namespace javac
         // Return true if current lang level is equal ot greater than the target lang level
         [[nodiscard]]
         bool langLevelMeet(LangLevel targetLangLevel) const;
+        [[nodiscard]]
+        bool allowUnnamedVariables() const;
 
         /**
          * Read token at X offset
@@ -99,7 +104,40 @@ namespace javac
          * @throw parser_exception if the current token cannot provide a closing angle bracket
          */
         void expectTypeClose();
-        void errorProcessPlaceholder();
+        // Skip the failed declaration or statement and leave the enclosing brace unread.
+        void recover(size_t start, bool leaveClosingBrace);
+
+        template<typename Check>
+        bool lookAhead(Check check)
+        {
+            const auto savedPointer = tokenPointer;
+            const auto savedRemainder = typeCloseRemainder;
+            const auto savedExceptions = exceptions.size();
+            bool matched = false;
+            try
+            {
+                matched = check();
+            }
+            catch (const parser_exception&)
+            {
+                // A shared prefix can belong to a different production.
+            }
+            tokenPointer = savedPointer;
+            typeCloseRemainder.reset();
+            if (savedRemainder)
+            {
+                typeCloseRemainder.emplace(*savedRemainder);
+            }
+            while (exceptions.size() > savedExceptions)
+            {
+                exceptions.pop_back();
+            }
+            return matched;
+        }
+
+        // Return the source range from the first token through the last consumed token.
+        [[nodiscard]] SourceRange rangeFrom(size_t start) const;
+        std::u16string parseQualifiedName();
 
         // Return true if current token is a keyword
         [[nodiscard]]
@@ -150,25 +188,34 @@ namespace javac
          */
         ImportDecl parseImportDecl();
 
-        ClassDecl parseClassDecl(std::vector<ModifierFlag> modifiers = {},
-            jcutils::ClassDeclContext context = jcutils::ClassDeclContext::TopLevel);
+        ClassDecl parseClassDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
+        [[nodiscard]] bool checkTypeDecl() const;
+        Uptr<TypeDecl> parseTypeDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
+        InterfaceDecl parseInterfaceDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
+        AnnotationDecl parseAnnotationDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
+        EnumDecl parseEnumDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
+        RecordDecl parseRecordDecl(std::vector<ModifierFlag> modifiers);
+        std::vector<TypeNode> parseTypeList(ParserExceptionType invalidType, SymbolType separator = SymbolType::Comma);
+        void parseTypeMembers(std::vector<Uptr<Decl>>& members, std::u16string_view className,
+            jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext);
+        void parseTypeBody(std::vector<Uptr<Decl>>& members, std::u16string_view className,
+            jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext);
         /**
          * Try parse class members within class
          * @throws parser_exception if failed to parse any class member
          * @param className name of the enclosing class
          * @param classContext current class context provided to member parsing
          * @param methodContext context for methods declared in the class body
-         * @return A pointer of the member declaration, Can be: ClassDecl, FieldDecl, MethodDecl, ConstructorDecl,
-         * InitializerDecl, or return nullptr at the closing brace
+         * @return The parsed type, field, method, constructor or initializer
          */
         Uptr<Decl> parseNormalClassMember(std::u16string_view className,
             jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext,
-            std::optional<ReceiverParameter> receiverParameter = std::nullopt);
+            std::vector<ModifierFlag> modifiers = {});
 
         /**
          * Parse a field declaration after its type and first name have been consumed
          * This function will consume the semicolon at the end
-         * @throws parser_exception if the field declaration is invalid or uses an unsupported initializer
+         * @throws parser_exception if the field declaration or its initializer is invalid
          * @param modifiers parsed keyword modifiers and annotations
          * @param context context of the body containing the field declaration
          * @param type parsed type shared by all declarators
@@ -194,17 +241,17 @@ namespace javac
         Uptr<InitializerDecl> parseInitializerDecl();
         MethodDecl parseMethodDecl(std::vector<ModifierFlag> modifiers, jcutils::MethodDeclContext context,
             std::vector<GenericParameter> typeParameters, TypeNode returnType, const Token& returnTypeStart,
-            const Token& name, std::optional<ReceiverParameter> receiverParameter = std::nullopt);
+            const Token& name);
         ConstructorDecl parseConstructorDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context,
-            std::vector<GenericParameter> typeParameters, const Token& name,
-            std::optional<ReceiverParameter> receiverParameter = std::nullopt);
+            std::vector<GenericParameter> typeParameters, const Token& name, bool compact = false);
         /**
          * Parse parameters declaration in the parenthesis of a method declaration
          * Expect that a '(' token has been consumed. This function will consume a ')' token at the end
          * @throws parser_exception if failed to parse parameters
          * @return parsed method parameters
          */
-        std::vector<Uptr<ParameterDecl>> parseMethodParameters();
+        std::vector<Uptr<ParameterDecl>> parseMethodParameters(
+            std::optional<ReceiverParameter>* receiver = nullptr, bool lambda = false);
 
         // ======
 
@@ -230,7 +277,7 @@ namespace javac
          */
         Uptr<Expr> parseElementValue();
         /**
-         * Parse an array initializer for annotation value, expect a '{' is consumed already
+         * Parse an array initializer for annotation value starting at '{'
          * @return pointer of an ArrayInitializerExpr
          */
         Uptr<Expr> parseElementArray();
@@ -241,7 +288,7 @@ namespace javac
          * @throw parser_exception if rhw token is not a valid basic literal
          * @return parsed basic literal
          */
-        Uptr<Expr> parseBasicLiteral();
+        Uptr<Expr> parseBasicLiteral(bool negative = false);
          /**
          * Try to parse until construct a valid class literal (XXX.class) and return it
          * @throw parser_exception if there is no class literal to parse start from now
@@ -261,38 +308,39 @@ namespace javac
 
         /**
          * A value which can be confirmed during compile time
-         * Such as number, enum, static final value, Java17+: string, null.
-         * Does not include method call, annotation etc
+         * Such as a literal, enum constant, static final value or constant expression
          * @return parsed expression
          */
         Uptr<Expr> parseConstantValue();
+        [[nodiscard]] bool checkLambda() const;
+        [[nodiscard]] bool checkCast();
+        [[nodiscard]] bool checkClassLiteral() const;
         /**
         * A value represented by expression, literally can be anything
         * @return parsed expression
         */
         Uptr<Expr> parseValue();
 
-        Uptr<BinaryExpr> parseBinaryExpr();
+        Uptr<Expr> parseBinaryExpr();
 
         Uptr<Expr> parseUnaryExpr();
 
         Uptr<Expr> parseArithmeticExpr();
         Uptr<Expr> parseMultiplicativeExpr();
-        Uptr<Expr> parseArithmeticOperand();
+        Uptr<Expr> parseArithmeticOperand(bool constructorQualifier = false);
 
         Uptr<IncDecExpr> parseIncDecExpr(Uptr<Expr> value = nullptr);
-        Uptr<Expr> parseAssignExpr();
-        Uptr<Expr> parseConditionalOperand();
+        Uptr<Expr> parseAssignExpr(bool allowLambda = true);
+        Uptr<Expr> parseConditionalOperand(bool allowLambda = true);
         Uptr<Expr> parseCompareExpr();
         Uptr<Expr> parseRelationalExpr();
-        Uptr<Expr> parseLogicalExpr();
         Uptr<Expr> parseLogicalAndExpr();
         Uptr<Expr> parseBitwiseExpr();
         Uptr<Expr> parseBitwiseXorExpr();
         Uptr<Expr> parseBitwiseAndExpr();
         Uptr<Expr> parseShiftExpr();
 
-        Uptr<ConditionalExpr> parseConditionalExpr(Uptr<Expr> condition);
+        Uptr<ConditionalExpr> parseConditionalExpr(Uptr<Expr> condition, bool allowLambda);
 
         /**
          * Parse current token as a identifier
@@ -359,6 +407,7 @@ namespace javac
          */
         Uptr<NewArrayExpr> parseNewArrayExpr();
         Uptr<CastExpr> parseCastExpr();
+        TypeNode parseCastType(std::vector<TypeNode>& additionalBounds);
         /**
          * Parse 'instanceof' and its type or pattern, leaving the following token for the caller.
          * @param value parsed left operand
@@ -366,7 +415,7 @@ namespace javac
          * @return parsed instanceof expression
          */
         Uptr<InstanceOfExpr> parseInstanceOfExpr(Uptr<Expr> value);
-        Uptr<Pattern> parseInstanceOfPattern(std::optional<TypeNode>* testType = nullptr);
+        Uptr<Pattern> parseInstanceOfPattern(std::optional<TypeNode>* testType = nullptr, bool component = true);
         /**
          * Parse a lambda starting at its parameter name or opening parenthesis.
          * The caller identifies the lambda before calling this function.
@@ -406,13 +455,17 @@ namespace javac
         Uptr<ExprStatement> parseExprStatement();
         Uptr<DeclStatement> parseVarDeclStatement();
         Uptr<ConstructorCallStatement> parseConstructorCallStatement();
+        bool parseConstructorCallPrefix(ConstructorCallStatement& statement);
+        [[nodiscard]] bool checkVariableDecl();
+        std::vector<Uptr<Expr>> parseArguments();
+        std::vector<TypeNode> parseExplicitTypeArgs();
 
         /**
          * Parse code block start with '{' and end with '}'
          * @throw parser_exception if the block is invalid
          * @return parsed block statement
          */
-        Uptr<BlockStatement> parseBlock();
+        Uptr<BlockStatement> parseBlock(bool constructorBody = false);
         /**
        * Parse a single code statement
        * @throw parser_exception if the statement is invalid
@@ -428,7 +481,7 @@ namespace javac
         Uptr<EnhancedForStatement> parseEnhancedForStatement();
 
         Uptr<SwitchStatement> parseSwitchStatement();
-        std::vector<SwitchCase> parseSwitchCases(SourceRange& range);
+        std::vector<SwitchCase> parseSwitchCases(SourceRange& range, bool expression = false);
 
         Uptr<ThrowStatement> parseThrowStatement();
         Uptr<LabeledStatement> parseLabeledStatement();
@@ -498,6 +551,8 @@ namespace javac
 
         void parseOrdinary();
         void parseModular();
+        void parseImports();
+        ModuleDirective parseModuleDirective();
 
     public:
         /**

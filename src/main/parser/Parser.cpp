@@ -19,93 +19,263 @@ namespace javac
         {
             throw std::invalid_argument("Token stream contains invalid tokens");
         }
-        jcutils::removeIf(this->inputStream.tokens, [](const Token& token)
+        auto& tokens = this->inputStream.tokens;
+        jcutils::removeIf(tokens, [](const Token& token)
         {
             return token.tokenType == TokenType::LineComment
-            || token.tokenType == TokenType::BlockComment
-            || token.tokenType == TokenType::JavadocComment;
+                || token.tokenType == TokenType::BlockComment
+                || token.tokenType == TokenType::JavadocComment
+                || token.tokenType == TokenType::NewLine
+                || token.tokenType == TokenType::Whitespace;
         });
+        if (tokens.empty() || tokens.back().tokenType != TokenType::EndOfFile)
+        {
+            Token eof{};
+            eof.tokenType = TokenType::EndOfFile;
+            if (!tokens.empty())
+            {
+                eof.range = SourceRange{tokens.back().range.end, tokens.back().range.end};
+            }
+            tokens.push_back(std::move(eof));
+        }
     }
 
     ParserResult Parser::parse()
     {
         compilationUnit = {};
+        exceptions.clear();
         tokenPointer = 0;
         typeCloseRemainder.reset();
-        CompilationUnitType compilationUnitType = decideType(this->filePath);
+        compilationUnit.unitType = decideType(filePath);
 
-        switch (compilationUnitType)
+        try
         {
-            case CompilationUnitType::Modular:
+            if (compilationUnit.unitType == CompilationUnitType::Modular)
             {
                 parseModular();
-                break;
             }
-            default:
+            else
             {
                 parseOrdinary();
-                break;
             }
         }
+        catch (const parser_exception& error)
+        {
+            exceptions.push_back(error);
+        }
+        compilationUnit.range = SourceRange{tokens().front().range.begin, tokens().back().range.end};
         ParserResult result;
         result.compilationUnit = std::move(compilationUnit);
-        //TODO: IMPORTANT: result.exceptions has to be collected,
-        // the current design of Parser is that when any exception thrown, the entire process will terminate!
+        result.exceptions = std::move(exceptions);
         return result;
     }
 
     void Parser::parseOrdinary()
     {
-        std::vector<Annotation> annotations = parseAnnotations();
-        if (checkKeyword(PACKAGE))
+        if (lookAhead([this]
         {
-            compilationUnit.packageDecl = parsePackageDecl(std::move(annotations));
-            annotations = parseAnnotations();
-        }
-
-        while (checkKeyword(IMPORT))
+            parseAnnotations();
+            return checkKeyword(PACKAGE);
+        }))
         {
-            compilationUnit.importDecls.push_back(parseImportDecl());
-        }
-
-        while (!isAtEnd() || !annotations.empty())
-        {
-            if (annotations.empty() && matchSymbol(SymbolType::Semicolon))
+            const auto start = tokenPointer;
+            try
             {
-                annotations = parseAnnotations();
+                auto annotations = parseAnnotations();
+                compilationUnit.packageDecl = parsePackageDecl(std::move(annotations));
+            }
+            catch (const parser_exception& error)
+            {
+                exceptions.push_back(error);
+                recover(start, false);
+            }
+        }
+
+        parseImports();
+
+        // A compact source file has a member outside any explicit type body.
+        const bool compact = !compilationUnit.packageDecl && langLevelMeet(LangLevel::TwentyFive) && lookAhead([this]
+        {
+            while (!isAtEnd())
+            {
+                if (matchSymbol(SymbolType::Semicolon))
+                {
+                    continue;
+                }
+                parseModifierFlags();
+                if (!checkTypeDecl())
+                {
+                    return checkVariableDecl() || checkKeyword(VOID) || checkSymbol(SymbolType::LAngleBracket);
+                }
+                recover(tokenPointer, false);
+            }
+            return false;
+        });
+
+        bool hasMethod = false;
+        while (!isAtEnd())
+        {
+            const auto start = tokenPointer;
+            if (matchSymbol(SymbolType::Semicolon))
+            {
                 continue;
             }
-
-            std::vector<ModifierFlag> modifiers;
-            for (auto& annotation : annotations)
+            try
             {
-                ModifierFlag modifier;
-                modifier.range = annotation.range;
-                modifier.annotation = std::move(annotation);
-                modifiers.push_back(std::move(modifier));
+                auto modifiers = parseModifierFlags();
+                Uptr<Decl> decl = compact
+                    ? parseNormalClassMember({}, jcutils::ClassDeclContext::Compact,
+                        jcutils::MethodDeclContext::Normal, std::move(modifiers))
+                    : parseTypeDecl(std::move(modifiers), jcutils::ClassDeclContext::TopLevel);
+                hasMethod |= dynamic_cast<const MethodDecl*>(decl.get()) != nullptr;
+                decl->range = rangeFrom(start);
+                compilationUnit.decls.push_back(std::move(decl));
             }
-            for (auto& modifier : parseModifierFlags())
+            catch (const parser_exception& error)
             {
-                modifiers.push_back(std::move(modifier));
+                exceptions.push_back(error);
+                recover(start, false);
             }
+        }
 
-            Uptr<ClassDecl> classDecl = makeUniq<ClassDecl>(parseClassDecl(std::move(modifiers)));
-            compilationUnit.decls.push_back(std::move(classDecl));
-            annotations = parseAnnotations();
+        if (compact)
+        {
+            compilationUnit.unitType = CompilationUnitType::Compact;
+            if (!hasMethod && exceptions.empty())
+            {
+                throw parser_exception(ParserExceptionType::InvalidTypeDeclaration, peek(),
+                    "A compact compilation unit requires a method declaration");
+            }
         }
     }
 
     void Parser::parseModular()
     {
-        //TODO: implement
+        if (!langLevelMeet(LangLevel::Nine))
+        {
+            throw parser_exception(ParserExceptionType::InvalidTypeDeclaration, peek(),
+                "Module declarations require Java 9");
+        }
+        parseImports();
+
+        const auto start = tokenPointer;
+        ModuleDecl decl;
+        decl.annotations = parseAnnotations();
+        decl.isOpen = matchKeyword(OPEN);
+        expectKeyword(MODULE);
+        decl.name = parseQualifiedName();
+        expectSymbol(SymbolType::LBrace);
+        while (!isAtEnd() && !checkSymbol(SymbolType::RBrace))
+        {
+            const auto directiveStart = tokenPointer;
+            try
+            {
+                decl.directives.push_back(parseModuleDirective());
+            }
+            catch (const parser_exception& error)
+            {
+                exceptions.push_back(error);
+                recover(directiveStart, true);
+            }
+        }
+        expectSymbol(SymbolType::RBrace);
+        decl.range = rangeFrom(start);
+        compilationUnit.moduleDecl = std::move(decl);
+        if (!isAtEnd())
+        {
+            throw parser_exception(ParserExceptionType::InvalidTypeDeclaration, peek(), "Expected end of module source");
+        }
+    }
+
+    void Parser::parseImports()
+    {
+        while (checkKeyword(IMPORT))
+        {
+            const auto start = tokenPointer;
+            try
+            {
+                compilationUnit.importDecls.push_back(parseImportDecl());
+            }
+            catch (const parser_exception& error)
+            {
+                exceptions.push_back(error);
+                recover(start, false);
+            }
+        }
+    }
+
+    ModuleDirective Parser::parseModuleDirective()
+    {
+        const auto start = tokenPointer;
+        ModuleDirective directive;
+        const JavaKeyword* targetKeyword = nullptr;
+        if (matchKeyword(REQUIRES))
+        {
+            directive.directiveType = ModuleDirectiveType::Requires;
+            // 'transitive' can also be the first part of the module name.
+            while (checkKeyword(STATIC) || (checkKeyword(TRANSITIVE)
+                && (peek(1).canBeIdentifier || peek(1).keyword == STATIC)))
+            {
+                const auto& modifier = advance();
+                bool& seen = modifier.keyword == STATIC ? directive.isStatic : directive.isTransitive;
+                if (seen)
+                {
+                    throw parser_exception(ParserExceptionType::DuplicateModifier, modifier);
+                }
+                seen = true;
+            }
+        }
+        else if (matchKeyword(EXPORTS))
+        {
+            directive.directiveType = ModuleDirectiveType::Exports;
+            targetKeyword = &TO;
+        }
+        else if (matchKeyword(OPENS))
+        {
+            directive.directiveType = ModuleDirectiveType::Opens;
+            targetKeyword = &TO;
+        }
+        else if (matchKeyword(USES))
+        {
+            directive.directiveType = ModuleDirectiveType::Uses;
+        }
+        else if (matchKeyword(PROVIDES))
+        {
+            directive.directiveType = ModuleDirectiveType::Provides;
+            targetKeyword = &WITH;
+        }
+        else
+        {
+            throw parser_exception(ParserExceptionType::InvalidModuleDirective, peek());
+        }
+
+        directive.name = parseQualifiedName();
+        if (targetKeyword == &WITH)
+        {
+            expectKeyword(WITH);
+        }
+        if (targetKeyword == &WITH || (targetKeyword && matchKeyword(*targetKeyword)))
+        {
+            do
+            {
+                directive.targetNames.push_back(parseQualifiedName());
+            } while (matchSymbol(SymbolType::Comma));
+        }
+        expectSymbol(SymbolType::Semicolon);
+        directive.range = rangeFrom(start);
+        return directive;
     }
 
     TypeNode Parser::parseTypeNode(std::vector<Annotation> leadingAnnotations,
         std::optional<ArrayDimension>* varargs, bool allowDiamond, bool allowArray)
     {
+        const auto start = tokenPointer;
         TypeNode node;
-        const auto finishType = [this, &node, varargs, allowArray]() -> TypeNode
+        SourceRange range = leadingAnnotations.empty() ? peek().range : *leadingAnnotations.front().range;
+        const auto finishType = [this, &node, &range, start, varargs, allowArray]() -> TypeNode
         {
+            range.end = rangeFrom(start).end;
+            node.range = range;
             if (!allowArray)
             {
                 return std::move(node);
@@ -121,6 +291,7 @@ namespace javac
             array.objectType = ObjectType::Array;
             array.elementType = makeUniq<TypeNode>(std::move(node));
             array.dimensions = std::move(dimensions);
+            array.range = SourceRange{range.begin, array.dimensions.back().range->end};
             return array;
         };
 
@@ -136,6 +307,8 @@ namespace javac
         if (matchKeyword(VOID))
         {
             node.objectType = ObjectType::Void;
+            range.end = rangeFrom(start).end;
+            node.range = range;
             return node;
         }
 
@@ -156,6 +329,7 @@ namespace javac
         std::vector<Annotation> annotations = std::move(node.annotations);
         do
         {
+            const auto partStart = tokenPointer;
             TypeNamePart namePart;
             namePart.annotations = std::move(annotations);
             namePart.name = expectIdentifier().content;
@@ -167,13 +341,24 @@ namespace javac
                     && peek(1).symbol == SymbolType::LParen)
                 {
                     advance();
+                    namePart.diamond = true;
+                    namePart.range = rangeFrom(partStart);
+                    if (!namePart.annotations.empty())
+                    {
+                        namePart.range->begin = namePart.annotations.front().range->begin;
+                    }
                     node.nameParts.push_back(std::move(namePart));
-                    return node;
+                    return finishType();
                 }
                 namePart.typeArguments = parseTypeArgs();
                 expectTypeClose();
             }
 
+            namePart.range = rangeFrom(partStart);
+            if (!namePart.annotations.empty())
+            {
+                namePart.range->begin = namePart.annotations.front().range->begin;
+            }
             node.nameParts.push_back(std::move(namePart));
             if (!matchSymbol(SymbolType::Dot))
             {
@@ -197,15 +382,18 @@ namespace javac
                 throw parser_exception(ParserExceptionType::AnnotationInArrayDimension, peek());
             }
 
+            const auto start = tokenPointer;
             ArrayDimension dimension;
             dimension.annotations = parseAnnotations();
             if (varargs && matchSymbol(SymbolType::Ellipsis))
             {
+                dimension.range = rangeFrom(start);
                 *varargs = std::move(dimension);
                 break;
             }
             expectSymbol(SymbolType::LBracket);
             expectSymbol(SymbolType::RBracket);
+            dimension.range = rangeFrom(start);
             dimensions.push_back(std::move(dimension));
         }
         return dimensions;
@@ -216,6 +404,7 @@ namespace javac
         std::vector<TypeArg> typeArgs = {};
         do
         {
+            const auto start = tokenPointer;
             TypeArg arg;
             std::vector<Annotation> pendingAnnotations = parseAnnotations();
             if (matchSymbol(SymbolType::Question))
@@ -230,6 +419,7 @@ namespace javac
                     {
                         throw parser_exception(ParserExceptionType::CannotExtendsTo, token);
                     }
+                    arg.range = rangeFrom(start);
                     typeArgs.push_back(std::move(arg));
                     continue;
                 }
@@ -242,10 +432,12 @@ namespace javac
                     {
                         throw parser_exception(ParserExceptionType::CannotBeSuper, token);
                     }
+                    arg.range = rangeFrom(start);
                     typeArgs.push_back(std::move(arg));
                     continue;
                 }
                 arg.genericType = GenericType::Unbounded;
+                arg.range = rangeFrom(start);
                 typeArgs.push_back(std::move(arg));
                 continue;
             }
@@ -256,6 +448,7 @@ namespace javac
             {
                 throw parser_exception(ParserExceptionType::InvalidExactGeneric, token);
             }
+            arg.range = rangeFrom(start);
             typeArgs.push_back(std::move(arg));
         } while (matchSymbol(SymbolType::Comma));
         return typeArgs;
@@ -263,101 +456,99 @@ namespace javac
 
     std::vector<ModifierFlag> Parser::parseModifierFlags()
     {
-        std::vector<ModifierFlag> vectors;
-
-        bool at = canBeAnnotation();
-        bool modifier = false;
-        FlagType flagType;
-        if (checkKeyword())
+        std::vector<ModifierFlag> modifiers;
+        for (;;)
         {
-            std::optional<FlagType> flag = flagTypeFromKeyword(peek().keyword.value());
-            if (flag)
+            const auto start = tokenPointer;
+            ModifierFlag modifier;
+            if (canBeAnnotation())
             {
-                modifier = true;
-                flagType = flag.value();
+                modifier.annotation = parseAnnotation();
             }
-        }
-        while (at || modifier)
-        {
-            if (at)
+            else if (langLevelMeet(LangLevel::Seventeen) && peek().content == u"non"
+                && peek(1).symbol == SymbolType::Minus && peek(2).keyword == SEALED
+                && peek().range.end.offsetInFile == peek(1).range.begin.offsetInFile
+                && peek(1).range.end.offsetInFile == peek(2).range.begin.offsetInFile)
             {
-                std::vector<Annotation> annotations = parseAnnotations();
-                for (Annotation& annotation : annotations)
-                {
-                    ModifierFlag flag;
-                    flag.range = annotation.range;
-                    flag.annotation = std::move(annotation);
-                    vectors.push_back(std::move(flag));
-                }
-            } else
-            {
-                ModifierFlag flag;
-                flag.range = peek().range;
-                flag.flagType = flagType;
-                vectors.push_back(std::move(flag));
+                // The lexer supplies the three adjacent tokens of 'non-sealed'.
+                modifier.flagType = FlagType::NonSealed;
+                advance();
+                advance();
                 advance();
             }
-            at = canBeAnnotation();
-            modifier = false;
-            if (checkKeyword())
+            else if (checkKeyword() && (modifier.flagType = flagTypeFromKeyword(*peek().keyword)))
             {
-                std::optional<FlagType> flag = flagTypeFromKeyword(peek().keyword.value());
-                if (flag)
-                {
-                    modifier = true;
-                    flagType = flag.value();
-                }
+                advance();
             }
+            else
+            {
+                return modifiers;
+            }
+            modifier.range = rangeFrom(start);
+            modifiers.push_back(std::move(modifier));
         }
-
-        return vectors;
     }
 
     SwitchLabel Parser::parseSwitchLabel()
     {
+        const auto start = tokenPointer;
         SwitchLabel label;
         if (checkKeyword(DEFAULT))
         {
-            label.range = expectKeyword(DEFAULT).range;
+            label.range = advance().range;
             label.hasDefault = true;
             return label;
         }
 
-        label.range = expectKeyword(CASE).range;
+        expectKeyword(CASE);
         if (peek().tokenType == TokenType::NullLiteral)
         {
             if (!langLevelMeet(LangLevel::TwentyOne))
             {
                 throw parser_exception(ParserExceptionType::InvalidSwitchLabel, peek());
             }
-            label.caseExprs.push_back(parseConstantValue());
-            label.range->end = label.caseExprs.back()->range->end;
+            label.caseExprs.push_back(parseBasicLiteral());
             if (matchSymbol(SymbolType::Comma))
             {
-                label.range->end = expectKeyword(DEFAULT).range.end;
+                expectKeyword(DEFAULT);
                 label.hasDefault = true;
             }
-            return label;
         }
-
-        do
+        else if (langLevelMeet(LangLevel::TwentyOne) && lookAhead([this]
         {
-            if (peek().tokenType == TokenType::NullLiteral)
+            parseInstanceOfPattern(nullptr, false);
+            return checkSymbol(SymbolType::Comma) || checkSymbol(SymbolType::Colon)
+                || checkSymbol(SymbolType::Arrow) || checkKeyword(WHEN);
+        }))
+        {
+            do
             {
-                throw parser_exception(ParserExceptionType::InvalidSwitchLabel, peek());
+                label.patterns.push_back(parseInstanceOfPattern(nullptr, false));
+            } while (matchSymbol(SymbolType::Comma));
+            if (matchKeyword(WHEN))
+            {
+                label.guardExpr = parseAssignExpr(false);
             }
-            label.caseExprs.push_back(parseConstantValue());
-        } while (langLevelMeet(LangLevel::Fourteen) && matchSymbol(SymbolType::Comma));
-        label.range->end = label.caseExprs.back()->range->end;
+        }
+        else
+        {
+            do
+            {
+                label.caseExprs.push_back(parseConstantValue());
+            } while (langLevelMeet(LangLevel::Fourteen) && matchSymbol(SymbolType::Comma));
+        }
+        label.range = rangeFrom(start);
         return label;
     }
 
     AnnotationArg Parser::parseAnnotationArg()
     {
-        AnnotationArg arg = {};
+        const auto start = tokenPointer;
+        AnnotationArg arg;
         arg.name = expectIdentifier().content;
         expectSymbol(SymbolType::Assign);
         arg.value = parseElementValue();
+        arg.range = rangeFrom(start);
         return arg;
     }
 
@@ -369,7 +560,9 @@ namespace javac
 
         do
         {
+            const auto start = tokenPointer;
             GenericParameter parameter;
+            parameter.annotations = parseAnnotations();
             parameter.name = expectIdentifier().content;
 
             if (matchKeyword(EXTENDS))
@@ -387,6 +580,7 @@ namespace javac
                 while (matchSymbol(SymbolType::Ampersand));
             }
 
+            parameter.range = rangeFrom(start);
             parameters.push_back(std::move(parameter));
         }
         while (matchSymbol(SymbolType::Comma));

@@ -105,6 +105,10 @@ namespace javac
         InvalidClassMember,
         InvalidSwitchLabel,
         InvalidInferredVariableDeclaration,
+        InvalidConstantExpression,
+        InvalidConstructorInvocation,
+        InvalidModuleDirective,
+        InvalidTypeDeclaration,
 
         UnsupportedParameterDefault,
         UnsupportedMemberTypeDeclaration,
@@ -130,6 +134,8 @@ namespace javac
         ArrowColonMixUseInSwitch,
 
         InitializerNotAllowedForEnhancedFor,
+
+        InstanceMemberNotAllowedInRecord,
     };
 
     class parser_exception : public std::logic_error

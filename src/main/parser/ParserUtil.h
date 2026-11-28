@@ -57,10 +57,14 @@ namespace jcutils
     {
         TopLevel,
         Member,
+        StaticMember,
         Anonymous,
         WithinInterface, // Member class declared in an interface.
         WithinAnnotation, // Member class declared in an annotation interface.
-        Local
+        Local,
+        WithinEnum,
+        WithinRecord,
+        Compact
     };
 
     [[nodiscard]] constexpr bool isInterfaceBody(ClassDeclContext context)

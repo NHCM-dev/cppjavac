@@ -28,12 +28,12 @@ namespace javac
     bool Compiler::compile()
     {
         jcutils::printErrorCustom("Compile is not implemented");
-        return -1;
+        return false;
     }
     bool Compiler::inspect()
     {
         jcutils::printErrorCustom("Inspect is not implemented");
-        return -1;
+        return false;
     }
 
     bool Compiler::lex()
