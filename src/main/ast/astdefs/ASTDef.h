@@ -14,7 +14,7 @@
 #include "main/core/DataDef.h"
 #include "main/core/def/JavaDef.h"
 
-namespace javac
+namespace javac::ast
 {
     // Base of all AST nodes; children are owned by their parent.
     struct ASTNode
@@ -152,6 +152,6 @@ namespace javac
     // An unnamed pattern: _.
     struct UnnamedPattern : Pattern {};
 
-} // javac
+} // javac::ast
 
 #endif //JAVACOMPILER_ASTDEF_H

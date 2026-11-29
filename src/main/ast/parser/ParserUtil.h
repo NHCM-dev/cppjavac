@@ -8,7 +8,7 @@
 #include <string_view>
 
 #include "ParserException.h"
-#include "ast/ASTDef.h"
+#include "../astdefs/ASTDef.h"
 #include "main/core/def/JavaDef.h"
 
 namespace jcutils
@@ -43,18 +43,18 @@ namespace jcutils
 
     javac::jboolean boolFromString(std::u16string_view input);
 
-    bool isActualClass(const javac::TypeNode& typeNode);
-    bool isPrimitive(const javac::TypeNode& typeNode);
+    bool isActualClass(const javac::ast::TypeNode& typeNode);
+    bool isPrimitive(const javac::ast::TypeNode& typeNode);
 
     // Check the written type form for extends, implements or a declared type parameter bound.
-    bool canExtImplTo(const javac::TypeNode& typeNode);
+    bool canExtImplTo(const javac::ast::TypeNode& typeNode);
     // Check the type name in a permits clause.
-    bool canPermit(const javac::TypeNode& typeNode);
+    bool canPermit(const javac::ast::TypeNode& typeNode);
     // Check a type argument or wildcard bound. Allow primitives only for exact arguments.
-    bool canGeneric(const javac::TypeNode& typeNode);
+    bool canGeneric(const javac::ast::TypeNode& typeNode);
 
 
-    bool haveModifier(const std::vector<javac::ModifierFlag>& modifiers, javac::FlagType flag);
+    bool haveModifier(const std::vector<javac::ast::ModifierFlag>& modifiers, javac::FlagType flag);
 
     enum class ClassDeclContext
     {
@@ -83,15 +83,15 @@ namespace jcutils
         WithinAnnotation
     };
 
-    const javac::ModifierFlag* findInvalidClassModifier(const std::vector<javac::ModifierFlag>& modifiers,
+    const javac::ast::ModifierFlag* findInvalidClassModifier(const std::vector<javac::ast::ModifierFlag>& modifiers,
         javac::LangLevel langLevel = javac::LangLevel::Eight,
         ClassDeclContext context = ClassDeclContext::TopLevel);
-    const javac::ModifierFlag* findInvalidFieldModifier(const std::vector<javac::ModifierFlag>& modifiers,
+    const javac::ast::ModifierFlag* findInvalidFieldModifier(const std::vector<javac::ast::ModifierFlag>& modifiers,
         ClassDeclContext context = ClassDeclContext::TopLevel);
-    const javac::ModifierFlag* findInvalidMethodModifier(const std::vector<javac::ModifierFlag>& modifiers,
+    const javac::ast::ModifierFlag* findInvalidMethodModifier(const std::vector<javac::ast::ModifierFlag>& modifiers,
         MethodDeclContext context = MethodDeclContext::Normal,
         javac::LangLevel langLevel = javac::LangLevel::Eight);
-    const javac::ModifierFlag* findInvalidConstructorModifier(const std::vector<javac::ModifierFlag>& modifiers);
+    const javac::ast::ModifierFlag* findInvalidConstructorModifier(const std::vector<javac::ast::ModifierFlag>& modifiers);
 
     enum class ModifierDeclaration
     {
@@ -103,14 +103,14 @@ namespace jcutils
 
     struct ModifierConflict
     {
-        javac::ParserExceptionType type;
+        javac::ast::ParserExceptionType type;
         std::optional<SourceRange> range;
         std::optional<SourceRange> relatedRange;
     };
 
     // Duplicate errors take priority over access conflicts and declaration-specific conflicts.
     [[nodiscard]] std::optional<ModifierConflict> findModifierConflict(
-        const std::vector<javac::ModifierFlag>& modifiers, ModifierDeclaration declaration);
+        const std::vector<javac::ast::ModifierFlag>& modifiers, ModifierDeclaration declaration);
 
     enum class StatementContext
     {

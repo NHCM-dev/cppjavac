@@ -207,37 +207,37 @@ namespace jcutils
         return input == u"true";
     }
 
-    bool isActualClass(const javac::TypeNode& typeNode)
+    bool isActualClass(const javac::ast::TypeNode& typeNode)
     {
-        return typeNode.objectType == javac::ObjectType::Class
-            || typeNode.objectType == javac::ObjectType::GenericClass;
+        return typeNode.objectType == javac::ast::ObjectType::Class
+            || typeNode.objectType == javac::ast::ObjectType::GenericClass;
     }
 
-    bool isPrimitive(const javac::TypeNode& typeNode)
+    bool isPrimitive(const javac::ast::TypeNode& typeNode)
     {
-        return typeNode.objectType == javac::ObjectType::Primitive;
+        return typeNode.objectType == javac::ast::ObjectType::Primitive;
     }
 
-    bool canExtImplTo(const javac::TypeNode& typeNode)
+    bool canExtImplTo(const javac::ast::TypeNode& typeNode)
     {
         return isActualClass(typeNode);
     }
 
-    bool canPermit(const javac::TypeNode& typeNode)
+    bool canPermit(const javac::ast::TypeNode& typeNode)
     {
-        return typeNode.objectType == javac::ObjectType::Class
-            && std::ranges::none_of(typeNode.nameParts, [](const javac::TypeNamePart& part)
+        return typeNode.objectType == javac::ast::ObjectType::Class
+            && std::ranges::none_of(typeNode.nameParts, [](const javac::ast::TypeNamePart& part)
             {
                 return !part.annotations.empty();
             });
     }
 
-    bool canGeneric(const javac::TypeNode& typeNode)
+    bool canGeneric(const javac::ast::TypeNode& typeNode)
     {
-        return isActualClass(typeNode) || typeNode.objectType == javac::ObjectType::Array;
+        return isActualClass(typeNode) || typeNode.objectType == javac::ast::ObjectType::Array;
     }
 
-    bool haveModifier(const std::vector<javac::ModifierFlag>& modifiers, javac::FlagType flag)
+    bool haveModifier(const std::vector<javac::ast::ModifierFlag>& modifiers, javac::FlagType flag)
     {
         return std::ranges::any_of(modifiers, [flag](const auto& modifier)
         {
@@ -245,7 +245,7 @@ namespace jcutils
         });
     }
 
-    const javac::ModifierFlag* findInvalidMethodModifier(const std::vector<javac::ModifierFlag>& modifiers,
+    const javac::ast::ModifierFlag* findInvalidMethodModifier(const std::vector<javac::ast::ModifierFlag>& modifiers,
         MethodDeclContext context, javac::LangLevel langLevel)
     {
         using enum javac::FlagType;
@@ -276,7 +276,7 @@ namespace jcutils
         return invalid == modifiers.end() ? nullptr : &*invalid;
     }
 
-    const javac::ModifierFlag* findInvalidClassModifier(const std::vector<javac::ModifierFlag>& modifiers, javac::LangLevel langLevel,
+    const javac::ast::ModifierFlag* findInvalidClassModifier(const std::vector<javac::ast::ModifierFlag>& modifiers, javac::LangLevel langLevel,
         ClassDeclContext context)
     {
         using enum javac::FlagType;
@@ -309,7 +309,7 @@ namespace jcutils
         return invalid == modifiers.end() ? nullptr : &*invalid;
     }
 
-    const javac::ModifierFlag* findInvalidFieldModifier(const std::vector<javac::ModifierFlag>& modifiers, ClassDeclContext context)
+    const javac::ast::ModifierFlag* findInvalidFieldModifier(const std::vector<javac::ast::ModifierFlag>& modifiers, ClassDeclContext context)
     {
         static constexpr javac::FlagType allowed[] = {
             javac::FlagType::Public,
@@ -336,7 +336,7 @@ namespace jcutils
         return invalid == modifiers.end() ? nullptr : &*invalid;
     }
 
-    const javac::ModifierFlag* findInvalidConstructorModifier(const std::vector<javac::ModifierFlag>& modifiers)
+    const javac::ast::ModifierFlag* findInvalidConstructorModifier(const std::vector<javac::ast::ModifierFlag>& modifiers)
     {
         static constexpr javac::FlagType allowed[] = {
             javac::FlagType::Public,
@@ -355,11 +355,11 @@ namespace jcutils
     }
 
     std::optional<ModifierConflict> findModifierConflict(
-        const std::vector<javac::ModifierFlag>& modifiers, ModifierDeclaration declaration)
+        const std::vector<javac::ast::ModifierFlag>& modifiers, ModifierDeclaration declaration)
     {
         using enum javac::FlagType;
         using javac::FlagType;
-        using javac::ParserExceptionType;
+        using javac::ast::ParserExceptionType;
 
         const auto isAccess = [](FlagType flag)
         {
@@ -401,23 +401,23 @@ namespace jcutils
                 };
                 if (flag == other)
                 {
-                    return ModifierConflict{ParserExceptionType::DuplicateModifier,
+                    return ModifierConflict{javac::ast::ParserExceptionType::DuplicateModifier,
                         current->range, previous->range};
                 }
                 if (!accessConflict && isAccess(flag) && isAccess(other))
                 {
-                    accessConflict = ModifierConflict{ParserExceptionType::ConflictingAccessModifiers, current->range, previous->range};
+                    accessConflict = ModifierConflict{javac::ast::ParserExceptionType::ConflictingAccessModifiers, current->range, previous->range};
                 }
                 if (!specificConflict)
                 {
                     if (declaration == ModifierDeclaration::Class
                         && (pair(Abstract, Final) || (isSealing(flag) && isSealing(other))))
                     {
-                        specificConflict = ModifierConflict{ParserExceptionType::ConflictingClassModifiers, current->range, previous->range};
+                        specificConflict = ModifierConflict{javac::ast::ParserExceptionType::ConflictingClassModifiers, current->range, previous->range};
                     }
                     if (declaration == ModifierDeclaration::Field && pair(Final, Volatile))
                     {
-                        specificConflict = ModifierConflict{ParserExceptionType::ConflictingFieldModifiers, current->range, previous->range};
+                        specificConflict = ModifierConflict{javac::ast::ParserExceptionType::ConflictingFieldModifiers, current->range, previous->range};
                     }
                     if (declaration == ModifierDeclaration::Method
                         && ((flag == Abstract && conflictsWithAbstractMethod(other))
@@ -426,7 +426,7 @@ namespace jcutils
                             || (flag == Default && conflictsWithDefaultMethod(other))
                             || (other == Default && conflictsWithDefaultMethod(flag))))
                     {
-                        specificConflict = ModifierConflict{ParserExceptionType::ConflictingMethodModifiers, current->range, previous->range};
+                        specificConflict = ModifierConflict{javac::ast::ParserExceptionType::ConflictingMethodModifiers, current->range, previous->range};
                     }
                 }
             }

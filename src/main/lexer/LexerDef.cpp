@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace javac
+namespace javac::lex
 {
     struct SymbolSpelling
     {
@@ -178,4 +178,4 @@ namespace javac
         }
         return "invalid token";
     }
-} // javac
+} // javac::lex

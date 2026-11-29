@@ -9,8 +9,13 @@
 #include "ParserException.h"
 #include "ParserUtil.h"
 
-namespace javac
+namespace javac::ast
 {
+    using lex::SymbolType;
+    using lex::Token;
+    using lex::TokenStream;
+    using lex::TokenType;
+
     Parser::Parser(TokenStream inputStream, Path filePath, std::set<JavacExtension> extensions, LangLevel sourceLangLevel)
     : filePath(std::move(filePath)), inputStream(std::move(inputStream)),
     extensions(std::move(extensions)), sourceLangLevel(sourceLangLevel)
@@ -698,4 +703,4 @@ namespace javac
 
         return catchClause;
     }
-} // javac
+} // javac::ast

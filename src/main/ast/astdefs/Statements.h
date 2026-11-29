@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "main/parser/ast/ASTDef.h"
+#include "ASTDef.h"
 
-namespace javac
+namespace javac::ast
 {
     // An empty statement: ;
     struct EmptyStatement : Statement {};
@@ -192,6 +192,6 @@ namespace javac
         Uptr<Expr> value; // Value produced by the enclosing switch expression.
     };
 
-} // javac
+} // javac::ast
 
 #endif //JAVACOMPILER_STATEMENTS_H

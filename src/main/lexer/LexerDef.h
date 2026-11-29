@@ -11,7 +11,7 @@
 #include "main/core/DataDef.h"
 #include "main/core/def/JavaDef.h"
 
-namespace javac
+namespace javac::lex
 {
 
     enum class TokenType
@@ -175,6 +175,6 @@ namespace javac
         std::vector<std::size_t> sourceOffsets; // Translated code-unit offsets mapped to original offsets.
     };
 
-} // javac
+} // javac::lex
 
 #endif //JAVACOMPILER_LEXERDEF_H

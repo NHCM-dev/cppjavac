@@ -7,8 +7,11 @@
 #include "ParserUtil.h"
 #include "main/tool/EncodingTool.h"
 
-namespace javac
+namespace javac::ast
 {
+    using lex::SymbolType;
+    using lex::Token;
+
     PackageDecl Parser::parsePackageDecl(std::vector<Annotation> annotations)
     {
         PackageDecl decl;
@@ -971,4 +974,4 @@ namespace javac
         expectSymbol(SymbolType::RParen);
         return decls;
     }
-} // javac
+} // javac::ast

@@ -14,7 +14,7 @@
 #include <string_view>
 #include <vector>
 
-namespace javac
+namespace javac::lex
 {
     class Lexer
     {
@@ -53,6 +53,6 @@ namespace javac
          */
         TokenStream lex(bool spaceAndLine = false, bool comment = false);
     };
-} // javac
+} // javac::lex
 
 #endif //JAVACOMPILER_LEXER_H

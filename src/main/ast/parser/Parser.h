@@ -10,13 +10,13 @@
 
 #include "ParserException.h"
 #include "ParserUtil.h"
-#include "ast/ASTDef.h"
-#include "main/parser/ast/astdefs/Declarations.h"
-#include "main/parser/ast/astdefs/Expressions.h"
+#include "../astdefs/ASTDef.h"
+#include "main/ast/astdefs/Declarations.h"
+#include "main/ast/astdefs/Expressions.h"
 #include "main/core/def/Extension.h"
 #include "main/lexer/LexerDef.h"
 
-namespace javac
+namespace javac::ast
 {
     struct ParserResult
     {
@@ -30,7 +30,7 @@ namespace javac
     class Parser
     {
         const Path filePath;
-        TokenStream inputStream;
+        lex::TokenStream inputStream;
         const std::set<JavacExtension> extensions;
         const LangLevel sourceLangLevel;
 
@@ -42,7 +42,7 @@ namespace javac
 
         // index which point to current unread-unconsumed token
         size_t tokenPointer = 0;
-        std::optional<std::pair<std::size_t, Token>> typeCloseRemainder;
+        std::optional<std::pair<std::size_t, lex::Token>> typeCloseRemainder;
         bool allowCastLambda = true;
 
 
@@ -54,7 +54,7 @@ namespace javac
 
         // Returns the reference of token stream
         [[nodiscard]]
-        const std::vector<Token>& tokens() const;
+        const std::vector<lex::Token>& tokens() const;
 
         // Return if an extension is enabled
         [[nodiscard]]
@@ -77,19 +77,19 @@ namespace javac
          * @return token read
          */
         [[nodiscard]]
-        const Token& peek(size_t offset = 0) const;
+        const lex::Token& peek(size_t offset = 0) const;
         // consume current token and make pointer+1
         // Returns the current token (not next)
-        const Token& advance();
+        const lex::Token& advance();
         // Return true if current pointer reached EOF
         [[nodiscard]]
         bool isAtEnd() const;
 
         // Return true if current token match the given symbol
         [[nodiscard]]
-        bool checkSymbol(SymbolType type) const;
+        bool checkSymbol(lex::SymbolType type) const;
         // If current token match the given symbol, return true and advance, otherwise return false
-        bool matchSymbol(SymbolType type);
+        bool matchSymbol(lex::SymbolType type);
 
         /**
          * If current token match the given symbol, return the current token and advance, otherwise throw exception
@@ -97,7 +97,7 @@ namespace javac
          * @param type symbol type that needs to be matched
          * @return expected token
          */
-        const Token& expectSymbol(SymbolType type);
+        const lex::Token& expectSymbol(lex::SymbolType type);
         /**
          * Consume one closing angle bracket in a generic type.
          * If the current token starts with '>' and contains more characters,
@@ -166,7 +166,7 @@ namespace javac
          * @param keyword keyword that needs to be matched
          * @return expected token
          */
-        const Token& expectKeyword(const JavaKeyword& keyword);
+        const lex::Token& expectKeyword(const JavaKeyword& keyword);
 
         // Return true if current token is an identifier
         [[nodiscard]]
@@ -178,7 +178,7 @@ namespace javac
           * @throw ParsingError if the current token is not an identifier
           * @return expected token
           */
-        const Token& expectIdentifier();
+        const lex::Token& expectIdentifier();
 
 
 
@@ -208,7 +208,7 @@ namespace javac
         AnnotationDecl parseAnnotationDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         EnumDecl parseEnumDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         RecordDecl parseRecordDecl(std::vector<ModifierFlag> modifiers);
-        std::vector<TypeNode> parseTypeList(ParserExceptionType invalidType, SymbolType separator = SymbolType::Comma);
+        std::vector<TypeNode> parseTypeList(ParserExceptionType invalidType, lex::SymbolType separator = lex::SymbolType::Comma);
         void parseTypeMembers(std::vector<Uptr<Decl>>& members, std::u16string_view className,
             jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext);
         void parseTypeBody(std::vector<Uptr<Decl>>& members, std::u16string_view className,
@@ -236,7 +236,7 @@ namespace javac
          * @return parsed field declaration
          */
         FieldDecl parseFieldDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context,
-            TypeNode type, const Token& firstName);
+            TypeNode type, const lex::Token& firstName);
 
         /**
          * Parse a local variable declaration with one or more declarators
@@ -253,10 +253,10 @@ namespace javac
         // Method declaration
         Uptr<InitializerDecl> parseInitializerDecl();
         MethodDecl parseMethodDecl(std::vector<ModifierFlag> modifiers, jcutils::MethodDeclContext context,
-            std::vector<GenericParameter> typeParameters, TypeNode returnType, const Token& returnTypeStart,
-            const Token& name);
+            std::vector<GenericParameter> typeParameters, TypeNode returnType, const lex::Token& returnTypeStart,
+            const lex::Token& name);
         ConstructorDecl parseConstructorDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context,
-            std::vector<GenericParameter> typeParameters, const Token& name, bool compact = false);
+            std::vector<GenericParameter> typeParameters, const lex::Token& name, bool compact = false);
         /**
          * Parse parameters declaration in the parenthesis of a method declaration
          * Expect that a '(' token has been consumed. This function will consume a ')' token at the end
@@ -571,7 +571,7 @@ namespace javac
         static void attachTypeAnnotations(TypeNode& type, std::vector<ModifierFlag>& modifiers);
 
         void recordError(ParsingError error);
-        [[nodiscard]] std::vector<Token> tokensInRange(const SourceRange& range) const;
+        [[nodiscard]] std::vector<lex::Token> tokensInRange(const SourceRange& range) const;
 
     public:
         /**
@@ -579,12 +579,12 @@ namespace javac
          * @param inputStream Token streams which contains no invalid tokens
          * @param filePath path of source file
          */
-        Parser(TokenStream inputStream, Path filePath,
+        Parser(lex::TokenStream inputStream, Path filePath,
             std::set<JavacExtension> extensions = {}, LangLevel sourceLangLevel = LangLevel::Eight);
 
         ParserResult parse();
     };
 
-} // javac
+} // javac::ast
 
 #endif //JAVACOMPILER_PARSER_H

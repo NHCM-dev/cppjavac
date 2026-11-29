@@ -12,9 +12,9 @@
 
 #include "Declarations.h"
 #include "Statements.h"
-#include "main/parser/ast/ASTDef.h"
+#include "ASTDef.h"
 
-namespace javac
+namespace javac::ast
 {
     // Arithmetic operators: +, -, *, / and %.
     enum class ArithmeticOp : std::uint8_t
@@ -340,6 +340,6 @@ namespace javac
     // The null literal.
     struct NullExpr : Expr {};
 
-} // javac
+} // javac::ast
 
 #endif //JAVACOMPILER_EXPRESSIONS_H

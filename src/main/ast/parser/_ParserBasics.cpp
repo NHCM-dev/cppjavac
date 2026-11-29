@@ -8,8 +8,14 @@
 
 #include "ParserException.h"
 
-namespace javac
+namespace javac::ast
 {
+    using lex::findSymbol;
+    using lex::symbolSpelling;
+    using lex::SymbolType;
+    using lex::Token;
+    using lex::TokenType;
+
     bool Parser::canStartRecoveryUnit(RecoveryContext context)
     {
         if (context == RecoveryContext::TopLevel || context == RecoveryContext::TypeMember

@@ -13,7 +13,7 @@
 
 #include "main/lexer/LexerDef.h"
 
-namespace javac
+namespace javac::ast
 {
     enum class ParserExceptionType : std::uint8_t
     {
@@ -260,15 +260,15 @@ namespace javac
         ParserExceptionType type;
         std::optional<SourceRange> range; // Primary source span for the diagnostic.
         std::string formatString;
-        std::vector<Token> involvedTokens; // Source tokens involved in the error, in source order.
-        std::vector<Token> tokenAsArgument;
+        std::vector<lex::Token> involvedTokens; // Source tokens involved in the error, in source order.
+        std::vector<lex::Token> tokenAsArgument;
         std::vector<std::string> stringAsArgument;
 
         ParsingError(ParserExceptionType type, std::string_view formatString,
-            std::optional<SourceRange> range = std::nullopt, std::vector<Token> involvedTokens = {},
-            std::vector<Token> tokenAsArgument = {}, std::vector<std::string> stringAsArgument = {});
-        ParsingError(ParserExceptionType type, std::string_view formatString, const Token& token,
-            std::vector<Token> tokenAsArgument = {}, std::vector<std::string> stringAsArgument = {});
+            std::optional<SourceRange> range = std::nullopt, std::vector<lex::Token> involvedTokens = {},
+            std::vector<lex::Token> tokenAsArgument = {}, std::vector<std::string> stringAsArgument = {});
+        ParsingError(ParserExceptionType type, std::string_view formatString, const lex::Token& token,
+            std::vector<lex::Token> tokenAsArgument = {}, std::vector<std::string> stringAsArgument = {});
 
         // %t formats the next token, %s inserts the next string, and %% writes a literal percent sign.
         [[nodiscard]] std::string message() const;

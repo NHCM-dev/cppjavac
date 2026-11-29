@@ -9,7 +9,7 @@
 
 #include "main/util/MathUtil.h"
 
-namespace javac
+namespace javac::lex
 {
     static std::u16string translateUnicodeEscapes(std::u16string_view input,
         std::vector<std::size_t>& sourceOffsets)
@@ -461,4 +461,4 @@ namespace javac
 
         return {std::move(tokens), std::move(invalidTokens), std::move(sourceOffsets)};
     }
-} // javac
+} // javac::lex

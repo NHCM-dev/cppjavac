@@ -10,7 +10,7 @@
 #include "cppjavac.h"
 #include "core/JavacConfig.h"
 #include "lexer/Lexer.h"
-#include "parser/Parser.h"
+#include "ast/parser/Parser.h"
 #include "tool/EncodingTool.h"
 #include "tool/FileIoTool.h"
 #include "util/ExceptionUtil.h"
@@ -50,11 +50,11 @@ namespace javac
                 jcutils::printDebugCustom("Lexing file \"" + displayPath + "\"", LEXER);
             }
 
-            TokenStream tokenStream;
+            lex::TokenStream tokenStream;
             try
             {
 
-                Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
+                lex::Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
                 tokenStream = lexer.lex();
             }
             catch (const std::invalid_argument& error)
@@ -72,11 +72,11 @@ namespace javac
         return !hasError;
     }
 
-    bool Compiler::reportInvalidTokens(const Path& file, std::u16string_view source, const TokenStream& tokens)
+    bool Compiler::reportInvalidTokens(const Path& file, std::u16string_view source, const lex::TokenStream& tokens)
     {
         for (const auto& token : tokens.invalidTokens)
         {
-            const auto message = invalidTokenStr(token->invalidReason.value());
+            const auto message = lex::invalidTokenStr(token->invalidReason.value());
             jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message,
                 token->range, source);
             compileRtData->errors.emplace_back(message);
@@ -102,13 +102,13 @@ namespace javac
                 jcutils::printDebugCustom("Parsing file \"" + displayPath + "\"", PARSER);
             }
 
-            ParserResult result;
+            ast::ParserResult result;
             try
             {
-                Parser parser = {std::move(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
+                ast::Parser parser = {std::move(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
                 result = parser.parse();
             }
-            catch (const ParsingError& error)
+            catch (const ast::ParsingError& error)
             {
                 result.errors.push_back(error);
             }

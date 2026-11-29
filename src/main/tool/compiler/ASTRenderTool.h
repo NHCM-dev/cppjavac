@@ -7,13 +7,13 @@
 
 #include <string>
 
-#include "main/parser/ast/astdefs/Declarations.h"
+#include "main/ast/astdefs/Declarations.h"
 
 class ASTRenderTool
 {
 public:
     // Render a compilation unit as a UTF-8 tree.
-    [[nodiscard]] static std::string render(const Path& file, const javac::CompilationUnit& unit);
+    [[nodiscard]] static std::string render(const Path& file, const javac::ast::CompilationUnit& unit);
 };
 
 

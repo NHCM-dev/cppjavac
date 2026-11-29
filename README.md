@@ -14,8 +14,8 @@ Current development status of cppjavac
 - [ ] Semantic Analysis (Symbol table)
 - [ ] Flow Analysis
 - [ ] Lowering / Desugaring
-- [ ] Code Generation (Assembler)
 - [ ] Optimizer (optional)
+- [ ] Code Generation (Assembler)
 - [ ] Class File Writer
 - [ ] Extension implementation
 

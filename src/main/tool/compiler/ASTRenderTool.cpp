@@ -8,12 +8,13 @@
 #include <type_traits>
 
 #include "RenderText.h"
-#include "main/parser/ast/astdefs/Expressions.h"
+#include "main/ast/astdefs/Expressions.h"
 #include "main/tool/EncodingTool.h"
 
 namespace
 {
     using namespace javac;
+    using namespace javac::ast;
 
     struct AstTree
     {
@@ -1475,7 +1476,7 @@ namespace
     }
 }
 
-std::string ASTRenderTool::render(const Path& file, const CompilationUnit& unit)
+std::string ASTRenderTool::render(const Path& file, const javac::ast::CompilationUnit& unit)
 {
     const auto tree = nodeTree(unit);
     std::string output = tree.label + "  " + file.filename().string();

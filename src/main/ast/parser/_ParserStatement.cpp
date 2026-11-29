@@ -4,8 +4,11 @@
 
 #include "ParserException.h"
 
-namespace javac
+namespace javac::ast
 {
+    using lex::SymbolType;
+    using lex::Token;
+
     Uptr<ExprStatement> Parser::parseExprStatement()
     {
         const auto start = tokenPointer;
@@ -663,4 +666,4 @@ namespace javac
 
         return statement;
     }
-} // javac
+} // javac::ast

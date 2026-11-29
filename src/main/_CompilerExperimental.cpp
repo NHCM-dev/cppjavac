@@ -28,10 +28,10 @@ namespace javac
                 jcutils::printDebugCustom("Lexing file \"" + displayPath + "\"", LEXER);
             }
 
-            TokenStream tokenStream;
+            lex::TokenStream tokenStream;
             try
             {
-                Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
+                lex::Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
                 tokenStream = lexer.lex(true, true);
             }
             catch (const std::invalid_argument& error)
@@ -56,7 +56,7 @@ namespace javac
     }
 
     bool Compiler::reportParsingErrorExperimental(const Path& file, std::u16string_view source,
-        const ParserResult& parserResult)
+        const ast::ParserResult& parserResult)
     {
         for (const auto& error : parserResult.errors)
         {

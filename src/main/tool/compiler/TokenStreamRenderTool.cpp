@@ -10,6 +10,7 @@
 namespace
 {
     using namespace javac;
+    using namespace javac::lex;
 
     std::string_view enumName(TokenType value)
     {
@@ -108,7 +109,7 @@ namespace
     }
 }
 
-std::string TokenStreamRenderTool::render(const TokenStream& stream)
+std::string TokenStreamRenderTool::render(const javac::lex::TokenStream& stream)
 {
     std::string output;
     for (const auto& token : stream.tokens)
@@ -137,7 +138,7 @@ std::string TokenStreamRenderTool::render(const TokenStream& stream)
         if (token.invalidReason)
         {
             output += " (";
-            output += invalidTokenStr(*token.invalidReason);
+            output += javac::lex::invalidTokenStr(*token.invalidReason);
             output += ')';
         }
         output += '\n';
@@ -156,7 +157,7 @@ std::string TokenStreamRenderTool::render(const TokenStream& stream)
     return output;
 }
 
-std::u16string TokenStreamRenderTool::renderListing(std::u16string_view source, const TokenStream& stream)
+std::u16string TokenStreamRenderTool::renderListing(std::u16string_view source, const javac::lex::TokenStream& stream)
 {
     std::u16string output(source);
     output += u"\n\n===Lexer tokens===\n\n";

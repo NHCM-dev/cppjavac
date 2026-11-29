@@ -11,9 +11,9 @@
 #include <vector>
 
 #include "Statements.h"
-#include "main/parser/ast/ASTDef.h"
+#include "ASTDef.h"
 
-namespace javac
+namespace javac::ast
 {
     // Package declaration: package com.example;
     struct PackageDecl : Decl
@@ -210,6 +210,6 @@ namespace javac
         std::vector<RecordComponent> components; // Components in source order.
         std::vector<TypeNode> interfaces; // Types after implements.
     };
-} // javac
+} // javac::ast
 
 #endif //JAVACOMPILER_DECLARATIONS_H

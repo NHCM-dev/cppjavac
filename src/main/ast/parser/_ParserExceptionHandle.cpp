@@ -10,8 +10,12 @@
 
 #include "main/tool/compiler/RenderText.h"
 
-namespace javac
+namespace javac::ast
 {
+    using lex::findSymbol;
+    using lex::Token;
+    using lex::TokenType;
+
     ParsingError::ParsingError(ParserExceptionType type, std::string_view formatString,
         std::optional<SourceRange> range, std::vector<Token> involvedTokens,
         std::vector<Token> tokenAsArgument, std::vector<std::string> stringAsArgument)
@@ -167,4 +171,4 @@ namespace javac
         }
         errors.push_back(std::move(error));
     }
-} // javac
+} // javac::ast

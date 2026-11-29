@@ -8,8 +8,8 @@
 
 #include "core/JavacConfig.h"
 #include "lexer/LexerDef.h"
-#include "parser/Parser.h"
-#include "parser/ast/astdefs/Declarations.h"
+#include "ast/parser/Parser.h"
+#include "ast/astdefs/Declarations.h"
 #include "util/DataUtil.h"
 
 namespace javac
@@ -25,15 +25,15 @@ namespace javac
 
         std::map<Path, Path> parentPathRecord = {};
 
-        std::map<Path, TokenStream> tokenStreams = {};
-        std::map<Path, ParserResult> parserResults = {};
+        std::map<Path, lex::TokenStream> tokenStreams = {};
+        std::map<Path, ast::ParserResult> parserResults = {};
 
         std::map<Path, std::u16string> sourceCodes = {};
 
         std::set<Path> filesToCompile = {};
         std::map<Path, ByteArray> filesToWrite = {};
 
-        TokenStream* getTokenStream(const Path& sourcePath)
+        lex::TokenStream* getTokenStream(const Path& sourcePath)
         {
            return jcutils::getOrNull(tokenStreams, sourcePath);
         }
@@ -76,12 +76,12 @@ namespace javac
         bool inspect();
 
         bool lex();
-        bool reportInvalidTokens(const Path& file, std::u16string_view source, const TokenStream& tokens);
+        bool reportInvalidTokens(const Path& file, std::u16string_view source, const lex::TokenStream& tokens);
         bool lexExperimental();
 
         bool parse();
         bool reportParsingErrorExperimental(const Path& file, std::u16string_view source,
-            const ParserResult& parserResult);
+            const ast::ParserResult& parserResult);
         bool parseExperimental();
 
         bool transformToUtf16();

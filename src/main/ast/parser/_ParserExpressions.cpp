@@ -5,8 +5,12 @@
 
 #include "ParserException.h"
 
-namespace javac
+namespace javac::ast
 {
+    using lex::SymbolType;
+    using lex::Token;
+    using lex::TokenType;
+
     std::vector<Annotation> Parser::parseAnnotations()
     {
         std::vector<Annotation> annotations;
@@ -1550,4 +1554,4 @@ namespace javac
         return expr;
     }
 
-} // javac
+} // javac::ast
