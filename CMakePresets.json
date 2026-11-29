@@ -8,12 +8,29 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "windows-static",
+      "inherits": "release",
+      "binaryDir": "${sourceDir}/cmake-build-windows-static",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CPPJAVAC_STATIC_WINDOWS": true
+      }
     }
   ],
   "buildPresets": [
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "windows-static",
+      "configurePreset": "windows-static"
     }
   ]
 }

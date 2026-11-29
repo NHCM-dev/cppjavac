@@ -28,7 +28,7 @@ namespace javac
         std::map<Path, TokenStream> tokenStreams = {};
         std::map<Path, ParserResult> parserResults = {};
 
-        std::map<Path, std::u16string> sourcesDisplay = {};
+        std::map<Path, std::u16string> sourceCodes = {};
 
         std::set<Path> filesToCompile = {};
         std::map<Path, ByteArray> filesToWrite = {};
@@ -84,6 +84,7 @@ namespace javac
             const ParserResult& parserResult);
         bool parseExperimental();
 
+        bool transformToUtf16();
         bool writeOutput();
 
         bool preProcess();

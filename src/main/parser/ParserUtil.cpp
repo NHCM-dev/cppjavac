@@ -9,6 +9,14 @@
 #include <charconv>
 #include <limits>
 
+#ifdef __APPLE__
+#include <cerrno>
+#include <cmath>
+#include <stdlib.h>
+#include <type_traits>
+#include <xlocale.h>
+#endif
+
 #include "main/tool/EncodingTool.h"
 #include "main/util/MathUtil.h"
 
@@ -116,6 +124,47 @@ namespace jcutils
             str.remove_suffix(1);
         }
 
+#ifdef __APPLE__
+        // Apple libc++ may lack floating-point from_chars. Parse with the C locale.
+        struct NumericLocale
+        {
+            locale_t value = newlocale(LC_NUMERIC_MASK, "C", nullptr);
+
+            ~NumericLocale()
+            {
+                if (value)
+                {
+                    freelocale(value);
+                }
+            }
+        };
+        static const NumericLocale locale;
+        if (!locale.value)
+        {
+            return std::unexpected(NumberLiteralError::Invalid);
+        }
+
+        const auto number = normalizeNumber(str);
+        char* end = nullptr;
+        errno = 0;
+        Float value;
+        if constexpr (std::is_same_v<Float, float>)
+        {
+            value = strtof_l(number.c_str(), &end, locale.value);
+        }
+        else
+        {
+            value = strtod_l(number.c_str(), &end, locale.value);
+        }
+        if (end != number.data() + number.size())
+        {
+            return std::unexpected(NumberLiteralError::Invalid);
+        }
+        if (!std::isfinite(value) || (errno == ERANGE && value == 0))
+        {
+            return std::unexpected(NumberLiteralError::OutOfRange);
+        }
+#else
         const bool hex = str.starts_with(u"0x") || str.starts_with(u"0X");
         if (hex)
         {
@@ -134,6 +183,7 @@ namespace jcutils
         {
             return std::unexpected(NumberLiteralError::Invalid);
         }
+#endif
         return negative ? -value : value;
     }
 

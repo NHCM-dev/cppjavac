@@ -1,12 +1,13 @@
 cmake_minimum_required(VERSION 3.21)
-project(cppjavac)
+project(cppjavac LANGUAGES CXX)
+
+option(CPPJAVAC_STATIC_WINDOWS "Link the Windows compiler runtime statically" OFF)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 file(GLOB_RECURSE cppjavac_SOURCES CONFIGURE_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cxx"
@@ -17,8 +18,7 @@ file(GLOB_RECURSE cppjavac_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.ui"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.qrc"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.inc")
-add_executable(cppjavac ${cppjavac_SOURCES}
-        src/main/parser/_ParserExceptionHandle.cpp)
+add_executable(cppjavac ${cppjavac_SOURCES})
 target_include_directories(cppjavac PRIVATE src)
 set_target_properties(cppjavac PROPERTIES OUTPUT_NAME javac)
 
@@ -27,6 +27,22 @@ if(NOT WIN32)
     target_link_libraries(cppjavac PRIVATE Iconv::Iconv)
 endif()
 
+if(WIN32)
+    target_compile_definitions(cppjavac PRIVATE NOMINMAX)
+endif()
+
+if(MSVC)
+    target_compile_options(cppjavac PRIVATE /utf-8)
+endif()
+
 if(MINGW)
-    target_link_options(cppjavac PRIVATE -static -municode)
+    target_link_options(cppjavac PRIVATE -municode)
+endif()
+
+if(CPPJAVAC_STATIC_WINDOWS AND WIN32)
+    if(MSVC)
+        set_property(TARGET cppjavac PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    elseif(MINGW)
+        target_link_options(cppjavac PRIVATE -static)
+    endif()
 endif()

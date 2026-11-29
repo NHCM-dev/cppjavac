@@ -39,21 +39,22 @@ namespace javac
     bool Compiler::lex()
     {
         bool hasError = false;
-        for (const auto& file : compileRtData->filesToCompile)
+        for (const auto& source : compileRtData->sourceCodes)
         {
-            const std::string displayPath = file.string();
+            const Path& path = source.first;
+            const std::u16string_view sourceCode = source.second;
+            const std::string displayPath = path.string();
 
             if (verbose())
             {
                 jcutils::printDebugCustom("Lexing file \"" + displayPath + "\"", LEXER);
             }
 
-            std::u16string sourceDisplay;
             TokenStream tokenStream;
             try
             {
-                sourceDisplay = EncodingTool::decodeToUtf16(FileIOTool::readUtf8(file), encoding());
-                Lexer lexer(sourceDisplay, compilerConfig.extensions, compilerConfig.sourceLangLevel);
+
+                Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
                 tokenStream = lexer.lex();
             }
             catch (const std::invalid_argument& error)
@@ -62,17 +63,10 @@ namespace javac
                 hasError = true;
                 continue;
             }
-            catch (const std::ios_base::failure& error)
-            {
-                noticeError(error.what(), LEXER);
-                hasError = true;
-                continue;
-            }
 
-            hasError |= reportInvalidTokens(file, sourceDisplay, tokenStream);
+            hasError |= reportInvalidTokens(path, sourceCode, tokenStream);
 
-            compileRtData->sourcesDisplay.emplace(file, std::move(sourceDisplay));
-            compileRtData->tokenStreams.emplace(file, std::move(tokenStream));
+            compileRtData->tokenStreams.emplace(path, std::move(tokenStream));
         }
 
         return !hasError;
@@ -119,10 +113,46 @@ namespace javac
                 result.errors.push_back(error);
             }
 
-            hasError |= reportParsingErrorExperimental(file, compileRtData->sourcesDisplay.at(file), result);
+            hasError |= reportParsingErrorExperimental(file, compileRtData->sourceCodes.at(file), result);
 
             compileRtData->parserResults.emplace(file, std::move(result));
         }
+        return !hasError;
+    }
+
+    bool Compiler::transformToUtf16()
+    {
+        bool hasError = false;
+        for (const auto& file : compileRtData->filesToCompile)
+        {
+            const std::string displayPath = file.string();
+
+            if (verbose())
+            {
+                jcutils::printDebugCustom("Decoding source file \"" + displayPath + "\" into UTF16 encoding");
+            }
+
+            std::u16string source;
+            try
+            {
+                source = EncodingTool::decodeToUtf16(FileIOTool::readUtf8(file), encoding());
+            }
+            catch (const std::invalid_argument& error)
+            {
+                noticeError(displayPath + ": " + error.what());
+                hasError = true;
+                continue;
+            }
+            catch (const std::ios_base::failure& error)
+            {
+                noticeError(error.what());
+                hasError = true;
+                continue;
+            }
+
+            compileRtData->sourceCodes.emplace(file, std::move(source));
+        }
+
         return !hasError;
     }
 
@@ -203,6 +233,10 @@ namespace javac
             }
         }
         if (hasError)
+        {
+            return false;
+        }
+        if (!transformToUtf16())
         {
             return false;
         }

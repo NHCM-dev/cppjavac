@@ -6,6 +6,7 @@
 #define JAVACOMPILER_JAVACOMPILER_H
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Compiler.h"
@@ -13,7 +14,7 @@
 
 namespace javac
 {
-    inline constexpr std::string program = "javac";
+    inline constexpr std::string_view program = "javac";
 
     inline Compiler* compiler = nullptr;
 

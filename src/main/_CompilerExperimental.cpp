@@ -17,21 +17,21 @@ namespace javac
     {
         jcutils::printWarningCustom("This lex feature is currently experimental", LEXER);
         bool hasError = false;
-        for (const auto& file : compileRtData->filesToCompile)
+        for (const auto& source : compileRtData->sourceCodes)
         {
-            const std::string displayPath = file.string();
+            const Path& path = source.first;
+            const std::u16string_view sourceCode = source.second;
+            const std::string displayPath = path.string();
 
             if (verbose())
             {
                 jcutils::printDebugCustom("Lexing file \"" + displayPath + "\"", LEXER);
             }
 
-            std::u16string sourceDisplay;
             TokenStream tokenStream;
             try
             {
-                sourceDisplay = EncodingTool::decodeToUtf16(FileIOTool::readUtf8(file), encoding());
-                Lexer lexer(sourceDisplay, compilerConfig.extensions, compilerConfig.sourceLangLevel);
+                Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
                 tokenStream = lexer.lex(true, true);
             }
             catch (const std::invalid_argument& error)
@@ -40,16 +40,11 @@ namespace javac
                 hasError = true;
                 continue;
             }
-            catch (const std::ios_base::failure& error)
-            {
-                noticeError(error.what(), LEXER);
-                hasError = true;
-                continue;
-            }
-            hasError |= reportInvalidTokens(file, sourceDisplay, tokenStream);
-            const auto output = TokenStreamRenderTool::renderListing(sourceDisplay, tokenStream);
+
+            hasError |= reportInvalidTokens(path, sourceCode, tokenStream);
+            const auto output = TokenStreamRenderTool::renderListing(sourceCode, tokenStream);
             const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
-            const Path destination = getWritePath(file, "javal");
+            const Path destination = getWritePath(path, "javal");
             if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size() * sizeof(char16_t))))
             {
                 noticeError("Duplicate lexer output path: " + destination.string(), LEXER);

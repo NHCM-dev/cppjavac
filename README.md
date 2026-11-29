@@ -4,30 +4,52 @@ A simple Java compiler written in C++ trying to achieve the functionality of ori
 some interesting compiler extensions, improve performance and better user experience.  
 While most of the feature are still not implemented, further development is still on schedule.
 
+## Current status
+
+Current development status of cppjavac
+
+- [x] basic front-end
+- [x] lexer (tokenizer)
+- [x] parser (Abstract-Syntax-Tree parsing)
+- [ ] Semantic Analysis (Symbol table)
+- [ ] Flow Analysis
+- [ ] Lowering / Desugaring
+- [ ] Code Generation (Assembler)
+- [ ] Optimizer (optional)
+- [ ] Class File Writer
+- [ ] Extension implementation
+
 ## Build
 
-### Requirements
+Requirements:
 
-- CMake 3.21 or newer
-- Ninja
-- A C++23 toolchain.
+* CMake 3.21
+* C++23 toolchain
 
-### Release build
+| Platform | Toolchain |
+| --- | --- |
+| Windows | Visual Studio with the Desktop development with C++ workload, or MinGW-w64 with its compiler and build tools on `PATH` |
+| Linux | A recent GCC and standard library, plus the system iconv headers and library |
+| macOS | A recent Xcode or Xcode Command Line Tools, including Apple Clang and the SDK |
 
-Clone repository.
+From the repository root, configure and build with your platform's default CMake generator.
 
-```shell
-git clone https://github.com/NHCM-dev/cppjavac cppjavac
-cd cppjavac
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
 ```
 
-run these commands in your project directory.
+The executable is `build/javac` on Linux and macOS. On Windows it is `build/javac.exe`,
+or `build/Release/javac.exe` with the Visual Studio generator.
 
-```shell
+If you have Ninja, you can use the same release preset on all three platforms.
+
+```sh
 cmake --preset release
 cmake --build --preset release
 ```
 
-The Windows executable will be at `./cmake-build-release/javac.exe`.
-
-For a static Windows build with MinGW, use a WinLibs UCRT toolchain. In CLion, select that toolchain for the release profile. If the build directory was configured with another compiler, reset its CMake cache before reconfiguring.
+On Windows, run Ninja with MSVC from a Developer Command Prompt or with MinGW-w64 on `PATH`.
+To link the Windows compiler runtime statically, use the `windows-static` preset or pass
+`-DCPPJAVAC_STATIC_WINDOWS=ON` when configuring. Use a separate build directory when switching
+compilers so each configuration keeps its own CMake cache.
