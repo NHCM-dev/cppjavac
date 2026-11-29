@@ -1,91 +1,91 @@
 //
-// Created by NHCM on 2026/11/28.
+// Created by NHCM on 2026/11/29.
 //
 
 #ifndef CPPJAVAC_TYPESDEF_H
 #define CPPJAVAC_TYPESDEF_H
 
 #include <cstdint>
-#include <optional>
 #include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
-#include "SemanticIds.h"
 #include "main/core/def/JavaDef.h"
 
 namespace javac::semantic
 {
-    // Type assigned to a malformed or unresolved expression to retain its semantic result.
-    struct ErrorType {};
-    // The type of the null literal.
-    struct NullType {};
-    // The result of a method declared with void.
-    struct VoidType {};
+    // Keys into the corresponding tables of one semantic result. Zero means no entry.
+    enum class SymbolId : std::uint32_t { Invalid };
+    enum class TypeId : std::uint32_t { Invalid };
+    enum class ScopeId : std::uint32_t { Invalid };
+    enum class SourceUnitId : std::uint32_t { Invalid };
 
-    // One of Java's eight primitive types.
-    struct PrimitiveValueType
+    enum class SpecialType : std::uint8_t
     {
-        PrimitiveType type{};
+        Error, // A type that failed analysis; an unresolved slot still uses TypeId::Invalid.
+        Null, // The type of the null literal.
+        Void // The return type of a void method.
     };
 
-    // A type introduced by a class or interface declaration, such as String or Map<K, V>.
+    // One use of a class or interface, such as String, List<String> or Outer<T>.Inner<U>.
     struct DeclaredType
     {
-        SymbolId declaration{}; // The declared type shared by all its parameterizations.
-        std::optional<TypeId> enclosingType; // Enclosing type, as in Outer<T>.Inner<U>.
-        std::vector<TypeId> typeArguments; // Actual type arguments in declaration order; empty for a raw use.
-        bool isRaw = false; // True for a raw use of a generic declaration.
+        SymbolId declaration = SymbolId::Invalid; // Shared by all uses of the same declaration.
+        TypeId enclosingType = TypeId::Invalid; // Enclosing type for an inner class use.
+        std::vector<TypeId> arguments;
+        bool isRaw = false; // True for a raw use; arguments is then empty.
     };
 
-    // One array type. The component of int[][] is int[].
+    // One dimension of an array. The component of int[][] is int[].
     struct ArrayType
     {
-        TypeId componentType{};
+        TypeId component = TypeId::Invalid;
     };
 
-    // A reference to a declared type parameter, such as T.
-    struct TypeVariableType
+    // A use of a declared type parameter, such as T.
+    struct TypeVariable
     {
-        SymbolId parameter{};
+        SymbolId declaration = SymbolId::Invalid;
     };
 
-    enum class WildcardBoundKind : std::uint8_t
+    enum class WildcardKind : std::uint8_t
     {
-        Unbounded, // ?
-        Extends, // ? extends Number
-        Super // ? super Integer
+        Unbounded,
+        Extends,
+        Super
     };
 
-    // A wildcard argument at a use site, such as the ? in List<?>.
+    // A wildcard used as a type argument: ?, ? extends Number or ? super Integer.
     struct WildcardType
     {
-        WildcardBoundKind boundKind = WildcardBoundKind::Unbounded;
-        std::optional<TypeId> bound; // Present for extends and super.
+        WildcardKind kind = WildcardKind::Unbounded;
+        TypeId bound = TypeId::Invalid; // Present for extends and super.
     };
 
-    // A fresh type variable introduced by capture conversion.
+    // One fresh variable produced by capture conversion, with its own TypeId.
     struct CapturedType
     {
-        TypeId wildcard{};
-        TypeId upperBound{};
-        TypeId lowerBound{}; // May be the null type.
+        TypeId wildcard = TypeId::Invalid;
+        TypeId upperBound = TypeId::Invalid;
+        TypeId lowerBound = TypeId::Invalid; // May be the null type.
     };
 
-    // An intersection of reference types, such as Runnable & Serializable.
+    // Several bounds on the same type, such as Runnable & Serializable.
     struct IntersectionType
     {
         std::vector<TypeId> bounds;
     };
 
-    using SemanticType = std::variant<ErrorType, NullType, VoidType, PrimitiveValueType, DeclaredType,
-        ArrayType, TypeVariableType, WildcardType, CapturedType, IntersectionType>;
+    using TypeRecord = std::variant<SpecialType, PrimitiveType, DeclaredType, ArrayType, TypeVariable,
+        WildcardType, CapturedType, IntersectionType>;
+    using TypeTable = std::unordered_map<TypeId, TypeRecord>;
 
-    // The types of a method or constructor, including a type after substitution at a use site.
-    struct ExecutableType
+    // Parameter and result types of a method, constructor or function descriptor.
+    struct ExecutableSignature
     {
-        std::vector<TypeId> parameterTypes; // Formal parameter types in order; a varargs parameter has array type.
-        std::optional<TypeId> returnType; // Absent for a constructor; VoidType for a void method.
+        std::vector<TypeId> parameterTypes; // A variable-arity parameter has array type here.
+        TypeId returnType = TypeId::Invalid; // Constructors have no return type; void methods use SpecialType::Void.
         std::vector<TypeId> thrownTypes;
     };
 
