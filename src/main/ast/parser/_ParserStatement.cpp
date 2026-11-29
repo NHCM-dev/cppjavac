@@ -634,7 +634,7 @@ namespace javac::ast
         {
             resource.referenceExpr = parseValue();
             if (!dynamic_cast<const NameExpr*>(resource.referenceExpr.get())
-                && !dynamic_cast<const FieldAccessExpr*>(resource.referenceExpr.get()))
+                && !dynamic_cast<const MemberAccessExpr*>(resource.referenceExpr.get()))
             {
                 throw ParsingError(ParserExceptionType::ExpectVarDeclarationOrVarReference,
                     ParserErrorFormat::ExpectVarDeclarationOrVarReference, start);

@@ -114,9 +114,8 @@ std::string TokenStreamRenderTool::render(const javac::lex::TokenStream& stream)
     std::string output;
     for (const auto& token : stream.tokens)
     {
-        output += sourceLocationToString(token.range.begin) + ' ';
         output += enumName(token.tokenType);
-        output += ' ' + render::quoteUtf16(token.content) + ' ' + render::rangeText(token.range);
+        output += ' ' + render::quoteUtf16(token.content);
 
         if (token.symbol)
         {
@@ -146,14 +145,6 @@ std::string TokenStreamRenderTool::render(const javac::lex::TokenStream& stream)
 
     // Invalid tokens already occur in the main token sequence.
     output += "\nInvalid tokens: " + std::to_string(stream.invalidTokens.size()) + '\n';
-    if (!stream.sourceOffsets.empty())
-    {
-        output += "\nTranslated UTF-16 offsets to original UTF-16 offsets:\n";
-        for (std::size_t i = 0; i < stream.sourceOffsets.size(); ++i)
-        {
-            output += std::to_string(i) + " -> " + std::to_string(stream.sourceOffsets[i]) + '\n';
-        }
-    }
     return output;
 }
 

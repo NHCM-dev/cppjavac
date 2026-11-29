@@ -42,12 +42,6 @@ namespace javac::render
         return result;
     }
 
-    inline std::string rangeText(const SourceRange& range)
-    {
-        return '[' + sourceLocationToString(range.begin) + ".." + sourceLocationToString(range.end)
-            + ", UTF-16 " + std::to_string(range.begin.offsetInFile) + ".."
-            + std::to_string(range.end.offsetInFile) + ')';
-    }
 } // javac::render
 
 #endif // CPPJAVAC_RENDERTEXT_H

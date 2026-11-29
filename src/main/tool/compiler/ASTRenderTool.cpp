@@ -20,7 +20,6 @@ namespace
     {
         std::string label;
         std::vector<AstTree> children;
-        std::optional<SourceRange> range = std::nullopt;
 
         template<typename T>
         void add(std::string_view role, const T& value);
@@ -35,9 +34,9 @@ namespace
         void add(std::string_view role, const std::vector<T>& values, bool showEmpty = false);
     };
 
-    AstTree makeTree(const ASTNode& node, std::string label)
+    AstTree makeTree(std::string label)
     {
-        return {std::move(label), {}, node.range};
+        return {std::move(label), {}};
     }
 
     void renderChildren(const AstTree& tree, const std::string& indent, std::string& output)
@@ -49,10 +48,6 @@ namespace
             output += indent;
             output += last ? "└── " : "├── ";
             output += child.label;
-            if (child.range)
-            {
-                output += ' ' + render::rangeText(*child.range);
-            }
             output += '\n';
             renderChildren(child, indent + (last ? "    " : "│   "), output);
         }
@@ -275,24 +270,24 @@ namespace
 
     AstTree nodeTree(const UnnamedPattern& node)
     {
-        return makeTree(node, "Unnamed pattern");
+        return makeTree("Unnamed pattern");
     }
 
     AstTree nodeTree(const EmptyDecl& node)
     {
-        return makeTree(node, "Empty declaration");
+        return makeTree("Empty declaration");
     }
 
     AstTree nodeTree(const FieldDecl& node)
     {
-        auto tree = makeTree(node, "Field declaration");
+        auto tree = makeTree("Field declaration");
         addVariableChildren(tree, node);
         return tree;
     }
 
     AstTree nodeTree(const AnnotationDecl& node)
     {
-        auto tree = makeTree(node, "Annotation declaration  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Annotation declaration  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Members", node.members);
         return tree;
@@ -300,17 +295,17 @@ namespace
 
     AstTree nodeTree(const EmptyStatement& node)
     {
-        return makeTree(node, "Empty statement");
+        return makeTree("Empty statement");
     }
 
     AstTree nodeTree(const NullExpr& node)
     {
-        return makeTree(node, "Null literal");
+        return makeTree("Null literal");
     }
 
     AstTree nodeTree(const AnnotationArg& node)
     {
-        auto tree = makeTree(node, "Annotation argument");
+        auto tree = makeTree("Annotation argument");
         tree.add("Name", node.name);
         tree.add("Value", node.value);
         return tree;
@@ -318,14 +313,14 @@ namespace
 
     AstTree nodeTree(const Annotation& node)
     {
-        auto tree = makeTree(node, "Annotation  @" + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Annotation  @" + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Arguments", node.arguments);
         return tree;
     }
 
     AstTree nodeTree(const ModifierFlag& node)
     {
-        auto tree = makeTree(node, "Modifier");
+        auto tree = makeTree("Modifier");
         tree.add("Keyword", node.flagType);
         tree.add("Annotation", node.annotation);
         return tree;
@@ -333,7 +328,7 @@ namespace
 
     AstTree nodeTree(const TypeArg& node)
     {
-        auto tree = makeTree(node, "Type argument");
+        auto tree = makeTree("Type argument");
         tree.add("Kind", node.genericType);
         tree.add("Annotations", node.annotations);
         tree.add("Type", node.type);
@@ -342,7 +337,7 @@ namespace
 
     AstTree nodeTree(const TypeNamePart& node)
     {
-        auto tree = makeTree(node, "Type name part  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Type name part  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Annotations", node.annotations);
         tree.add("Type arguments", node.typeArguments);
         tree.add("Diamond", node.diamond);
@@ -351,14 +346,14 @@ namespace
 
     AstTree nodeTree(const ArrayDimension& node)
     {
-        auto tree = makeTree(node, "Array dimension");
+        auto tree = makeTree("Array dimension");
         tree.add("Annotations", node.annotations);
         return tree;
     }
 
     AstTree nodeTree(const TypeNode& node)
     {
-        auto tree = makeTree(node, "Type");
+        auto tree = makeTree("Type");
         tree.add("Kind", node.objectType);
         tree.add("Annotations", node.annotations);
         tree.add("Primitive type", node.primitiveType);
@@ -370,7 +365,7 @@ namespace
 
     AstTree nodeTree(const GenericParameter& node)
     {
-        auto tree = makeTree(node, "Type parameter  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Type parameter  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Annotations", node.annotations);
         tree.add("Bounds", node.bounds);
         return tree;
@@ -378,7 +373,7 @@ namespace
 
     AstTree nodeTree(const VariableDeclarator& node)
     {
-        auto tree = makeTree(node, "Variable  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Variable  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Dimensions", node.dimensions);
         tree.add("Initializer", node.initializer);
         return tree;
@@ -386,14 +381,14 @@ namespace
 
     AstTree nodeTree(const VariableDecl& node)
     {
-        auto tree = makeTree(node, "Variable declaration");
+        auto tree = makeTree("Variable declaration");
         addVariableChildren(tree, node);
         return tree;
     }
 
     AstTree nodeTree(const TypePattern& node)
     {
-        auto tree = makeTree(node, "Type pattern  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Type pattern  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Type", node.type);
         return tree;
@@ -401,7 +396,7 @@ namespace
 
     AstTree nodeTree(const RecordPattern& node)
     {
-        auto tree = makeTree(node, "Record pattern");
+        auto tree = makeTree("Record pattern");
         tree.add("Type", node.type);
         tree.add("Components", node.components);
         return tree;
@@ -409,21 +404,21 @@ namespace
 
     AstTree nodeTree(const PackageDecl& node)
     {
-        auto tree = makeTree(node, "Package  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Package  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Annotations", node.annotations);
         return tree;
     }
 
     AstTree nodeTree(const ImportDecl& node)
     {
-        auto tree = makeTree(node, "Import  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Import  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Kind", node.importType);
         return tree;
     }
 
     AstTree nodeTree(const ModuleDirective& node)
     {
-        auto tree = makeTree(node, "Module directive  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Module directive  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Kind", node.directiveType);
         tree.add("Target names", node.targetNames);
         tree.add("Static", node.isStatic);
@@ -433,7 +428,7 @@ namespace
 
     AstTree nodeTree(const ModuleDecl& node)
     {
-        auto tree = makeTree(node, "Module  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Module  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Annotations", node.annotations);
         tree.add("Open", node.isOpen);
         tree.add("Directives", node.directives);
@@ -442,7 +437,7 @@ namespace
 
     AstTree nodeTree(const CompilationUnit& node)
     {
-        auto tree = makeTree(node, "Compilation unit");
+        auto tree = makeTree("Compilation unit");
         tree.add("Kind", node.unitType);
         tree.add("Package", node.packageDecl);
         tree.add("Imports", node.importDecls);
@@ -453,7 +448,7 @@ namespace
 
     AstTree nodeTree(const ParameterDecl& node)
     {
-        auto tree = makeTree(node, "Parameter  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Parameter  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Type", node.type);
         tree.add("Dimensions", node.dimensions);
@@ -464,7 +459,7 @@ namespace
 
     AstTree nodeTree(const ReceiverParameter& node)
     {
-        auto tree = makeTree(node, "Receiver parameter");
+        auto tree = makeTree("Receiver parameter");
         tree.add("Type", node.type);
         tree.add("Qualifier", node.qualifier);
         return tree;
@@ -472,7 +467,7 @@ namespace
 
     AstTree nodeTree(const MethodDecl& node)
     {
-        auto tree = makeTree(node, "Method  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Method  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Type parameters", node.typeParameters);
         tree.add("Returns", node.returnType);
@@ -487,7 +482,7 @@ namespace
 
     AstTree nodeTree(const ConstructorDecl& node)
     {
-        auto tree = makeTree(node, "Constructor  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Constructor  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Compact", node.isCompact);
         tree.add("Type parameters", node.typeParameters);
@@ -500,14 +495,14 @@ namespace
 
     AstTree nodeTree(const InitializerDecl& node)
     {
-        auto tree = makeTree(node, node.isStatic ? "Static initializer" : "Instance initializer");
+        auto tree = makeTree(node.isStatic ? "Static initializer" : "Instance initializer");
         tree.add("Body", node.body);
         return tree;
     }
 
     AstTree nodeTree(const TypeDecl& node)
     {
-        auto tree = makeTree(node, "Type  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Type  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Members", node.members);
         return tree;
@@ -515,7 +510,7 @@ namespace
 
     AstTree nodeTree(const ClassDecl& node)
     {
-        auto tree = makeTree(node, "Class  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Class  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Type parameters", node.typeParameters);
         tree.add("Extends", node.superClass);
@@ -527,7 +522,7 @@ namespace
 
     AstTree nodeTree(const InterfaceDecl& node)
     {
-        auto tree = makeTree(node, "Interface  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Interface  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Type parameters", node.typeParameters);
         tree.add("Extends", node.superInterfaces);
@@ -538,7 +533,7 @@ namespace
 
     AstTree nodeTree(const EnumConstantDecl& node)
     {
-        auto tree = makeTree(node, "Enum constant  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Enum constant  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Annotations", node.annotations);
         tree.add("Constructor args", node.constructorArgs);
         if (node.members)
@@ -550,7 +545,7 @@ namespace
 
     AstTree nodeTree(const EnumDecl& node)
     {
-        auto tree = makeTree(node, "Enum  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Enum  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Constants", node.constants);
         tree.add("Implements", node.interfaces);
@@ -560,7 +555,7 @@ namespace
 
     AstTree nodeTree(const RecordComponent& node)
     {
-        auto tree = makeTree(node, "Record component  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Record component  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Annotations", node.annotations);
         tree.add("Type", node.type);
         tree.add("Varargs", node.varargs);
@@ -569,7 +564,7 @@ namespace
 
     AstTree nodeTree(const RecordDecl& node)
     {
-        auto tree = makeTree(node, "Record  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Record  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Type parameters", node.typeParameters);
         tree.add("Components", node.components);
@@ -580,28 +575,28 @@ namespace
 
     AstTree nodeTree(const BlockStatement& node)
     {
-        auto tree = makeTree(node, "Block");
+        auto tree = makeTree("Block");
         tree.add("Statements", node.statements);
         return tree;
     }
 
     AstTree nodeTree(const DeclStatement& node)
     {
-        auto tree = makeTree(node, "Declaration statement");
+        auto tree = makeTree("Declaration statement");
         tree.add("Declaration", node.declaration);
         return tree;
     }
 
     AstTree nodeTree(const ExprStatement& node)
     {
-        auto tree = makeTree(node, "Expression statement");
+        auto tree = makeTree("Expression statement");
         tree.add("Expression", node.expression);
         return tree;
     }
 
     AstTree nodeTree(const ConstructorCallStatement& node)
     {
-        auto tree = makeTree(node, "Constructor invocation");
+        auto tree = makeTree("Constructor invocation");
         tree.add("Super", node.isSuper);
         tree.add("Qualifier", node.qualifier);
         tree.add("Type arguments", node.typeArguments);
@@ -611,14 +606,14 @@ namespace
 
     AstTree nodeTree(const ReturnStatement& node)
     {
-        auto tree = makeTree(node, "Return");
+        auto tree = makeTree("Return");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const IfStatement& node)
     {
-        auto tree = makeTree(node, "If");
+        auto tree = makeTree("If");
         tree.add("Condition", node.condition);
         tree.add("Then branch", node.thenBranch);
         tree.add("Else branch", node.elseBranch);
@@ -627,7 +622,7 @@ namespace
 
     AstTree nodeTree(const WhileStatement& node)
     {
-        auto tree = makeTree(node, "While");
+        auto tree = makeTree("While");
         tree.add("Condition", node.condition);
         tree.add("Body", node.body);
         return tree;
@@ -635,7 +630,7 @@ namespace
 
     AstTree nodeTree(const DoWhileStatement& node)
     {
-        auto tree = makeTree(node, "Do-while");
+        auto tree = makeTree("Do-while");
         tree.add("Body", node.body);
         tree.add("Condition", node.condition);
         return tree;
@@ -643,7 +638,7 @@ namespace
 
     AstTree nodeTree(const ForStatement& node)
     {
-        auto tree = makeTree(node, "For");
+        auto tree = makeTree("For");
         tree.add("Initializer declaration", node.initializerDecl);
         tree.add("Initializers", node.initializerExprs);
         tree.add("Condition", node.condition);
@@ -654,7 +649,7 @@ namespace
 
     AstTree nodeTree(const EnhancedForStatement& node)
     {
-        auto tree = makeTree(node, "Enhanced for");
+        auto tree = makeTree("Enhanced for");
         tree.add("Variable decl", node.variableDecl);
         tree.add("Iterable", node.iterableExpr);
         tree.add("Body", node.body);
@@ -663,33 +658,33 @@ namespace
 
     AstTree nodeTree(const LabeledStatement& node)
     {
-        auto tree = makeTree(node, "Label  " + EncodingTool::utf16ToUtf8(node.label));
+        auto tree = makeTree("Label  " + EncodingTool::utf16ToUtf8(node.label));
         tree.add("Statement", node.statement);
         return tree;
     }
 
     AstTree nodeTree(const BreakStatement& node)
     {
-        auto tree = makeTree(node, "Break");
+        auto tree = makeTree("Break");
         tree.add("Label", node.label);
         return tree;
     }
 
     AstTree nodeTree(const ContinueStatement& node)
     {
-        auto tree = makeTree(node, "Continue");
+        auto tree = makeTree("Continue");
         tree.add("Label", node.label);
         return tree;
     }
 
     AstTree nodeTree(const GotoStatement& node)
     {
-        return makeTree(node, "Goto  " + EncodingTool::utf16ToUtf8(node.label));
+        return makeTree("Goto  " + EncodingTool::utf16ToUtf8(node.label));
     }
 
     AstTree nodeTree(const AssertStatement& node)
     {
-        auto tree = makeTree(node, "Assert");
+        auto tree = makeTree("Assert");
         tree.add("Condition", node.condition);
         tree.add("Message", node.message);
         return tree;
@@ -697,7 +692,7 @@ namespace
 
     AstTree nodeTree(const SynchronizedStatement& node)
     {
-        auto tree = makeTree(node, "Synchronized");
+        auto tree = makeTree("Synchronized");
         tree.add("Monitor", node.monitorExpr);
         tree.add("Body", node.body);
         return tree;
@@ -705,7 +700,7 @@ namespace
 
     AstTree nodeTree(const TryResource& node)
     {
-        auto tree = makeTree(node, "Resource");
+        auto tree = makeTree("Resource");
         tree.add("Declaration", node.resourceDecl);
         tree.add("Reference", node.referenceExpr);
         return tree;
@@ -713,7 +708,7 @@ namespace
 
     AstTree nodeTree(const CatchClause& node)
     {
-        auto tree = makeTree(node, "Catch  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Catch  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Modifiers", node.modifiers);
         tree.add("Exception types", node.exceptionTypes);
         tree.add("Body", node.body);
@@ -722,7 +717,7 @@ namespace
 
     AstTree nodeTree(const TryStatement& node)
     {
-        auto tree = makeTree(node, "Try");
+        auto tree = makeTree("Try");
         tree.add("Resources", node.resources);
         tree.add("Try body", node.tryBlock);
         tree.add("Catches", node.catches);
@@ -732,14 +727,14 @@ namespace
 
     AstTree nodeTree(const ThrowStatement& node)
     {
-        auto tree = makeTree(node, "Throw");
+        auto tree = makeTree("Throw");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const SwitchLabel& node)
     {
-        auto tree = makeTree(node, "Switch label");
+        auto tree = makeTree("Switch label");
         tree.add("Values", node.caseExprs);
         tree.add("Patterns", node.patterns);
         tree.add("Default", node.hasDefault);
@@ -749,7 +744,7 @@ namespace
 
     AstTree nodeTree(const SwitchCase& node)
     {
-        auto tree = makeTree(node, "Switch case");
+        auto tree = makeTree("Switch case");
         tree.add("Labels", node.labels);
         tree.add("Statements", node.statements);
         tree.add("Rule expr", node.ruleExpr);
@@ -759,7 +754,7 @@ namespace
 
     AstTree nodeTree(const SwitchStatement& node)
     {
-        auto tree = makeTree(node, "Switch statement");
+        auto tree = makeTree("Switch statement");
         tree.add("Selector", node.selectorExpr);
         tree.add("Cases", node.cases);
         return tree;
@@ -767,21 +762,21 @@ namespace
 
     AstTree nodeTree(const YieldStatement& node)
     {
-        auto tree = makeTree(node, "Yield");
+        auto tree = makeTree("Yield");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const BinaryExpr& node)
     {
-        auto tree = makeTree(node, "Binary");
+        auto tree = makeTree("Binary");
         addOperands(tree, node);
         return tree;
     }
 
     AstTree nodeTree(const ArithmeticExpr& node)
     {
-        auto tree = makeTree(node, "Arithmetic");
+        auto tree = makeTree("Arithmetic");
         tree.add("Operator", node.op);
         addOperands(tree, node);
         return tree;
@@ -789,7 +784,7 @@ namespace
 
     AstTree nodeTree(const IncDecExpr& node)
     {
-        auto tree = makeTree(node, "Increment or decrement");
+        auto tree = makeTree("Increment or decrement");
         tree.add("Operator", node.op);
         tree.add("Operand", node.operand);
         tree.add("Postfix", node.isPostfix);
@@ -798,7 +793,7 @@ namespace
 
     AstTree nodeTree(const AssignExpr& node)
     {
-        auto tree = makeTree(node, "Assign");
+        auto tree = makeTree("Assign");
         tree.add("Operator", node.op);
         addOperands(tree, node);
         return tree;
@@ -806,7 +801,7 @@ namespace
 
     AstTree nodeTree(const CompareExpr& node)
     {
-        auto tree = makeTree(node, "Compare");
+        auto tree = makeTree("Compare");
         tree.add("Operator", node.op);
         addOperands(tree, node);
         return tree;
@@ -814,7 +809,7 @@ namespace
 
     AstTree nodeTree(const LogicalExpr& node)
     {
-        auto tree = makeTree(node, "Logical");
+        auto tree = makeTree("Logical");
         tree.add("Operator", node.op);
         addOperands(tree, node);
         return tree;
@@ -822,7 +817,7 @@ namespace
 
     AstTree nodeTree(const BitwiseExpr& node)
     {
-        auto tree = makeTree(node, "Bitwise");
+        auto tree = makeTree("Bitwise");
         tree.add("Operator", node.op);
         addOperands(tree, node);
         return tree;
@@ -830,7 +825,7 @@ namespace
 
     AstTree nodeTree(const ShiftExpr& node)
     {
-        auto tree = makeTree(node, "Shift");
+        auto tree = makeTree("Shift");
         tree.add("Operator", node.op);
         addOperands(tree, node);
         return tree;
@@ -838,7 +833,7 @@ namespace
 
     AstTree nodeTree(const UnaryExpr& node)
     {
-        auto tree = makeTree(node, "Unary");
+        auto tree = makeTree("Unary");
         tree.add("Operator", node.op);
         tree.add("Operand", node.operand);
         return tree;
@@ -846,7 +841,7 @@ namespace
 
     AstTree nodeTree(const ConditionalExpr& node)
     {
-        auto tree = makeTree(node, "Conditional");
+        auto tree = makeTree("Conditional");
         tree.add("Condition", node.condition);
         tree.add("When true", node.whenTrue);
         tree.add("When false", node.whenFalse);
@@ -855,40 +850,40 @@ namespace
 
     AstTree nodeTree(const NameExpr& node)
     {
-        return makeTree(node, "Name  " + EncodingTool::utf16ToUtf8(node.name));
+        return makeTree("Name  " + EncodingTool::utf16ToUtf8(node.name));
     }
 
     AstTree nodeTree(const ParenExpr& node)
     {
-        auto tree = makeTree(node, "Parenthesized expression");
+        auto tree = makeTree("Parenthesized expression");
         tree.add("Expression", node.expression);
         return tree;
     }
 
     AstTree nodeTree(const ThisExpr& node)
     {
-        auto tree = makeTree(node, "This");
+        auto tree = makeTree("This");
         tree.add("Qualifier", node.qualifier);
         return tree;
     }
 
     AstTree nodeTree(const SuperExpr& node)
     {
-        auto tree = makeTree(node, "Super");
+        auto tree = makeTree("Super");
         tree.add("Qualifier", node.qualifier);
         return tree;
     }
 
-    AstTree nodeTree(const FieldAccessExpr& node)
+    AstTree nodeTree(const MemberAccessExpr& node)
     {
-        auto tree = makeTree(node, "Field access  " + EncodingTool::utf16ToUtf8(node.name));
+        auto tree = makeTree("Member access  " + EncodingTool::utf16ToUtf8(node.name));
         tree.add("Receiver", node.receiver);
         return tree;
     }
 
     AstTree nodeTree(const ArrayAccessExpr& node)
     {
-        auto tree = makeTree(node, "Array access");
+        auto tree = makeTree("Array access");
         tree.add("Array expr", node.arrayExpr);
         tree.add("Index expr", node.indexExpr);
         return tree;
@@ -896,7 +891,7 @@ namespace
 
     AstTree nodeTree(const CallExpr& node)
     {
-        auto tree = makeTree(node, "Call");
+        auto tree = makeTree("Call");
         tree.add("Callee", node.callee);
         tree.add("Type arguments", node.typeArguments);
         tree.add("Arguments", node.arguments);
@@ -905,7 +900,7 @@ namespace
 
     AstTree nodeTree(const NewExpr& node)
     {
-        auto tree = makeTree(node, "New object");
+        auto tree = makeTree("New object");
         tree.add("Qualifier", node.qualifier);
         tree.add("Type arguments", node.typeArguments);
         tree.add("Type", node.type);
@@ -919,14 +914,14 @@ namespace
 
     AstTree nodeTree(const ArrayInitializerExpr& node)
     {
-        auto tree = makeTree(node, "Array initializer");
+        auto tree = makeTree("Array initializer");
         tree.add("Elements", node.elements);
         return tree;
     }
 
     AstTree nodeTree(const ArrayDimensionExpr& node)
     {
-        auto tree = makeTree(node, "Array dimension");
+        auto tree = makeTree("Array dimension");
         tree.add("Annotations", node.annotations);
         tree.add("Size", node.sizeExpr);
         return tree;
@@ -934,7 +929,7 @@ namespace
 
     AstTree nodeTree(const NewArrayExpr& node)
     {
-        auto tree = makeTree(node, "New array");
+        auto tree = makeTree("New array");
         tree.add("Element type", node.elementType);
         tree.add("Dimensions", node.dimensions);
         tree.add("Initializer", node.initializer);
@@ -943,14 +938,14 @@ namespace
 
     AstTree nodeTree(const ClassLiteralExpr& node)
     {
-        auto tree = makeTree(node, "Class literal");
+        auto tree = makeTree("Class literal");
         tree.add("Type", node.type);
         return tree;
     }
 
     AstTree nodeTree(const CastExpr& node)
     {
-        auto tree = makeTree(node, "Cast");
+        auto tree = makeTree("Cast");
         tree.add("Cast type", node.castType);
         tree.add("Additional bounds", node.additionalBounds);
         tree.add("Value", node.value);
@@ -959,7 +954,7 @@ namespace
 
     AstTree nodeTree(const InstanceOfExpr& node)
     {
-        auto tree = makeTree(node, "Instanceof");
+        auto tree = makeTree("Instanceof");
         tree.add("Value", node.value);
         tree.add("Test type", node.testType);
         tree.add("Pattern", node.pattern);
@@ -968,7 +963,7 @@ namespace
 
     AstTree nodeTree(const LambdaExpr& node)
     {
-        auto tree = makeTree(node, "Lambda");
+        auto tree = makeTree("Lambda");
         tree.add("Parameters", node.parameters);
         tree.add("Expression body", node.exprBody);
         tree.add("Block body", node.blockBody);
@@ -977,7 +972,7 @@ namespace
 
     AstTree nodeTree(const MethodRefExpr& node)
     {
-        auto tree = makeTree(node, "Method reference");
+        auto tree = makeTree("Method reference");
         tree.add("Expr qualifier", node.exprQualifier);
         tree.add("Type qualifier", node.typeQualifier);
         tree.add("Type arguments", node.typeArguments);
@@ -987,7 +982,7 @@ namespace
 
     AstTree nodeTree(const SwitchExpr& node)
     {
-        auto tree = makeTree(node, "Switch expression");
+        auto tree = makeTree("Switch expression");
         tree.add("Selector", node.selectorExpr);
         tree.add("Cases", node.cases);
         return tree;
@@ -995,63 +990,63 @@ namespace
 
     AstTree nodeTree(const IntExpr& node)
     {
-        auto tree = makeTree(node, "Int literal");
+        auto tree = makeTree("Int literal");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const LongExpr& node)
     {
-        auto tree = makeTree(node, "Long literal");
+        auto tree = makeTree("Long literal");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const FloatExpr& node)
     {
-        auto tree = makeTree(node, "Float literal");
+        auto tree = makeTree("Float literal");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const DoubleExpr& node)
     {
-        auto tree = makeTree(node, "Double literal");
+        auto tree = makeTree("Double literal");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const CharExpr& node)
     {
-        auto tree = makeTree(node, "Char literal");
+        auto tree = makeTree("Char literal");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const ShortExpr& node)
     {
-        auto tree = makeTree(node, "Short literal");
+        auto tree = makeTree("Short literal");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const ByteExpr& node)
     {
-        auto tree = makeTree(node, "Byte literal");
+        auto tree = makeTree("Byte literal");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const BooleanExpr& node)
     {
-        auto tree = makeTree(node, "Boolean literal");
+        auto tree = makeTree("Boolean literal");
         tree.add("Value", node.value);
         return tree;
     }
 
     AstTree nodeTree(const StringExpr& node)
     {
-        auto tree = makeTree(node, "String literal");
+        auto tree = makeTree("String literal");
         tree.add("Value", node.value);
         tree.add("Text block", node.textBlock);
         return tree;
@@ -1127,7 +1122,7 @@ namespace
         {
             return nodeTree(*value);
         }
-        return makeTree(node, "Decl");
+        return makeTree("Decl");
     }
 
     AstTree nodeTree(const Statement& node)
@@ -1216,7 +1211,7 @@ namespace
         {
             return nodeTree(*value);
         }
-        return makeTree(node, "Statement");
+        return makeTree("Statement");
     }
 
     AstTree nodeTree(const Expr& node)
@@ -1285,7 +1280,7 @@ namespace
         {
             return nodeTree(*value);
         }
-        if (const auto* value = dynamic_cast<const FieldAccessExpr*>(&node))
+        if (const auto* value = dynamic_cast<const MemberAccessExpr*>(&node))
         {
             return nodeTree(*value);
         }
@@ -1369,7 +1364,7 @@ namespace
         {
             return nodeTree(*value);
         }
-        return makeTree(node, "Expr");
+        return makeTree("Expr");
     }
 
     AstTree nodeTree(const Pattern& node)
@@ -1386,7 +1381,7 @@ namespace
         {
             return nodeTree(*value);
         }
-        return makeTree(node, "Pattern");
+        return makeTree("Pattern");
     }
 
     template<typename T>
@@ -1480,10 +1475,6 @@ std::string ASTRenderTool::render(const Path& file, const javac::ast::Compilatio
 {
     const auto tree = nodeTree(unit);
     std::string output = tree.label + "  " + file.filename().string();
-    if (tree.range)
-    {
-        output += ' ' + render::rangeText(*tree.range);
-    }
     output += '\n';
     renderChildren(tree, {}, output);
     return output;

@@ -380,23 +380,23 @@ namespace javac::ast
          */
         Uptr<SuperExpr> parseSuperExpr(std::u16string qualifier = {});
         /**
-         * Parse a field access expression after its receiver has been parsed.
+         * Parse a member access expression after its receiver has been parsed.
          * By calling this function, current token is expected to be at '.'.
          * @param receiver resolved owner reference, such as a ThisExpr / NameExpr etc
-         * @return parsed field access expression
+         * @return parsed member access expression
          */
-        Uptr<FieldAccessExpr> parseFieldAccessExpr(Uptr<Expr> receiver);
+        Uptr<MemberAccessExpr> parseMemberAccessExpr(Uptr<Expr> receiver);
         /**
          * Parse an array access expression when its reference is resolved already.
          * By calling this function, current token is expected to be at '['.
-         * @param arrayExpr resolved array reference, such as a NameExpr / FieldAccessExpr etc
+         * @param arrayExpr resolved array reference, such as a NameExpr / MemberAccessExpr etc
          * @return parsed array access expression
          */
         Uptr<ArrayAccessExpr> parseArrayAccessExpr(Uptr<Expr> arrayExpr);
         /**
          * Parse a method call expression when its callee and generics are resolved already.
          * By calling this function, current token is expected to be at '('.
-         * @param callee resolved callee, such as a NameExpr / FieldAccessExpr etc
+         * @param callee resolved callee, such as a NameExpr / MemberAccessExpr etc
          * @param typeArguments resolved generic specified for this call
          * @return parsed call expression
          */

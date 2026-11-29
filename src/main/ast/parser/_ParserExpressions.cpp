@@ -100,7 +100,7 @@ namespace javac::ast
             }
             return true;
         }
-        const auto* field = dynamic_cast<const FieldAccessExpr*>(&expr);
+        const auto* field = dynamic_cast<const MemberAccessExpr*>(&expr);
         if (!field || !isQualifiedName(*field->receiver, name))
         {
             return false;
@@ -691,7 +691,7 @@ namespace javac::ast
                 {
                     advance();
                     auto typeArguments = parseExplicitTypeArgs();
-                    auto field = makeUniq<FieldAccessExpr>();
+                    auto field = makeUniq<MemberAccessExpr>();
                     field->receiver = std::move(value);
                     field->name = expectIdentifier().content;
                     field->range = rangeFrom(start);
@@ -699,11 +699,11 @@ namespace javac::ast
                 }
                 else
                 {
-                    value = parseFieldAccessExpr(std::move(value));
+                    value = parseMemberAccessExpr(std::move(value));
                 }
             }
             else if (checkSymbol(SymbolType::LParen)
-                && (dynamic_cast<const NameExpr*>(value.get()) || dynamic_cast<const FieldAccessExpr*>(value.get())))
+                && (dynamic_cast<const NameExpr*>(value.get()) || dynamic_cast<const MemberAccessExpr*>(value.get())))
             {
                 value = parseCallExpr(std::move(value));
             }
@@ -793,7 +793,7 @@ namespace javac::ast
             target = paren->expression.get();
         }
         if (!dynamic_cast<const NameExpr*>(target)
-            && !dynamic_cast<const FieldAccessExpr*>(target)
+            && !dynamic_cast<const MemberAccessExpr*>(target)
             && !dynamic_cast<const ArrayAccessExpr*>(target))
         {
             throw ParsingError(ParserExceptionType::InvalidAssignmentTarget,
@@ -1057,9 +1057,9 @@ namespace javac::ast
         return expr;
     }
 
-    Uptr<FieldAccessExpr> Parser::parseFieldAccessExpr(Uptr<Expr> receiver)
+    Uptr<MemberAccessExpr> Parser::parseMemberAccessExpr(Uptr<Expr> receiver)
     {
-        Uptr<FieldAccessExpr> expr = makeUniq<FieldAccessExpr>();
+        Uptr<MemberAccessExpr> expr = makeUniq<MemberAccessExpr>();
 
         expr->receiver = std::move(receiver);
 

@@ -185,7 +185,7 @@ namespace javac::ast
     };
 
     // Member access: receiver.name.
-    struct FieldAccessExpr : Expr
+    struct MemberAccessExpr : Expr
     {
         Uptr<Expr> receiver; // Expression before the member-access dot.
         std::u16string name; // Declared or referenced name.
