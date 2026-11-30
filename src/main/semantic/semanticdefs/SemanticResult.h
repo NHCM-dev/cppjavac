@@ -94,6 +94,8 @@ namespace javac::semantic
         ScopeTable scopes;
         std::unordered_map<SourceUnitId, SourceUnit> sourceUnits;
 
+        std::unordered_map<std::u16string, SymbolId> packages;
+
         std::unordered_map<const ast::ASTNode*, SymbolId> declarations; // Use individual declarators for int a, b.
         std::unordered_map<const ast::ASTNode*, SymbolId> references; // A name use resolved to one symbol.
         std::unordered_map<const ast::ASTNode*, ScopeId> introducedScopes;

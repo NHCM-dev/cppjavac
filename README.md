@@ -11,8 +11,7 @@ Current development status of cppjavac
 - [x] basic front-end
 - [x] lexer (tokenizer)
 - [x] parser (Abstract-Syntax-Tree parsing)
-- [ ] Semantic Analysis (Symbol table)
-- [ ] Flow Analysis
+- [ ] Semantic Analysis (Symbol table, Flow Analysis)
 - [ ] Lowering / Desugaring
 - [ ] Optimizer (optional)
 - [ ] Code Generation (Assembler)
