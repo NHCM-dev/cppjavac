@@ -82,6 +82,22 @@ namespace javac::bc
         reader = HexReader(fileData);
     }
 
+    AttributeInfo ClassFileAnalyzer::readAttribute()
+    {
+        AttributeInfo result;
+
+        result.nameIndex = reader.readU2();
+
+        uint32_t length = reader.readU4();
+        result.info.reserve(length);
+        for (uint32_t i = 0; i < length; ++i)
+        {
+            result.info.emplace_back(reader.readU1());
+        }
+
+        return result;
+    }
+
     void ClassFileAnalyzer::readConstantPool(ClassFile& result)
     {
         for (uint16_t slot = 0; slot < result.constantPoolCount; ++slot)
@@ -197,6 +213,66 @@ namespace javac::bc
         }
     }
 
+    void ClassFileAnalyzer::readFields(ClassFile& result)
+    {
+        result.fieldsCount = reader.readU2();
+        result.fields.reserve(result.fieldsCount);
+
+        for (uint16_t fieldIndex = 0;fieldIndex < result.fieldsCount;fieldIndex++)
+        {
+            FieldInfo fieldInfo;
+
+            fieldInfo.accessFlags = reader.readU2();
+            fieldInfo.nameIndex = reader.readU2();
+            fieldInfo.descriptorIndex = reader.readU2();
+            fieldInfo.attributesCount = reader.readU2();
+
+            fieldInfo.attributes.reserve(fieldInfo.attributesCount);
+
+            for (uint16_t i = 0;i < fieldInfo.attributesCount;i++)
+            {
+                fieldInfo.attributes.emplace_back(readAttribute());
+            }
+
+            result.fields.emplace_back(std::move(fieldInfo));
+        }
+    }
+
+    void ClassFileAnalyzer::readMethods(ClassFile& result)
+    {
+        result.methodsCount = reader.readU2();
+        result.methods.reserve(result.methodsCount);
+
+        for (uint16_t i = 0; i < result.methodsCount; ++i)
+        {
+            MethodInfo methodInfo;
+
+            methodInfo.accessFlags = reader.readU2();
+            methodInfo.nameIndex = reader.readU2();
+            methodInfo.descriptorIndex = reader.readU2();
+            methodInfo.attributesCount = reader.readU2();
+
+            methodInfo.attributes.reserve(methodInfo.attributesCount);
+            for (uint16_t j = 0;j < methodInfo.attributesCount; ++j)
+            {
+                methodInfo.attributes.emplace_back(readAttribute());
+            }
+
+            result.methods.emplace_back(std::move(methodInfo));
+        }
+    }
+
+    void ClassFileAnalyzer::readAttributes(ClassFile& result)
+    {
+        result.attributeCount = reader.readU2();
+        result.attributes.reserve(result.attributeCount);
+
+        for (uint16_t i = 0; i < result.attributeCount; ++i)
+        {
+            result.attributes.emplace_back(readAttribute());
+        }
+    }
+
     ClassFile ClassFileAnalyzer::process()
     {
         reader = HexReader(fileData);
@@ -223,7 +299,20 @@ namespace javac::bc
 
             readConstantPool(result);
 
-            
+            result.accessFlags = reader.readU2();
+            result.thisClass = reader.readU2();
+            result.superClass = reader.readU2();
+
+            result.interfacesCount = reader.readU2();
+            result.interfaces.reserve(result.interfacesCount);
+            for (size_t i = 0; i < result.interfacesCount; ++i)
+            {
+                result.interfaces.push_back(reader.readU2());
+            }
+
+            this->readFields(result);
+            this->readMethods(result);
+            this->readAttributes(result);
 
             return result;
         } catch (const std::out_of_range& e)

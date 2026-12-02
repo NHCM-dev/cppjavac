@@ -31,7 +31,12 @@ namespace javac::bc
         HexReader reader = HexReader({});
         ByteArray fileData = {};
 
+        AttributeInfo readAttribute();
+
         void readConstantPool(ClassFile& result);
+        void readFields(ClassFile& result);
+        void readMethods(ClassFile& result);
+        void readAttributes(ClassFile& result);
     public:
         ClassFileAnalyzer(const Path& filePath);
 
