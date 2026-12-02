@@ -34,14 +34,17 @@ namespace javac::semantic
 
     void SemanticAnalyzer::readPackages(SourceUnitId sourceUnitId)
     {
-        auto& unit = sourceUnit(sourceUnitId);
+        SourceUnit& unit = sourceUnit(sourceUnitId);
         const auto& declaration = unit.tree->packageDecl;
-        if (!declaration)
+
+        std::u16string packageName;
+
+        if (declaration)
         {
-            return;
+            packageName = declaration->name;
         }
 
-        unit.package = findPackage(declaration->name);
+        unit.package = findPackage(packageName);
         if (unit.package != SymbolId::Invalid)
         {
             return;
@@ -49,12 +52,12 @@ namespace javac::semantic
 
         const auto scopeId = addScope(ScopeRecord{.kind = ScopeKind::Package});
         unit.package = addSymbol(SymbolRecord{
-            .name = declaration->name,
+            .name = packageName,
             .origin = SourceDeclaration{.unit = sourceUnitId, .node = &*declaration},
-            .data = PackageSymbol{.qualifiedName = declaration->name, .memberScope = scopeId}
+            .data = PackageSymbol{.qualifiedName = packageName, .memberScope = scopeId}
         });
         packageScope(unit.package).owner = unit.package;
-        packages().emplace(declaration->name, unit.package);
+        packages().emplace(packageName, unit.package);
     }
 
     void SemanticAnalyzer::readTopLevelTypes(SourceUnitId sourceUnitId)
