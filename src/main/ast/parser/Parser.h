@@ -150,7 +150,7 @@ namespace javac::ast
 
         // Return the source range from the first token through the last consumed token.
         [[nodiscard]] SourceRange rangeFrom(size_t start) const;
-        std::u16string parseQualifiedName();
+        ustr parseQualifiedName();
 
         // Return true if current token is a keyword
         [[nodiscard]]
@@ -203,15 +203,15 @@ namespace javac::ast
 
         ClassDecl parseClassDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         [[nodiscard]] bool checkTypeDecl() const;
-        Uptr<TypeDecl> parseTypeDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
+        uptr<TypeDecl> parseTypeDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         InterfaceDecl parseInterfaceDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         AnnotationDecl parseAnnotationDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         EnumDecl parseEnumDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         RecordDecl parseRecordDecl(std::vector<ModifierFlag> modifiers);
         std::vector<TypeNode> parseTypeList(ParserExceptionType invalidType, lex::SymbolType separator = lex::SymbolType::Comma);
-        void parseTypeMembers(std::vector<Uptr<Decl>>& members, std::u16string_view className,
+        void parseTypeMembers(std::vector<uptr<Decl>>& members, ustr_view className,
             jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext);
-        void parseTypeBody(std::vector<Uptr<Decl>>& members, std::u16string_view className,
+        void parseTypeBody(std::vector<uptr<Decl>>& members, ustr_view className,
             jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext);
         /**
          * Try parse class members within class
@@ -221,7 +221,7 @@ namespace javac::ast
          * @param methodContext context for methods declared in the class body
          * @return The parsed type, field, method, constructor or initializer
          */
-        Uptr<Decl> parseNormalClassMember(std::u16string_view className,
+        uptr<Decl> parseNormalClassMember(ustr_view className,
             jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext,
             std::vector<ModifierFlag> modifiers = {});
 
@@ -251,7 +251,7 @@ namespace javac::ast
             jcutils::VariableDeclContext context = jcutils::VariableDeclContext::Local);
 
         // Method declaration
-        Uptr<InitializerDecl> parseInitializerDecl();
+        uptr<InitializerDecl> parseInitializerDecl();
         MethodDecl parseMethodDecl(std::vector<ModifierFlag> modifiers, jcutils::MethodDeclContext context,
             std::vector<GenericParameter> typeParameters, TypeNode returnType, const lex::Token& returnTypeStart,
             const lex::Token& name);
@@ -263,7 +263,7 @@ namespace javac::ast
          * @throws ParsingError if failed to parse parameters
          * @return parsed method parameters
          */
-        std::vector<Uptr<ParameterDecl>> parseMethodParameters(
+        std::vector<uptr<ParameterDecl>> parseMethodParameters(
             std::optional<ReceiverParameter>* receiver = nullptr, bool lambda = false);
 
         // ======
@@ -288,26 +288,26 @@ namespace javac::ast
          * Parse value for both the value fit in annotation declaration and method default value declaration
          * @return parsed expression for the value
          */
-        Uptr<Expr> parseElementValue();
+        uptr<Expr> parseElementValue();
         /**
          * Parse an array initializer for annotation value starting at '{'
          * @return pointer of an ArrayInitializerExpr
          */
-        Uptr<Expr> parseElementArray();
-        Uptr<Expr> parseElementExpr();
+        uptr<Expr> parseElementArray();
+        uptr<Expr> parseElementExpr();
 
         /**
          * Treat current token as basic literal (string, int, etc) and try to parse it
          * @throw ParsingError if the token is not a valid basic literal
          * @return parsed basic literal
          */
-        Uptr<Expr> parseBasicLiteral(bool negative = false);
+        uptr<Expr> parseBasicLiteral(bool negative = false);
          /**
          * Try to parse until construct a valid class literal (XXX.class) and return it
          * @throw ParsingError if there is no class literal to parse start from now
          * @return parsed class literal
          */
-        Uptr<ClassLiteralExpr> parseClassLiteral();
+        uptr<ClassLiteralExpr> parseClassLiteral();
 
         /**
          * Parse one statement expression: an assignment, an increment or decrement,
@@ -316,15 +316,15 @@ namespace javac::ast
          * @throws ParsingError if the expression is invalid or cannot be used as a statement
          * @return parsed expression
          */
-        Uptr<Expr> parseStatementExpression();
-        Uptr<Expr> parseVariableInitializer();
+        uptr<Expr> parseStatementExpression();
+        uptr<Expr> parseVariableInitializer();
 
         /**
          * A value which can be confirmed during compile time
          * Such as a literal, enum constant, static final value or constant expression
          * @return parsed expression
          */
-        Uptr<Expr> parseConstantValue();
+        uptr<Expr> parseConstantValue();
         [[nodiscard]] bool checkLambda() const;
         [[nodiscard]] bool checkCast();
         [[nodiscard]] bool checkClassLiteral() const;
@@ -332,67 +332,67 @@ namespace javac::ast
         * A value represented by expression, literally can be anything
         * @return parsed expression
         */
-        Uptr<Expr> parseValue();
+        uptr<Expr> parseValue();
 
-        Uptr<Expr> parseBinaryExpr();
+        uptr<Expr> parseBinaryExpr();
 
-        Uptr<Expr> parseUnaryExpr();
+        uptr<Expr> parseUnaryExpr();
 
-        Uptr<Expr> parseArithmeticExpr();
-        Uptr<Expr> parseMultiplicativeExpr();
-        Uptr<Expr> parseArithmeticOperand(bool constructorQualifier = false);
+        uptr<Expr> parseArithmeticExpr();
+        uptr<Expr> parseMultiplicativeExpr();
+        uptr<Expr> parseArithmeticOperand(bool constructorQualifier = false);
 
-        Uptr<IncDecExpr> parseIncDecExpr(Uptr<Expr> value = nullptr);
-        Uptr<Expr> parseAssignExpr(bool allowLambda = true);
-        Uptr<Expr> parseConditionalOperand(bool allowLambda = true);
-        Uptr<Expr> parseCompareExpr();
-        Uptr<Expr> parseRelationalExpr();
-        Uptr<Expr> parseLogicalAndExpr();
-        Uptr<Expr> parseBitwiseExpr();
-        Uptr<Expr> parseBitwiseXorExpr();
-        Uptr<Expr> parseBitwiseAndExpr();
-        Uptr<Expr> parseShiftExpr();
+        uptr<IncDecExpr> parseIncDecExpr(uptr<Expr> value = nullptr);
+        uptr<Expr> parseAssignExpr(bool allowLambda = true);
+        uptr<Expr> parseConditionalOperand(bool allowLambda = true);
+        uptr<Expr> parseCompareExpr();
+        uptr<Expr> parseRelationalExpr();
+        uptr<Expr> parseLogicalAndExpr();
+        uptr<Expr> parseBitwiseExpr();
+        uptr<Expr> parseBitwiseXorExpr();
+        uptr<Expr> parseBitwiseAndExpr();
+        uptr<Expr> parseShiftExpr();
 
-        Uptr<ConditionalExpr> parseConditionalExpr(Uptr<Expr> condition, bool allowLambda);
+        uptr<ConditionalExpr> parseConditionalExpr(uptr<Expr> condition, bool allowLambda);
 
         /**
          * Parse current token as a identifier
          * @return parsed name expression
          */
-        Uptr<NameExpr> parseNameExpr();
+        uptr<NameExpr> parseNameExpr();
         /**
          * Parse an expression quoted with (), current token is expected to be '('.
          * It is required to have a value within the parenthesis
          * @throw ParsingError if there is nothing inside the parenthesis
          * @return parsed parenthesis expression
          */
-        Uptr<ParenExpr> parseParenExpr();
+        uptr<ParenExpr> parseParenExpr();
         /**
          * Parse a this expression by consuming the current 'this' token.
          * @param qualifier enclosing type name already parsed by the caller, or empty for bare this
          * @return parsed this expression
          */
-        Uptr<ThisExpr> parseThisExpr(std::u16string qualifier = {});
+        uptr<ThisExpr> parseThisExpr(ustr qualifier = {});
         /**
          * Parse a super reference by consuming the current 'super' token.
          * @param qualifier type name already parsed by the caller, or empty for bare super
          * @return parsed super reference
          */
-        Uptr<SuperExpr> parseSuperExpr(std::u16string qualifier = {});
+        uptr<SuperExpr> parseSuperExpr(ustr qualifier = {});
         /**
          * Parse a member access expression after its receiver has been parsed.
          * By calling this function, current token is expected to be at '.'.
          * @param receiver resolved owner reference, such as a ThisExpr / NameExpr etc
          * @return parsed member access expression
          */
-        Uptr<MemberAccessExpr> parseMemberAccessExpr(Uptr<Expr> receiver);
+        uptr<MemberAccessExpr> parseMemberAccessExpr(uptr<Expr> receiver);
         /**
          * Parse an array access expression when its reference is resolved already.
          * By calling this function, current token is expected to be at '['.
          * @param arrayExpr resolved array reference, such as a NameExpr / MemberAccessExpr etc
          * @return parsed array access expression
          */
-        Uptr<ArrayAccessExpr> parseArrayAccessExpr(Uptr<Expr> arrayExpr);
+        uptr<ArrayAccessExpr> parseArrayAccessExpr(uptr<Expr> arrayExpr);
         /**
          * Parse a method call expression when its callee and generics are resolved already.
          * By calling this function, current token is expected to be at '('.
@@ -400,7 +400,7 @@ namespace javac::ast
          * @param typeArguments resolved generic specified for this call
          * @return parsed call expression
          */
-        Uptr<CallExpr> parseCallExpr(Uptr<Expr> callee, std::vector<TypeNode> typeArguments = {});
+        uptr<CallExpr> parseCallExpr(uptr<Expr> callee, std::vector<TypeNode> typeArguments = {});
         /**
          * Parse a new expression when its qualifier is resolved already.
          * The current token must be 'new'. For a qualified creation such as outer.new Inner(),
@@ -409,17 +409,17 @@ namespace javac::ast
          * @param qualifier parsed enclosing instance expression, or nullptr for an unqualified creation
          * @return parsed class instance creation expression
          */
-        Uptr<NewExpr> parseNewExpr(Uptr<Expr> qualifier);
-        Uptr<ArrayInitializerExpr> parseArrayInitializerExpr();
-        Uptr<ArrayDimensionExpr> parseArrayDimensionExpr(std::vector<Annotation> annotations = {});
+        uptr<NewExpr> parseNewExpr(uptr<Expr> qualifier);
+        uptr<ArrayInitializerExpr> parseArrayInitializerExpr();
+        uptr<ArrayDimensionExpr> parseArrayDimensionExpr(std::vector<Annotation> annotations = {});
         /**
          * Parse an array creation expression starting at 'new'.
          * Consume the element type, annotated or unannotated dimensions, and any initializer.
          * @throws ParsingError if the element type, dimensions or initializer are invalid
          * @return parsed array creation expression
          */
-        Uptr<NewArrayExpr> parseNewArrayExpr();
-        Uptr<CastExpr> parseCastExpr();
+        uptr<NewArrayExpr> parseNewArrayExpr();
+        uptr<CastExpr> parseCastExpr();
         TypeNode parseCastType(std::vector<TypeNode>& additionalBounds);
         /**
          * Parse 'instanceof' and its type or pattern, leaving the following token for the caller.
@@ -427,15 +427,15 @@ namespace javac::ast
          * @throws ParsingError if the type or pattern is invalid
          * @return parsed instanceof expression
          */
-        Uptr<InstanceOfExpr> parseInstanceOfExpr(Uptr<Expr> value);
-        Uptr<Pattern> parseInstanceOfPattern(std::optional<TypeNode>* testType = nullptr, bool component = true);
+        uptr<InstanceOfExpr> parseInstanceOfExpr(uptr<Expr> value);
+        uptr<Pattern> parseInstanceOfPattern(std::optional<TypeNode>* testType = nullptr, bool component = true);
         /**
          * Parse a lambda starting at its parameter name or opening parenthesis.
          * The caller identifies the lambda before calling this function.
          * @throws ParsingError if the parameters, arrow or body are invalid
          * @return parsed lambda with either an expression body or a block body
          */
-        Uptr<LambdaExpr> parseLambdaExpr();
+        uptr<LambdaExpr> parseLambdaExpr();
         /**
          * Parse a method reference starting at '::', after its qualifier has been parsed.
          * Supply exactly one of the expression qualifier and the type qualifier.
@@ -444,7 +444,7 @@ namespace javac::ast
          * @throws ParsingError if the qualifier, type arguments or target are invalid
          * @return parsed method or constructor reference
          */
-        Uptr<MethodRefExpr> parseMethodRefExpr(Uptr<Expr> exprQualifier,
+        uptr<MethodRefExpr> parseMethodRefExpr(uptr<Expr> exprQualifier,
             std::optional<TypeNode> typeQualifier = std::nullopt);
         /**
          * Parse a switch expression starting at 'switch', including its selector and cases.
@@ -452,7 +452,7 @@ namespace javac::ast
          * @throws ParsingError if the selector or switch body is invalid
          * @return parsed switch expression
          */
-        Uptr<SwitchExpr> parseSwitchExpr();
+        uptr<SwitchExpr> parseSwitchExpr();
 
 
         // ======
@@ -465,12 +465,12 @@ namespace javac::ast
 
         // === Statement ===
 
-        Uptr<ExprStatement> parseExprStatement();
-        Uptr<DeclStatement> parseVarDeclStatement();
-        Uptr<ConstructorCallStatement> parseConstructorCallStatement();
+        uptr<ExprStatement> parseExprStatement();
+        uptr<DeclStatement> parseVarDeclStatement();
+        uptr<ConstructorCallStatement> parseConstructorCallStatement();
         bool parseConstructorCallPrefix(ConstructorCallStatement& statement);
         [[nodiscard]] bool checkVariableDecl();
-        std::vector<Uptr<Expr>> parseArguments();
+        std::vector<uptr<Expr>> parseArguments();
         std::vector<TypeNode> parseExplicitTypeArgs();
 
         /**
@@ -478,38 +478,38 @@ namespace javac::ast
          * @throw ParsingError if the block is invalid
          * @return parsed block statement
          */
-        Uptr<BlockStatement> parseBlock(bool constructorBody = false);
+        uptr<BlockStatement> parseBlock(bool constructorBody = false);
         /**
        * Parse a single code statement
        * @throw ParsingError if the statement is invalid
        * @return parsed statement
        */
-        Uptr<Statement> parseStatement(jcutils::StatementContext context);
+        uptr<Statement> parseStatement(jcutils::StatementContext context);
 
-        Uptr<ReturnStatement> parseReturnStatement();
-        Uptr<IfStatement> parseIfStatement();
-        Uptr<WhileStatement> parseWhileStatement();
-        Uptr<DoWhileStatement> parseDoWhileStatement();
-        Uptr<ForStatement> parseForStatement();
-        Uptr<EnhancedForStatement> parseEnhancedForStatement();
+        uptr<ReturnStatement> parseReturnStatement();
+        uptr<IfStatement> parseIfStatement();
+        uptr<WhileStatement> parseWhileStatement();
+        uptr<DoWhileStatement> parseDoWhileStatement();
+        uptr<ForStatement> parseForStatement();
+        uptr<EnhancedForStatement> parseEnhancedForStatement();
 
-        Uptr<SwitchStatement> parseSwitchStatement();
+        uptr<SwitchStatement> parseSwitchStatement();
         std::vector<SwitchCase> parseSwitchCases(SourceRange& range, bool expression = false);
 
-        Uptr<ThrowStatement> parseThrowStatement();
-        Uptr<LabeledStatement> parseLabeledStatement();
-        Uptr<ContinueStatement> parseContinueStatement();
+        uptr<ThrowStatement> parseThrowStatement();
+        uptr<LabeledStatement> parseLabeledStatement();
+        uptr<ContinueStatement> parseContinueStatement();
         // This one is for extension
-        Uptr<GotoStatement> parseGotoStatement();
-        Uptr<AssertStatement> parseAssertStatement();
-        Uptr<BreakStatement> parseBreakStatement();
+        uptr<GotoStatement> parseGotoStatement();
+        uptr<AssertStatement> parseAssertStatement();
+        uptr<BreakStatement> parseBreakStatement();
 
-        Uptr<SynchronizedStatement> parseSynchronizedStatement();
+        uptr<SynchronizedStatement> parseSynchronizedStatement();
 
-        Uptr<TryStatement> parseTryStatement();
+        uptr<TryStatement> parseTryStatement();
         TryResource parseTryResource();
 
-        Uptr<YieldStatement> parseYieldStatement();
+        uptr<YieldStatement> parseYieldStatement();
 
         // ======
 

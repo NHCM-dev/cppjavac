@@ -148,9 +148,9 @@ std::string TokenStreamRenderTool::render(const javac::lex::TokenStream& stream)
     return output;
 }
 
-std::u16string TokenStreamRenderTool::renderListing(std::u16string_view source, const javac::lex::TokenStream& stream)
+ustr TokenStreamRenderTool::renderListing(ustr_view source, const javac::lex::TokenStream& stream)
 {
-    std::u16string output(source);
+    ustr output(source);
     output += u"\n\n===Lexer tokens===\n\n";
     output += EncodingTool::utf8ToUtf16(render(stream));
     return output;

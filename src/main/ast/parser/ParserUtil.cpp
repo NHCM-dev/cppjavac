@@ -22,19 +22,19 @@
 
 namespace jcutils
 {
-    static bool hasLongSuffix(std::u16string_view str)
+    static bool hasLongSuffix(ustr_view str)
     {
         return str.ends_with(u'l') || str.ends_with(u'L');
     }
 
-    static std::string normalizeNumber(std::u16string_view str)
+    static std::string normalizeNumber(ustr_view str)
     {
         auto number = EncodingTool::utf16ToUtf8(str);
         std::erase(number, '_');
         return number;
     }
 
-    std::expected<javac::jlong, NumberLiteralError> int64FromString(std::u16string_view str)
+    std::expected<javac::jlong, NumberLiteralError> int64FromString(ustr_view str)
     {
         const bool negative = str.starts_with(u'-');
         if (negative || str.starts_with(u'+'))
@@ -91,7 +91,7 @@ namespace jcutils
             : std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(bits));
     }
 
-    bool int64IsLong(javac::jlong val, std::u16string_view spelling)
+    bool int64IsLong(javac::jlong val, ustr_view spelling)
     {
         if (!spelling.empty())
         {
@@ -102,7 +102,7 @@ namespace jcutils
     }
 
     template<typename Float>
-    static std::expected<Float, NumberLiteralError> floatingFromString(std::u16string_view str)
+    static std::expected<Float, NumberLiteralError> floatingFromString(ustr_view str)
     {
         const bool negative = str.starts_with(u'-');
         if (negative || str.starts_with(u'+'))
@@ -187,22 +187,22 @@ namespace jcutils
         return negative ? -value : value;
     }
 
-    std::expected<javac::jfloat, NumberLiteralError> floatFromString(std::u16string_view str)
+    std::expected<javac::jfloat, NumberLiteralError> floatFromString(ustr_view str)
     {
         return floatingFromString<javac::jfloat>(str);
     }
 
-    std::expected<javac::jdouble, NumberLiteralError> doubleFromString(std::u16string_view str)
+    std::expected<javac::jdouble, NumberLiteralError> doubleFromString(ustr_view str)
     {
         return floatingFromString<javac::jdouble>(str);
     }
 
-    bool is32Float(std::u16string_view str)
+    bool is32Float(ustr_view str)
     {
         return (str.ends_with(u'f') || str.ends_with(u'F')) && isFloat(str);
     }
 
-    javac::jboolean boolFromString(std::u16string_view input)
+    javac::jboolean boolFromString(ustr_view input)
     {
         return input == u"true";
     }

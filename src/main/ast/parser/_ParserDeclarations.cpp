@@ -68,7 +68,7 @@ namespace javac::ast
                 && (peek(2).symbol == SymbolType::LParen || peek(2).symbol == SymbolType::LAngleBracket));
     }
 
-    Uptr<TypeDecl> Parser::parseTypeDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context)
+    uptr<TypeDecl> Parser::parseTypeDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context)
     {
         if (!checkTypeDecl())
         {
@@ -100,7 +100,7 @@ namespace javac::ast
         }
 
         const auto start = tokenPointer;
-        Uptr<TypeDecl> decl;
+        uptr<TypeDecl> decl;
         if (normalClass)
         {
             decl = makeUniq<ClassDecl>(parseClassDecl(std::move(modifiers), context));
@@ -158,7 +158,7 @@ namespace javac::ast
         return types;
     }
 
-    void Parser::parseTypeBody(std::vector<Uptr<Decl>>& members, std::u16string_view className,
+    void Parser::parseTypeBody(std::vector<uptr<Decl>>& members, ustr_view className,
         jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext)
     {
         expectSymbol(SymbolType::LBrace);
@@ -166,7 +166,7 @@ namespace javac::ast
         expectSymbol(SymbolType::RBrace);
     }
 
-    void Parser::parseTypeMembers(std::vector<Uptr<Decl>>& members, std::u16string_view className,
+    void Parser::parseTypeMembers(std::vector<uptr<Decl>>& members, ustr_view className,
         jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext)
     {
         while (!isAtEnd() && !checkSymbol(SymbolType::RBrace))
@@ -374,7 +374,7 @@ namespace javac::ast
         return decl;
     }
 
-    Uptr<Decl> Parser::parseNormalClassMember(std::u16string_view className,
+    uptr<Decl> Parser::parseNormalClassMember(ustr_view className,
         jcutils::ClassDeclContext classContext, jcutils::MethodDeclContext methodContext,
         std::vector<ModifierFlag> modifiers)
     {
@@ -682,7 +682,7 @@ namespace javac::ast
         return declaration;
     }
 
-    Uptr<InitializerDecl> Parser::parseInitializerDecl()
+    uptr<InitializerDecl> Parser::parseInitializerDecl()
     {
         const auto start = tokenPointer;
         InitializerDecl decl;
@@ -855,10 +855,10 @@ namespace javac::ast
         return methodDecl;
     }
 
-    std::vector<Uptr<ParameterDecl>> Parser::parseMethodParameters(
+    std::vector<uptr<ParameterDecl>> Parser::parseMethodParameters(
         std::optional<ReceiverParameter>* receiver, bool lambda)
     {
-        std::vector<Uptr<ParameterDecl>> decls;
+        std::vector<uptr<ParameterDecl>> decls;
         std::optional<bool> inferredLambda;
         if (matchSymbol(SymbolType::RParen))
         {

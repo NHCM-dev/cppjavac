@@ -36,14 +36,14 @@ namespace javac::ast
     // One annotation argument: value = 1 or just 1.
     struct AnnotationArg : ASTNode
     {
-        std::optional<std::u16string> name; // Argument name; absent for the single-value form @Name(1).
-        Uptr<Expr> value; // Annotation argument expression.
+        std::optional<ustr> name; // Argument name; absent for the single-value form @Name(1).
+        uptr<Expr> value; // Annotation argument expression.
     };
 
     // An annotation use: @Name or @Name(value = 1).
     struct Annotation : Expr
     {
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
         std::vector<AnnotationArg> arguments; // Arguments in source order.
     };
 
@@ -81,13 +81,13 @@ namespace javac::ast
     {
         GenericType genericType = GenericType::Exact; // Exact type or wildcard form.
         std::vector<Annotation> annotations; // Annotations on the wildcard ?.
-        Uptr<TypeNode> type; // Exact argument or wildcard bound; null for unbounded ?.
+        uptr<TypeNode> type; // Exact argument or wildcard bound; null for unbounded ?.
     };
 
     // One name segment: Outer<T> or Inner<U> in Outer<T>.Inner<U>. Separate by dot '.'
     struct TypeNamePart : ASTNode
     {
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
         std::vector<Annotation> annotations; // Annotations attached to this syntax element.
         std::vector<TypeArg> typeArguments; // Explicit type arguments at this use site.
         bool diamond = false; // if typeArguments is emtpy, it looks like this: "List<>"
@@ -106,7 +106,7 @@ namespace javac::ast
         std::vector<Annotation> annotations; // Annotations on a primitive, void or var; class annotations belong to nameParts.
         std::optional<PrimitiveType> primitiveType; // Set only for ObjectType::Primitive, such as int or boolean.
         std::vector<TypeNamePart> nameParts; // Qualified class name segments, each with its own type arguments.
-        Uptr<TypeNode> elementType; // Base element type for an array; e.g. int in int[][].
+        uptr<TypeNode> elementType; // Base element type for an array; e.g. int in int[][].
         std::vector<ArrayDimension> dimensions; // Array dimensions in source order.
     };
 
@@ -114,16 +114,16 @@ namespace javac::ast
     struct GenericParameter : ASTNode
     {
         std::vector<Annotation> annotations; // Annotations attached to this syntax element.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
         std::vector<TypeNode> bounds; // Upper bounds: A and B in T extends A & B.
     };
 
     // One variable in a declaration: a = 1 or b[] in int a = 1, b[].
     struct VariableDeclarator : ASTNode
     {
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
         std::vector<ArrayDimension> dimensions; // Extra [] after the variable name: int value[].
-        Uptr<Expr> initializer; // Optional initializer; null when no initializer was written.
+        uptr<Expr> initializer; // Optional initializer; null when no initializer was written.
     };
 
     // Shared type and modifiers for one or more declared variables.
@@ -139,14 +139,14 @@ namespace javac::ast
     {
         std::vector<ModifierFlag> modifiers; // Keyword modifiers and annotations in source order.
         TypeNode type; // Type to match.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
     };
 
     // Match record components recursively: Point(int x, int y).
     struct RecordPattern : Pattern
     {
         TypeNode type; // Record type to deconstruct.
-        std::vector<Uptr<Pattern>> components; // Components in source order.
+        std::vector<uptr<Pattern>> components; // Components in source order.
     };
 
     // An unnamed pattern: _.

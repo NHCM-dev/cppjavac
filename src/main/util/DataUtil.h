@@ -67,7 +67,7 @@ namespace jcutils
 
     std::string toLower(std::string str);
     bool hasSpace(std::string_view str);
-    bool hasSpace(std::u16string_view str);
+    bool hasSpace(ustr_view str);
 }
 
 #endif //JAVACOMPILER_DATASETUTIL_H

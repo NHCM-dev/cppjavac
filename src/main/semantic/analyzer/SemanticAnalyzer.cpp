@@ -37,7 +37,7 @@ namespace javac::semantic
         SourceUnit& unit = sourceUnit(sourceUnitId);
         const auto& declaration = unit.tree->packageDecl;
 
-        std::u16string packageName;
+        ustr packageName;
 
         if (declaration)
         {

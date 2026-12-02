@@ -60,7 +60,7 @@ namespace javac::semantic
         return sourceUnits().at(id);
     }
 
-    SymbolId SemanticAnalyzer::findPackage(const std::u16string& name) const
+    SymbolId SemanticAnalyzer::findPackage(const ustr& name) const
     {
         const auto entry = result.packages.find(name);
         return entry == result.packages.end() ? SymbolId::Invalid : entry->second;
@@ -96,7 +96,7 @@ namespace javac::semantic
     {
         return result.sourceUnits;
     }
-    std::unordered_map<std::u16string, SymbolId>& SemanticAnalyzer::packages()
+    std::unordered_map<ustr, SymbolId>& SemanticAnalyzer::packages()
     {
         return result.packages;
     }

@@ -243,22 +243,22 @@ namespace javac
     const JavaKeyword* findKeyword(std::string_view spelling);
 
     [[nodiscard]]
-    const JavaKeyword* findKeywordUtf16(std::u16string_view word);
+    const JavaKeyword* findKeywordUtf16(ustr_view word);
 
     // The narrow overload checks ASCII. The UTF-16 overload uses Java 8 Unicode rules.
     [[nodiscard]] bool hasValidIdentifierCharacters(std::string_view name, bool allowNumericStart = false);
-    [[nodiscard]] bool hasValidIdentifierCharacters(std::u16string_view name, bool allowNumericStart = false);
-    [[nodiscard]] std::size_t getJavaIdentifierLength(std::u16string_view source, bool allowNumericStart = false);
+    [[nodiscard]] bool hasValidIdentifierCharacters(ustr_view name, bool allowNumericStart = false);
+    [[nodiscard]] std::size_t getJavaIdentifierLength(ustr_view source, bool allowNumericStart = false);
 
     // JVM class-file name syntax. The input is assumed to be decoded text.
     // Class names use '/' between components, e.g. java/lang/String.
     [[nodiscard]] bool isValidJvmInternalClassName(std::string_view name);
-    [[nodiscard]] bool isValidJvmInternalClassName(std::u16string_view name);
+    [[nodiscard]] bool isValidJvmInternalClassName(ustr_view name);
     [[nodiscard]] bool isValidJvmFieldName(std::string_view name);
-    [[nodiscard]] bool isValidJvmFieldName(std::u16string_view name);
+    [[nodiscard]] bool isValidJvmFieldName(ustr_view name);
     // Ordinary method names exclude the special names <init> and <clinit>.
     [[nodiscard]] bool isValidJvmOrdinaryMethodName(std::string_view name);
-    [[nodiscard]] bool isValidJvmOrdinaryMethodName(std::u16string_view name);
+    [[nodiscard]] bool isValidJvmOrdinaryMethodName(ustr_view name);
 }
 
 #endif //JAVACOMPILER_JAVADEF_H

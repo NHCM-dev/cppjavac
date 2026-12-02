@@ -25,7 +25,7 @@ namespace
         void add(std::string_view role, const T& value);
 
         template<typename T>
-        void add(std::string_view role, const Uptr<T>& value);
+        void add(std::string_view role, const uptr<T>& value);
 
         template<typename T>
         void add(std::string_view role, const std::optional<T>& value);
@@ -1407,13 +1407,13 @@ namespace
             {
                 text = enumName(value);
             }
-            else if constexpr (std::is_same_v<T, std::u16string>)
+            else if constexpr (std::is_same_v<T, ustr>)
             {
                 text = render::quoteUtf16(value);
             }
             else if constexpr (std::is_same_v<T, char16_t>)
             {
-                text = render::quoteUtf16(std::u16string_view(&value, 1), '\'');
+                text = render::quoteUtf16(ustr_view(&value, 1), '\'');
             }
             else if constexpr (std::is_same_v<T, bool>)
             {
@@ -1438,7 +1438,7 @@ namespace
     }
 
     template<typename T>
-    void AstTree::add(std::string_view role, const Uptr<T>& value)
+    void AstTree::add(std::string_view role, const uptr<T>& value)
     {
         if (value)
         {

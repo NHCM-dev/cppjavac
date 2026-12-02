@@ -133,7 +133,7 @@ namespace jcutils
         return isIntegerLiteral(str);
     }
 
-    bool isInteger(std::u16string_view str)
+    bool isInteger(ustr_view str)
     {
         return isIntegerLiteral(str);
     }
@@ -143,7 +143,7 @@ namespace jcutils
         return isFloatingPointLiteral(str);
     }
 
-    bool isFloat(std::u16string_view str)
+    bool isFloat(ustr_view str)
     {
         return isFloatingPointLiteral(str);
     }

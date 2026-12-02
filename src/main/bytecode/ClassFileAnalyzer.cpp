@@ -1,0 +1,234 @@
+//
+// Created by Lpixel on 2026/12/2.
+//
+
+#include "ClassFileAnalyzer.h"
+
+#include <bit>
+#include <expected>
+#include <stdexcept>
+
+#include "main/tool/FileIoTool.h"
+
+namespace javac::bc
+{
+    namespace
+    {
+        ustr decodeModifiedUtf8(std::span<const std::byte> bytes, std::size_t offset)
+        {
+            ustr result;
+            result.reserve(bytes.size());
+            for (std::size_t i = 0; i < bytes.size();)
+            {
+                const auto start = i;
+                const auto first = std::to_integer<uint8_t>(bytes[i++]);
+                if (first > 0 && first < 0x80)
+                {
+                    result.push_back(static_cast<char16_t>(first));
+                    continue;
+                }
+
+                unsigned continuationCount;
+                unsigned value;
+                unsigned minimum;
+                if ((first & 0xE0) == 0xC0)
+                {
+                    continuationCount = 1;
+                    value = first & 0x1F;
+                    minimum = 0x80;
+                }
+                else if ((first & 0xF0) == 0xE0)
+                {
+                    continuationCount = 2;
+                    value = first & 0x0F;
+                    minimum = 0x800;
+                }
+                else
+                {
+                    throw bytecode_exception(BCExceptionType::InvalidModifiedUtf8, offset + start);
+                }
+
+                if (bytes.size() - i < continuationCount)
+                {
+                    throw bytecode_exception(BCExceptionType::InvalidModifiedUtf8, offset + start);
+                }
+                for (unsigned j = 0; j < continuationCount; ++j)
+                {
+                    const auto next = std::to_integer<uint8_t>(bytes[i]);
+                    if ((next & 0xC0) != 0x80)
+                    {
+                        throw bytecode_exception(BCExceptionType::InvalidModifiedUtf8, offset + i);
+                    }
+                    value = (value << 6) | (next & 0x3F);
+                    ++i;
+                }
+                if (value < minimum && !(first == 0xC0 && value == 0))
+                {
+                    throw bytecode_exception(BCExceptionType::InvalidModifiedUtf8, offset + start);
+                }
+                result.push_back(static_cast<char16_t>(value));
+            }
+            return result;
+        }
+    }
+
+    ClassFileAnalyzer::ClassFileAnalyzer(const Path& filePath)
+    {
+        if (!std::filesystem::exists(filePath))
+        {
+            throw std::unexpected("\"" + filePath.string() + "\" does not exist");
+        }
+        fileData = FileIOTool::readBytes(filePath);
+        reader = HexReader(fileData);
+    }
+
+    void ClassFileAnalyzer::readConstantPool(ClassFile& result)
+    {
+        for (uint16_t slot = 0; slot < result.constantPoolCount; ++slot)
+        {
+            const size_t tagOffset = reader.position();
+            const uptr<ConstantPoolTag> tag(ConstantPoolTagFromU1(reader.readU1()));
+
+            if (tag == nullptr)
+            {
+                throw bytecode_exception(BCExceptionType::InvalidConstantPoolTag, tagOffset);
+            }
+
+            bool occupiesTwoSlots = *tag == ConstantPoolTag::Long || *tag == ConstantPoolTag::Double;
+
+            if (occupiesTwoSlots && slot + 1 == result.constantPoolCount)
+            {
+                throw bytecode_exception(BCExceptionType::InvalidConstantPoolCount, tagOffset);
+            }
+
+            switch (*tag)
+            {
+                case ConstantPoolTag::Utf8:
+                {
+                    const uint16_t length = reader.readU2();
+                    const size_t offset = reader.position();
+                    auto data = decodeModifiedUtf8(reader.readBytes(length), offset);
+                    result.constantPool.push_back(makeUniq<Utf8ConstantPoolObj>(std::move(data)));
+                    break;
+                }
+                case ConstantPoolTag::Integer:
+                    result.constantPool.push_back(makeUniq<IntegerConstantPoolObj>(std::bit_cast<int32_t>(reader.readU4())));
+                    break;
+                case ConstantPoolTag::Float:
+                    result.constantPool.push_back(makeUniq<FloatConstantPoolObj>(std::bit_cast<float>(reader.readU4())));
+                    break;
+                case ConstantPoolTag::Long:
+                    result.constantPool.push_back(makeUniq<LongConstantPoolObj>(std::bit_cast<int64_t>(reader.readU8())));
+                    break;
+                case ConstantPoolTag::Double:
+                    result.constantPool.push_back(makeUniq<DoubleConstantPoolObj>(std::bit_cast<double>(reader.readU8())));
+                    break;
+                case ConstantPoolTag::Class:
+                    result.constantPool.push_back(makeUniq<ClassConstantPoolObj>(reader.readU2()));
+                    break;
+                case ConstantPoolTag::String:
+                    result.constantPool.push_back(makeUniq<StringConstantPoolObj>(reader.readU2()));
+                    break;
+                case ConstantPoolTag::FieldRef:
+                {
+                    const auto classIndex = reader.readU2();
+                    const auto nameAndTypeIndex = reader.readU2();
+                    result.constantPool.push_back(makeUniq<FieldRefConstantPoolObj>(classIndex, nameAndTypeIndex));
+                    break;
+                }
+                case ConstantPoolTag::MethodRef:
+                {
+                    const auto classIndex = reader.readU2();
+                    const auto nameAndTypeIndex = reader.readU2();
+                    result.constantPool.push_back(makeUniq<MethodRefConstantPoolObj>(classIndex, nameAndTypeIndex));
+                    break;
+                }
+                case ConstantPoolTag::InterfaceMethodRef:
+                {
+                    const auto classIndex = reader.readU2();
+                    const auto nameAndTypeIndex = reader.readU2();
+                    result.constantPool.push_back(makeUniq<InterfaceMethodRefConstantPoolObj>(classIndex, nameAndTypeIndex));
+                    break;
+                }
+                case ConstantPoolTag::NameAndType:
+                {
+                    const auto nameIndex = reader.readU2();
+                    const auto descriptorIndex = reader.readU2();
+                    result.constantPool.push_back(makeUniq<NameAndTypeConstantPoolObj>(nameIndex, descriptorIndex));
+                    break;
+                }
+                case ConstantPoolTag::MethodHandle:
+                {
+                    const auto referenceKind = reader.readU1();
+                    const auto referenceIndex = reader.readU2();
+                    result.constantPool.push_back(makeUniq<MethodHandleConstantPoolObj>(referenceKind, referenceIndex));
+                    break;
+                }
+                case ConstantPoolTag::MethodType:
+                    result.constantPool.push_back(makeUniq<MethodTypeConstantPoolObj>(reader.readU2()));
+                    break;
+                case ConstantPoolTag::Dynamic:
+                {
+                    const auto bootstrapMethodAttrIndex = reader.readU2();
+                    const auto nameAndTypeIndex = reader.readU2();
+                    result.constantPool.push_back(makeUniq<DynamicConstantPoolObj>(bootstrapMethodAttrIndex, nameAndTypeIndex));
+                    break;
+                }
+                case ConstantPoolTag::InvokeDynamic:
+                {
+                    const auto bootstrapMethodAttrIndex = reader.readU2();
+                    const auto nameAndTypeIndex = reader.readU2();
+                    result.constantPool.push_back(makeUniq<InvokeDynamicConstantPoolObj>(bootstrapMethodAttrIndex, nameAndTypeIndex));
+                    break;
+                }
+                case ConstantPoolTag::Module:
+                    result.constantPool.push_back(makeUniq<ModuleConstantPoolObj>(reader.readU2()));
+                    break;
+                case ConstantPoolTag::Package:
+                    result.constantPool.push_back(makeUniq<PackageConstantPoolObj>(reader.readU2()));
+                    break;
+            }
+
+            if (occupiesTwoSlots)
+            {
+                result.constantPool.push_back(nullptr);
+                ++slot;
+            }
+        }
+    }
+
+    ClassFile ClassFileAnalyzer::process()
+    {
+        reader = HexReader(fileData);
+        try
+        {
+            if (reader.readU4() != MAGIC_NUMBER)
+            {
+                throw bytecode_exception(BCExceptionType::MagicNumberMismatch, reader.position());
+            }
+
+            ClassFile result{};
+
+            result.minorVersion = reader.readU2();
+            result.majorVersion = reader.readU2();
+            const uint16_t count = reader.readU2();
+            
+            if (count == 0)
+            {
+                throw bytecode_exception(BCExceptionType::InvalidConstantPoolCount, reader.position() - 2);
+            }
+            
+            result.constantPoolCount = count - 1;
+            result.constantPool.reserve(result.constantPoolCount);
+
+            readConstantPool(result);
+
+            
+
+            return result;
+        } catch (const std::out_of_range& e)
+        {
+            throw bytecode_exception(BCExceptionType::OutOfRange, reader.position());
+        }
+    }
+} // javac

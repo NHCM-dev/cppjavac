@@ -24,24 +24,24 @@ namespace jcutils
      * @param str UTF-16 integer with an optional sign and l/L suffix
      * @return parsed int64_t result
      */
-    std::expected<javac::jlong, NumberLiteralError> int64FromString(std::u16string_view str);
+    std::expected<javac::jlong, NumberLiteralError> int64FromString(ustr_view str);
     // Check the l/L suffix when a spelling is provided, otherwise check the int32_t range.
-    bool int64IsLong(javac::jlong val, std::u16string_view spelling = {});
+    bool int64IsLong(javac::jlong val, ustr_view spelling = {});
 
     /**
      * Parse a decimal or hexadecimal floating-point number as a double.
      * @param str UTF-16 number with an optional sign and Java floating-point suffix
      * @return parsed double value
      */
-    std::expected<javac::jdouble, NumberLiteralError> doubleFromString(std::u16string_view str);
+    std::expected<javac::jdouble, NumberLiteralError> doubleFromString(ustr_view str);
 
     // Parse at float precision with the same syntax and errors as doubleFromString.
-    std::expected<javac::jfloat, NumberLiteralError> floatFromString(std::u16string_view str);
+    std::expected<javac::jfloat, NumberLiteralError> floatFromString(ustr_view str);
 
     // Return true if the spelling is a Java floating-point literal with an f/F suffix.
-    bool is32Float(std::u16string_view str);
+    bool is32Float(ustr_view str);
 
-    javac::jboolean boolFromString(std::u16string_view input);
+    javac::jboolean boolFromString(ustr_view input);
 
     bool isActualClass(const javac::ast::TypeNode& typeNode);
     bool isPrimitive(const javac::ast::TypeNode& typeNode);

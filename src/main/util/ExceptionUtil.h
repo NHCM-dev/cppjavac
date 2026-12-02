@@ -35,7 +35,7 @@ namespace jcutils
         std::optional<Path> path,
         std::string_view message,
         std::optional<SourceRange> site = std::nullopt,
-        std::optional<std::u16string_view> sourceFile = std::nullopt,
+        std::optional<ustr_view> sourceFile = std::nullopt,
         std::string_view owner = {});
 } // jcutils
 

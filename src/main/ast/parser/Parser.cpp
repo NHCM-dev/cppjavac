@@ -143,7 +143,7 @@ namespace javac::ast
             try
             {
                 auto modifiers = parseModifierFlags();
-                Uptr<Decl> decl = compact
+                uptr<Decl> decl = compact
                     ? parseNormalClassMember({}, jcutils::ClassDeclContext::Compact,
                         jcutils::MethodDeclContext::Normal, std::move(modifiers))
                     : parseTypeDecl(std::move(modifiers), jcutils::ClassDeclContext::TopLevel);

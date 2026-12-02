@@ -19,8 +19,8 @@ file(GLOB_RECURSE cppjavac_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.qrc"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.inc")
 add_executable(cppjavac ${cppjavac_SOURCES}
-        src/main/semantic/bytecode/ClassFileAnalyzer.cpp
-        src/main/semantic/bytecode/ClassFileAnalyzer.h
+        src/main/bytecode/ClassFileAnalyzer.cpp
+        src/main/bytecode/ClassFileAnalyzer.h
         src/main/tool/HexReader.cpp
         src/main/tool/HexReader.h)
 target_include_directories(cppjavac PRIVATE src)

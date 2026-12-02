@@ -14,7 +14,7 @@
 #include <iconv.h>
 #endif
 
-std::u16string decodeGbk(const std::string& bytes)
+ustr decodeGbk(const std::string& bytes)
 {
     if (bytes.empty())
     {
@@ -60,9 +60,9 @@ std::u16string decodeGbk(const std::string& bytes)
     #endif
 }
 
-std::u16string EncodingTool::utf8ToUtf16(const std::string& string)
+ustr EncodingTool::utf8ToUtf16(const std::string& string)
 {
-    std::u16string result;
+    ustr result;
     result.reserve(string.size());
 
     for (std::size_t offset = 0; offset < string.size();)
@@ -137,7 +137,7 @@ std::u16string EncodingTool::utf8ToUtf16(const std::string& string)
     return result;
 }
 
-std::string EncodingTool::utf16ToUtf8(std::u16string_view text)
+std::string EncodingTool::utf16ToUtf8(ustr_view text)
 {
     std::string result;
     result.reserve(text.size());
@@ -183,7 +183,7 @@ std::string EncodingTool::utf16ToUtf8(std::u16string_view text)
     return result;
 }
 
-std::u16string EncodingTool::decodeToUtf16(const std::string& bytes, TextEncoding originalEncoding)
+ustr EncodingTool::decodeToUtf16(const std::string& bytes, TextEncoding originalEncoding)
 {
     if (originalEncoding == TextEncoding::UTF8)
     {
@@ -194,7 +194,7 @@ std::u16string EncodingTool::decodeToUtf16(const std::string& bytes, TextEncodin
         return decodeGbk(bytes);
     }
 
-    std::u16string decoded;
+    ustr decoded;
     if (originalEncoding == TextEncoding::ASCII)
     {
         decoded.reserve(bytes.size());

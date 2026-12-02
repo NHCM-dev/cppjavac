@@ -90,7 +90,7 @@ namespace javac::semantic
     };
 
     // The value of a Java constant expression.
-    using ConstantValue = std::variant<jboolean, jbyte, jshort, jchar, jint, jlong, jfloat, jdouble, std::u16string>;
+    using ConstantValue = std::variant<jboolean, jbyte, jshort, jchar, jint, jlong, jfloat, jdouble, ustr>;
 } // javac::semantic
 
 #endif //CPPJAVAC_TYPESDEF_H

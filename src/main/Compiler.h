@@ -28,7 +28,7 @@ namespace javac
         std::map<Path, lex::TokenStream> tokenStreams = {};
         std::map<Path, ast::ParserResult> parserResults = {};
 
-        std::map<Path, std::u16string> sourceCodes = {};
+        std::map<Path, ustr> sourceCodes = {};
 
         std::set<Path> filesToCompile = {};
         std::map<Path, ByteArray> filesToWrite = {};
@@ -76,11 +76,11 @@ namespace javac
         bool inspect();
 
         bool lex();
-        bool reportInvalidTokens(const Path& file, std::u16string_view source, const lex::TokenStream& tokens);
+        bool reportInvalidTokens(const Path& file, ustr_view source, const lex::TokenStream& tokens);
         bool lexExperimental();
 
         bool parse();
-        bool reportParsingErrorExperimental(const Path& file, std::u16string_view source,
+        bool reportParsingErrorExperimental(const Path& file, ustr_view source,
             const ast::ParserResult& parserResult);
         bool parseExperimental();
 

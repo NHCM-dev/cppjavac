@@ -17,7 +17,7 @@ public:
     [[nodiscard]] static std::string render(const javac::lex::TokenStream& stream);
 
     // Render the original input followed by the token listing for a .javal file.
-    [[nodiscard]] static std::u16string renderListing(std::u16string_view source, const javac::lex::TokenStream& stream);
+    [[nodiscard]] static ustr renderListing(ustr_view source, const javac::lex::TokenStream& stream);
 };
 
 

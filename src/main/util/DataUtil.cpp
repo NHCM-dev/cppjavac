@@ -57,7 +57,7 @@ namespace jcutils
        });
     }
 
-    bool hasSpace(std::u16string_view str)
+    bool hasSpace(ustr_view str)
     {
         return std::ranges::any_of(str,[](char16_t c)
        {

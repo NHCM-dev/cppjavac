@@ -93,7 +93,7 @@ namespace javac::lex
         return lookupSymbol(spelling);
     }
 
-    std::optional<SymbolType> findSymbol(std::u16string_view spelling)
+    std::optional<SymbolType> findSymbol(ustr_view spelling)
     {
         return lookupSymbol(spelling);
     }
@@ -103,7 +103,7 @@ namespace javac::lex
         return findSymbol(spelling) == expected;
     }
 
-    bool isSymbol(std::u16string_view spelling, SymbolType expected)
+    bool isSymbol(ustr_view spelling, SymbolType expected)
     {
         return findSymbol(spelling) == expected;
     }
@@ -142,7 +142,7 @@ namespace javac::lex
         return isStandaloneSymbolSpelling(spelling);
     }
 
-    bool isStandaloneSymbol(std::u16string_view spelling)
+    bool isStandaloneSymbol(ustr_view spelling)
     {
         return isStandaloneSymbolSpelling(spelling);
     }

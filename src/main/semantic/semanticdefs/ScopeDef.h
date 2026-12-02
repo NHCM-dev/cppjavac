@@ -40,7 +40,7 @@ namespace javac::semantic
     };
 
     // One name can have several entries, such as method overloads or duplicate declarations.
-    using ScopeNames = std::unordered_map<std::u16string, std::vector<ScopeEntry>>;
+    using ScopeNames = std::unordered_map<ustr, std::vector<ScopeEntry>>;
 
     // A set of declarations and its enclosing lexical scope.
     struct ScopeRecord

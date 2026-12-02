@@ -41,7 +41,7 @@ namespace javac::semantic
         SourceUnit& sourceUnit(SourceUnitId id);
         // Return Invalid if this package has not been registered.
         [[nodiscard]]
-        SymbolId findPackage(const std::u16string& name) const;
+        SymbolId findPackage(const ustr& name) const;
         ScopeRecord& packageScope(SymbolId packageId);
         void addDeclaration(ScopeNames& names, const ast::ASTNode& declaration, SymbolRecord symbol);
 
@@ -49,7 +49,7 @@ namespace javac::semantic
         ScopeTable& scopes();
         TypeTable& types();
         std::unordered_map<SourceUnitId, SourceUnit>& sourceUnits();
-        std::unordered_map<std::u16string, SymbolId>& packages();
+        std::unordered_map<ustr, SymbolId>& packages();
         std::unordered_map<const ast::ASTNode*, SymbolId>& declarations();
 
         // ======

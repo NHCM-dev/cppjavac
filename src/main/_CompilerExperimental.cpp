@@ -20,7 +20,7 @@ namespace javac
         for (const auto& source : compileRtData->sourceCodes)
         {
             const Path& path = source.first;
-            const std::u16string_view sourceCode = source.second;
+            const ustr_view sourceCode = source.second;
             const std::string displayPath = path.string();
 
             if (verbose())
@@ -55,7 +55,7 @@ namespace javac
         return !hasError;
     }
 
-    bool Compiler::reportParsingErrorExperimental(const Path& file, std::u16string_view source,
+    bool Compiler::reportParsingErrorExperimental(const Path& file, ustr_view source,
         const ast::ParserResult& parserResult)
     {
         for (const auto& error : parserResult.errors)

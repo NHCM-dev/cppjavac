@@ -191,9 +191,9 @@ namespace javac::ast
         return range;
     }
 
-    std::u16string Parser::parseQualifiedName()
+    ustr Parser::parseQualifiedName()
     {
-        std::u16string name = expectIdentifier().content;
+        ustr name = expectIdentifier().content;
         while (matchSymbol(SymbolType::Dot))
         {
             name += u'.';
@@ -298,7 +298,7 @@ namespace javac::ast
         const Token& token = peek();
         if (token.symbol && token.content.size() > 1 && token.content.front() == u'>')
         {
-            if (const auto symbol = findSymbol(std::u16string_view(token.content).substr(1)))
+            if (const auto symbol = findSymbol(ustr_view(token.content).substr(1)))
             {
                 auto remainder = token;
                 remainder.content.erase(0, 1);

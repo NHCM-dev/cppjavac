@@ -14,7 +14,7 @@ namespace jcutils
 {
     namespace
     {
-        SourceLocation locate(std::u16string_view source, std::size_t offset)
+        SourceLocation locate(ustr_view source, std::size_t offset)
         {
             offset = std::min(offset, source.size());
             if (offset > 0 && source.substr(offset - 1, 2) == u"\r\n")
@@ -34,11 +34,11 @@ namespace jcutils
 
         struct DisplayLine
         {
-            std::u16string text;
+            ustr text;
             std::vector<std::size_t> columns{0};
         };
 
-        DisplayLine expandLine(std::u16string_view line)
+        DisplayLine expandLine(ustr_view line)
         {
             constexpr std::size_t tabWidth = 8;
             DisplayLine display;
@@ -68,7 +68,7 @@ namespace jcutils
             return display;
         }
 
-        void printExcerpt(const SourceRange& site, std::u16string_view source)
+        void printExcerpt(const SourceRange& site, ustr_view source)
         {
             const auto begin = site.begin;
             auto end = site.end;
@@ -116,7 +116,7 @@ namespace jcutils
         std::optional<Path> path,
         std::string_view message,
         std::optional<SourceRange> site,
-        std::optional<std::u16string_view> sourceFile,
+        std::optional<ustr_view> sourceFile,
         std::string_view owner)
     {
         if (site && sourceFile)

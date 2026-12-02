@@ -42,7 +42,7 @@ namespace javac
         for (const auto& source : compileRtData->sourceCodes)
         {
             const Path& path = source.first;
-            const std::u16string_view sourceCode = source.second;
+            const ustr_view sourceCode = source.second;
             const std::string displayPath = path.string();
 
             if (verbose())
@@ -72,7 +72,7 @@ namespace javac
         return !hasError;
     }
 
-    bool Compiler::reportInvalidTokens(const Path& file, std::u16string_view source, const lex::TokenStream& tokens)
+    bool Compiler::reportInvalidTokens(const Path& file, ustr_view source, const lex::TokenStream& tokens)
     {
         for (const auto& token : tokens.invalidTokens)
         {
@@ -132,7 +132,7 @@ namespace javac
                 jcutils::printDebugCustom("Decoding source file \"" + displayPath + "\" into UTF16 encoding");
             }
 
-            std::u16string source;
+            ustr source;
             try
             {
                 source = EncodingTool::decodeToUtf16(FileIOTool::readUtf8(file), encoding());

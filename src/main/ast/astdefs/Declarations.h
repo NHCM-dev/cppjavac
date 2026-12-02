@@ -19,7 +19,7 @@ namespace javac::ast
     struct PackageDecl : Decl
     {
         std::vector<Annotation> annotations; // Annotations attached to this syntax element.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
     };
 
     // The form of an import declaration.
@@ -36,7 +36,7 @@ namespace javac::ast
     struct ImportDecl : Decl
     {
         ImportType importType = ImportType::Type; // Import form, including static and on-demand variants.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
     };
 
     // The keyword starting a module directive.
@@ -53,8 +53,8 @@ namespace javac::ast
     struct ModuleDirective : ASTNode
     {
         ModuleDirectiveType directiveType = ModuleDirectiveType::Requires; // The directive keyword; determines how name and targetNames are used.
-        std::u16string name; // Declared or referenced name.
-        std::vector<std::u16string> targetNames; // Module names after to, or implementation types after with.
+        ustr name; // Declared or referenced name.
+        std::vector<ustr> targetNames; // Module names after to, or implementation types after with.
         bool isStatic = false; // True for requires static.
         bool isTransitive = false; // True for requires transitive.
     };
@@ -63,7 +63,7 @@ namespace javac::ast
     struct ModuleDecl : Decl
     {
         std::vector<Annotation> annotations; // Annotations attached to this syntax element.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
         bool isOpen = false; // True for open module.
         std::vector<ModuleDirective> directives; // Module directives in source order.
     };
@@ -82,7 +82,7 @@ namespace javac::ast
         CompilationUnitType unitType = CompilationUnitType::Ordinary; // Selects ordinary, modular or compact source form.
         std::optional<PackageDecl> packageDecl; // Optional package declaration.
         std::vector<ImportDecl> importDecls; // Imports in source order.
-        std::vector<Uptr<Decl>> decls; // Top-level declarations; compact form may also contain members.
+        std::vector<uptr<Decl>> decls; // Top-level declarations; compact form may also contain members.
         std::optional<ModuleDecl> moduleDecl; // Module declaration for a modular compilation unit.
     };
 
@@ -96,66 +96,66 @@ namespace javac::ast
     struct ParameterDecl : Decl
     {
         std::vector<ModifierFlag> modifiers; // Keyword modifiers and annotations in source order.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
         std::optional<TypeNode> type; // Absent for an implicitly typed lambda parameter: x -> x.
         std::vector<ArrayDimension> dimensions; // Extra [] after the variable name: int value[].
         std::optional<ArrayDimension> varargs; // Present for ...; stores annotations on the ellipsis.
-        Uptr<Expr> defaultValue; // Optional parameter default; requires AllowDefaultParameters.
+        uptr<Expr> defaultValue; // Optional parameter default; requires AllowDefaultParameters.
     };
 
     // An explicit receiver: A this or Outer Outer.this.
     struct ReceiverParameter : ASTNode
     {
         TypeNode type; // Explicit receiver type.
-        std::optional<std::u16string> qualifier; // Outer in Outer.this; absent for plain this.
+        std::optional<ustr> qualifier; // Outer in Outer.this; absent for plain this.
     };
 
     // A method or annotation element declaration.
     struct MethodDecl : Decl
     {
         std::vector<ModifierFlag> modifiers; // Keyword modifiers and annotations in source order.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
 
         std::vector<GenericParameter> typeParameters; // Declared generic parameters: <T extends A>.
         TypeNode returnType; // Written return type, including void.
         std::optional<ReceiverParameter> receiverParam; // Optional explicit this parameter; separate from ordinary parameters.
 
-        std::vector<Uptr<ParameterDecl>> parameters; // Formal parameters in source order.
+        std::vector<uptr<ParameterDecl>> parameters; // Formal parameters in source order.
         std::vector<ArrayDimension> returnDimensions; // Extra [] after the parameter list: int method()[].
         std::vector<TypeNode> thrownTypes; // Exception types after throws.
-        Uptr<Expr> defaultValue; // Annotation element default: int value() default 1;
+        uptr<Expr> defaultValue; // Annotation element default: int value() default 1;
 
-        Uptr<BlockStatement> body; // Method body; null for a declaration ending in ;
+        uptr<BlockStatement> body; // Method body; null for a declaration ending in ;
     };
 
     // A constructor; compact form is used by records.
     struct ConstructorDecl : Decl
     {
         std::vector<ModifierFlag> modifiers; // Keyword modifiers and annotations in source order.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
 
         bool isCompact = false; // True for a record compact constructor: Point { ... }.
         std::vector<GenericParameter> typeParameters; // Declared generic parameters: <T extends A>.
         std::optional<ReceiverParameter> receiverParam; // Optional explicit this parameter; separate from ordinary parameters.
-        std::vector<Uptr<ParameterDecl>> parameters; // Formal parameters in source order.
+        std::vector<uptr<ParameterDecl>> parameters; // Formal parameters in source order.
         std::vector<TypeNode> thrownTypes; // Exception types after throws.
-        Uptr<BlockStatement> body; // Body of this construct.
+        uptr<BlockStatement> body; // Body of this construct.
     };
 
     // An instance { ... } or static { ... } initializer.
     struct InitializerDecl : Decl
     {
         bool isStatic = false; // True for the static form.
-        Uptr<BlockStatement> body; // Body of this construct.
+        uptr<BlockStatement> body; // Body of this construct.
     };
 
     // Common name, modifiers and members of a declared type.
     struct TypeDecl : Decl
     {
         std::vector<ModifierFlag> modifiers; // Keyword modifiers and annotations in source order.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
 
-        std::vector<Uptr<Decl>> members; // Member declarations in source order.
+        std::vector<uptr<Decl>> members; // Member declarations in source order.
     };
 
     // class C<T> extends B implements I permits D { ... }.
@@ -182,9 +182,9 @@ namespace javac::ast
     struct EnumConstantDecl : Decl
     {
         std::vector<Annotation> annotations; // Annotations attached to this syntax element.
-        std::u16string name; // Declared or referenced name.
-        std::vector<Uptr<Expr>> constructorArgs; // Arguments passed to the enum constructor.
-        std::optional<std::vector<Uptr<Decl>>> members; // Absent without a class body; present and empty for {}.
+        ustr name; // Declared or referenced name.
+        std::vector<uptr<Expr>> constructorArgs; // Arguments passed to the enum constructor.
+        std::optional<std::vector<uptr<Decl>>> members; // Absent without a class body; present and empty for {}.
     };
 
     // enum Color implements I { RED, BLUE; ... }.
@@ -198,7 +198,7 @@ namespace javac::ast
     struct RecordComponent : ASTNode
     {
         std::vector<Annotation> annotations; // Annotations attached to this syntax element.
-        std::u16string name; // Declared or referenced name.
+        ustr name; // Declared or referenced name.
         TypeNode type; // Written component type.
         std::optional<ArrayDimension> varargs; // Present for ...; stores annotations on the ellipsis.
     };

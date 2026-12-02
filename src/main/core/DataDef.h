@@ -17,9 +17,11 @@
 namespace fs = std::filesystem;
 
 using ByteArray = std::vector<std::byte>;
+using ustr = std::u16string;
+using ustr_view = std::u16string_view;
 
 template<typename T>
-using Uptr = std::unique_ptr<T>;
+using uptr = std::unique_ptr<T>;
 
 template<typename T, typename... Args>
 constexpr auto makeUniq(Args&&... args)

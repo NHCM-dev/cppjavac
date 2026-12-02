@@ -121,13 +121,13 @@ namespace javac::lex
 
     // The entire spelling must match one symbol.
     [[nodiscard]] std::optional<SymbolType> findSymbol(std::string_view spelling);
-    [[nodiscard]] std::optional<SymbolType> findSymbol(std::u16string_view spelling);
+    [[nodiscard]] std::optional<SymbolType> findSymbol(ustr_view spelling);
     [[nodiscard]] bool isSymbol(std::string_view spelling, SymbolType expected);
-    [[nodiscard]] bool isSymbol(std::u16string_view spelling, SymbolType expected);
+    [[nodiscard]] bool isSymbol(ustr_view spelling, SymbolType expected);
 
     // True when this symbol cannot overlap a symbol that extends beyond either edge.
     [[nodiscard]] bool isStandaloneSymbol(std::string_view spelling);
-    [[nodiscard]] bool isStandaloneSymbol(std::u16string_view spelling);
+    [[nodiscard]] bool isStandaloneSymbol(ustr_view spelling);
 
     enum class InvalidTokenType : uint8_t
     {
@@ -159,7 +159,7 @@ namespace javac::lex
     struct Token
     {
         TokenType tokenType;
-        std::u16string content; // Decoded value for string and character literals, spelling otherwise.
+        ustr content; // Decoded value for string and character literals, spelling otherwise.
         SourceRange range;
 
         std::optional<SymbolType> symbol;

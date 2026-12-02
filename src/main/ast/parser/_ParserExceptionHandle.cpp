@@ -108,11 +108,11 @@ namespace javac::ast
                 const auto finish = end < token.range.end.offsetInFile ? range.end : token.range.end;
                 if (start.offsetInFile != token.range.begin.offsetInFile || finish.offsetInFile != token.range.end.offsetInFile)
                 {
-                    const auto spelling = std::u16string_view(token.content).substr(
+                    const auto spelling = ustr_view(token.content).substr(
                         start.column - token.range.begin.column, finish.column - start.column);
                     if (const auto symbol = findSymbol(spelling))
                     {
-                        token.content = std::u16string(spelling);
+                        token.content = ustr(spelling);
                         token.symbol = symbol;
                         token.range = SourceRange{start, finish};
                     }

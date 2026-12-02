@@ -98,7 +98,7 @@ namespace javac
         return it == keywords.end() ? nullptr : &it->second;
     }
 
-    const JavaKeyword* findKeywordUtf16(std::u16string_view word)
+    const JavaKeyword* findKeywordUtf16(ustr_view word)
     {
         std::string ascii;
         ascii.reserve(word.size());
@@ -161,7 +161,7 @@ namespace javac
         return IdentifierCharacter::Invalid;
     }
 
-    std::size_t getJavaIdentifierLength(std::u16string_view source, bool allowNumericStart)
+    std::size_t getJavaIdentifierLength(ustr_view source, bool allowNumericStart)
     {
         std::size_t length = 0;
         while (length < source.size())
@@ -190,7 +190,7 @@ namespace javac
         return length;
     }
 
-    bool hasValidIdentifierCharacters(std::u16string_view name, bool allowNumericStart)
+    bool hasValidIdentifierCharacters(ustr_view name, bool allowNumericStart)
     {
         return !name.empty() && getJavaIdentifierLength(name, allowNumericStart) == name.size();
     }
@@ -243,7 +243,7 @@ namespace javac
         return isValidInternalClassName(name);
     }
 
-    bool isValidJvmInternalClassName(std::u16string_view name)
+    bool isValidJvmInternalClassName(ustr_view name)
     {
         return isValidInternalClassName(name);
     }
@@ -253,7 +253,7 @@ namespace javac
         return isValidUnqualifiedName(name);
     }
 
-    bool isValidJvmFieldName(std::u16string_view name)
+    bool isValidJvmFieldName(ustr_view name)
     {
         return isValidUnqualifiedName(name);
     }
@@ -263,7 +263,7 @@ namespace javac
         return isValidOrdinaryMethodName(name);
     }
 
-    bool isValidJvmOrdinaryMethodName(std::u16string_view name)
+    bool isValidJvmOrdinaryMethodName(ustr_view name)
     {
         return isValidOrdinaryMethodName(name);
     }

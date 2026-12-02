@@ -40,7 +40,7 @@ namespace javac::semantic
 
     struct PackageSymbol
     {
-        std::u16string qualifiedName; // Empty for the unnamed package.
+        ustr qualifiedName; // Empty for the unnamed package.
         ScopeId memberScope = ScopeId::Invalid; // Types declared in this package.
     };
 
@@ -97,8 +97,8 @@ namespace javac::semantic
     struct TypeSymbol
     {
         TypeDeclarationKind kind = TypeDeclarationKind::Class;
-        std::optional<std::u16string> canonicalName;
-        std::optional<std::u16string> binaryName; // Can also identify local and anonymous classes.
+        std::optional<ustr> canonicalName;
+        std::optional<ustr> binaryName; // Can also identify local and anonymous classes.
         ScopeId memberScope = ScopeId::Invalid; // Members declared here; inheritance uses the supertype links.
         std::vector<SymbolId> typeParameters;
         TypeId superclass = TypeId::Invalid;
@@ -161,7 +161,7 @@ namespace javac::semantic
     // A single declaration, stored under its SymbolId in the symbol table.
     struct SymbolRecord
     {
-        std::u16string name; // Simple name, or full module name; empty for unnamed declarations.
+        ustr name; // Simple name, or full module name; empty for unnamed declarations.
         SymbolId owner = SymbolId::Invalid; // E.g. a field is owned by its declaring type.
         SymbolOrigin origin;
         std::vector<FlagType> modifiers; // Effective modifiers, including implicit ones such as interface field static.

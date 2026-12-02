@@ -11,11 +11,11 @@
 
 namespace javac::lex
 {
-    static std::u16string translateUnicodeEscapes(std::u16string_view input,
+    static ustr translateUnicodeEscapes(ustr_view input,
         std::vector<std::size_t>& sourceOffsets)
     {
-        constexpr std::u16string_view hexDigits = u"0123456789abcdefABCDEF";
-        std::u16string translated;
+        constexpr ustr_view hexDigits = u"0123456789abcdefABCDEF";
+        ustr translated;
         translated.reserve(input.size());
         sourceOffsets.reserve(input.size());
         bool oddBackslashes = false;
@@ -53,7 +53,7 @@ namespace javac::lex
         return translated;
     }
 
-    Lexer::Lexer(std::u16string_view sourceCode, std::set<JavacExtension> extensions,
+    Lexer::Lexer(ustr_view sourceCode, std::set<JavacExtension> extensions,
         LangLevel sourceLangLevel)
         : sourceCode(sourceCode), extensions(std::move(extensions)), sourceLangLevel(sourceLangLevel)
     {
@@ -75,12 +75,12 @@ namespace javac::lex
         isEscaping = false;
         needEndCommentType = TokenType::Invalid;
 
-        std::u16string literalValue;
+        ustr literalValue;
         bool invalidEscape = false;
         std::vector<std::size_t> sourceOffsets;
-        std::u16string translated;
-        std::u16string_view source = sourceCode;
-        if (source.find(u"\\u") != std::u16string_view::npos)
+        ustr translated;
+        ustr_view source = sourceCode;
+        if (source.find(u"\\u") != ustr_view::npos)
         {
             translated = translateUnicodeEscapes(source, sourceOffsets);
             source = translated;
@@ -106,8 +106,8 @@ namespace javac::lex
             tokenBuffer.clear();
         };
 
-        constexpr std::u16string_view escapes = u"btnfr\"'\\";
-        constexpr std::u16string_view escapeValues = u"\b\t\n\f\r\"'\\";
+        constexpr ustr_view escapes = u"btnfr\"'\\";
+        constexpr ustr_view escapeValues = u"\b\t\n\f\r\"'\\";
         const auto isDecimalDigit = [](char16_t ch) { return ch >= u'0' && ch <= u'9'; };
         const auto isHexDigit = [&](char16_t ch) {
             return isDecimalDigit(ch) || (ch >= u'a' && ch <= u'f') || (ch >= u'A' && ch <= u'F');
@@ -347,7 +347,7 @@ namespace javac::lex
                 {
                     const char16_t suffix = remaining[length];
                     if (suffix == u'l' || suffix == u'L'
-                        || (!binary && std::u16string_view(u"fFdD").find(suffix) != std::u16string_view::npos))
+                        || (!binary && ustr_view(u"fFdD").find(suffix) != ustr_view::npos))
                     {
                         ++length;
                     }

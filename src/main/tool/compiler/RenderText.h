@@ -5,7 +5,7 @@
 
 namespace javac::render
 {
-    inline std::string quoteUtf16(std::u16string_view text, char quote = '"')
+    inline std::string quoteUtf16(ustr_view text, char quote = '"')
     {
         constexpr char hex[] = "0123456789ABCDEF";
         std::string result(1, quote);

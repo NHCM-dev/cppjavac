@@ -18,11 +18,11 @@ namespace javac::lex
 {
     class Lexer
     {
-        std::u16string sourceCode;
+        ustr sourceCode;
         std::set<JavacExtension> extensions;
         std::vector<Token> tokens;
         std::vector<std::unique_ptr<Token>> invalidTokens;
-        std::u16string tokenBuffer;
+        ustr tokenBuffer;
 
         std::size_t offset = 0;
         std::size_t line = 1;
@@ -41,7 +41,7 @@ namespace javac::lex
         LangLevel sourceLangLevel;
 
     public:
-        Lexer(std::u16string_view sourceCode, std::set<JavacExtension> extensions = {},
+        Lexer(ustr_view sourceCode, std::set<JavacExtension> extensions = {},
             LangLevel sourceLangLevel = LangLevel::Eight);
 
         /**

@@ -9,7 +9,7 @@ namespace javac::ast
     using lex::SymbolType;
     using lex::Token;
 
-    Uptr<ExprStatement> Parser::parseExprStatement()
+    uptr<ExprStatement> Parser::parseExprStatement()
     {
         const auto start = tokenPointer;
         auto statement = makeUniq<ExprStatement>();
@@ -19,7 +19,7 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<DeclStatement> Parser::parseVarDeclStatement()
+    uptr<DeclStatement> Parser::parseVarDeclStatement()
     {
         auto statement = makeUniq<DeclStatement>();
         statement->declaration = makeUniq<VariableDecl>(parseVariableDecl());
@@ -67,7 +67,7 @@ namespace javac::ast
         return true;
     }
 
-    Uptr<ConstructorCallStatement> Parser::parseConstructorCallStatement()
+    uptr<ConstructorCallStatement> Parser::parseConstructorCallStatement()
     {
         const auto start = tokenPointer;
         auto statement = makeUniq<ConstructorCallStatement>();
@@ -82,7 +82,7 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<BlockStatement> Parser::parseBlock(bool constructorBody)
+    uptr<BlockStatement> Parser::parseBlock(bool constructorBody)
     {
         auto blockStatement = makeUniq<BlockStatement>();
         blockStatement->range = expectSymbol(SymbolType::LBrace).range;
@@ -119,7 +119,7 @@ namespace javac::ast
         return blockStatement;
     }
 
-    Uptr<Statement> Parser::parseStatement(jcutils::StatementContext context)
+    uptr<Statement> Parser::parseStatement(jcutils::StatementContext context)
     {
         if (checkSymbol(SymbolType::LBrace))
         {
@@ -208,9 +208,9 @@ namespace javac::ast
         return parseExprStatement();
     }
 
-    Uptr<ReturnStatement> Parser::parseReturnStatement()
+    uptr<ReturnStatement> Parser::parseReturnStatement()
     {
-        Uptr<ReturnStatement> statement = makeUniq<ReturnStatement>();
+        uptr<ReturnStatement> statement = makeUniq<ReturnStatement>();
 
         statement->range = expectKeyword(RETURN).range;
 
@@ -224,9 +224,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<IfStatement> Parser::parseIfStatement()
+    uptr<IfStatement> Parser::parseIfStatement()
     {
-        Uptr<IfStatement> statement = makeUniq<IfStatement>();
+        uptr<IfStatement> statement = makeUniq<IfStatement>();
 
         statement->range = expectKeyword(IF).range;
 
@@ -240,16 +240,16 @@ namespace javac::ast
             statement->elseBranch = parseStatement(jcutils::StatementContext::Embedded);
         }
 
-        const Uptr<Statement>& lastBranch = statement->elseBranch
+        const uptr<Statement>& lastBranch = statement->elseBranch
             ? statement->elseBranch
             : statement->thenBranch;
         statement->range->end = lastBranch->range->end;
         return statement;
     }
 
-    Uptr<WhileStatement> Parser::parseWhileStatement()
+    uptr<WhileStatement> Parser::parseWhileStatement()
     {
-        Uptr<WhileStatement> statement = makeUniq<WhileStatement>();
+        uptr<WhileStatement> statement = makeUniq<WhileStatement>();
 
         statement->range = expectKeyword(WHILE).range;
 
@@ -263,9 +263,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<DoWhileStatement> Parser::parseDoWhileStatement()
+    uptr<DoWhileStatement> Parser::parseDoWhileStatement()
     {
-        Uptr<DoWhileStatement> statement = makeUniq<DoWhileStatement>();
+        uptr<DoWhileStatement> statement = makeUniq<DoWhileStatement>();
 
         statement->range = expectKeyword(DO).range;
 
@@ -281,9 +281,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<ForStatement> Parser::parseForStatement()
+    uptr<ForStatement> Parser::parseForStatement()
     {
-        Uptr<ForStatement> statement = makeUniq<ForStatement>();
+        uptr<ForStatement> statement = makeUniq<ForStatement>();
 
         statement->range = expectKeyword(FOR).range;
 
@@ -339,9 +339,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<EnhancedForStatement> Parser::parseEnhancedForStatement()
+    uptr<EnhancedForStatement> Parser::parseEnhancedForStatement()
     {
-        Uptr<EnhancedForStatement> statement = makeUniq<EnhancedForStatement>();
+        uptr<EnhancedForStatement> statement = makeUniq<EnhancedForStatement>();
 
         statement->range = expectKeyword(FOR).range;
 
@@ -359,9 +359,9 @@ namespace javac::ast
     }
 
 
-    Uptr<SwitchStatement> Parser::parseSwitchStatement()
+    uptr<SwitchStatement> Parser::parseSwitchStatement()
     {
-        Uptr<SwitchStatement> statement = makeUniq<SwitchStatement>();
+        uptr<SwitchStatement> statement = makeUniq<SwitchStatement>();
 
         statement->range = expectKeyword(SWITCH).range;
 
@@ -420,7 +420,7 @@ namespace javac::ast
                     const auto start = tokenPointer;
                     try
                     {
-                        Uptr<Statement> child = parseStatement(jcutils::StatementContext::Block);
+                        uptr<Statement> child = parseStatement(jcutils::StatementContext::Block);
                         branch.range->end = child->range->end;
                         branch.statements.push_back(std::move(child));
                     }
@@ -454,7 +454,7 @@ namespace javac::ast
         return cases;
     }
 
-    Uptr<ThrowStatement> Parser::parseThrowStatement()
+    uptr<ThrowStatement> Parser::parseThrowStatement()
     {
         auto statement = makeUniq<ThrowStatement>();
 
@@ -465,9 +465,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<LabeledStatement> Parser::parseLabeledStatement()
+    uptr<LabeledStatement> Parser::parseLabeledStatement()
     {
-        Uptr<LabeledStatement> statement = makeUniq<LabeledStatement>();
+        uptr<LabeledStatement> statement = makeUniq<LabeledStatement>();
 
         const Token& label = expectIdentifier();
         statement->range = label.range;
@@ -480,9 +480,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<ContinueStatement> Parser::parseContinueStatement()
+    uptr<ContinueStatement> Parser::parseContinueStatement()
     {
-        Uptr<ContinueStatement> statement = makeUniq<ContinueStatement>();
+        uptr<ContinueStatement> statement = makeUniq<ContinueStatement>();
         statement->range = expectKeyword(CONTINUE).range;
 
         if (checkIdentifier())
@@ -497,14 +497,14 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<GotoStatement> Parser::parseGotoStatement()
+    uptr<GotoStatement> Parser::parseGotoStatement()
     {
         if (!extensionEnabled(JavacExtension::AllowGoto) && checkKeyword(GOTO))
         {
             throw ParsingError(ParserExceptionType::GotoIsReserved, ParserErrorFormat::GotoIsReserved, peek());
         }
 
-        Uptr<GotoStatement> statement = makeUniq<GotoStatement>();
+        uptr<GotoStatement> statement = makeUniq<GotoStatement>();
         statement->range = expectKeyword(GOTO).range;
 
         const Token& label = expectIdentifier();
@@ -516,9 +516,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<AssertStatement> Parser::parseAssertStatement()
+    uptr<AssertStatement> Parser::parseAssertStatement()
     {
-        Uptr<AssertStatement> statement = makeUniq<AssertStatement>();
+        uptr<AssertStatement> statement = makeUniq<AssertStatement>();
 
         statement->range = expectKeyword(ASSERT).range;
 
@@ -534,9 +534,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<BreakStatement> Parser::parseBreakStatement()
+    uptr<BreakStatement> Parser::parseBreakStatement()
     {
-        Uptr<BreakStatement> statement = makeUniq<BreakStatement>();
+        uptr<BreakStatement> statement = makeUniq<BreakStatement>();
         statement->range = expectKeyword(BREAK).range;
 
         if (checkIdentifier())
@@ -551,9 +551,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<SynchronizedStatement> Parser::parseSynchronizedStatement()
+    uptr<SynchronizedStatement> Parser::parseSynchronizedStatement()
     {
-        Uptr<SynchronizedStatement> statement = makeUniq<SynchronizedStatement>();
+        uptr<SynchronizedStatement> statement = makeUniq<SynchronizedStatement>();
 
         statement->range = expectKeyword(SYNCHRONIZED).range;
 
@@ -567,9 +567,9 @@ namespace javac::ast
         return statement;
     }
 
-    Uptr<TryStatement> Parser::parseTryStatement()
+    uptr<TryStatement> Parser::parseTryStatement()
     {
-        Uptr<TryStatement> statement = makeUniq<TryStatement>();
+        uptr<TryStatement> statement = makeUniq<TryStatement>();
         statement->range = expectKeyword(TRY).range;
 
         if (matchSymbol(SymbolType::LParen))
@@ -655,9 +655,9 @@ namespace javac::ast
         return resource;
     }
 
-    Uptr<YieldStatement> Parser::parseYieldStatement()
+    uptr<YieldStatement> Parser::parseYieldStatement()
     {
-        Uptr<YieldStatement> statement = makeUniq<YieldStatement>();
+        uptr<YieldStatement> statement = makeUniq<YieldStatement>();
         statement->range = expectKeyword(YIELD).range;
 
         statement->value = parseValue();
