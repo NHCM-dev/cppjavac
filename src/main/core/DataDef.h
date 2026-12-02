@@ -11,6 +11,7 @@
 #include <string_view>
 #include <utility>
 
+#include "def/Optional.h"
 #include "def/TextEncoding.h"
 #include "def/JavaDef.h"
 #include "def/UnicodeString.h"

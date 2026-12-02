@@ -4,7 +4,7 @@
 
 #include "TextEncoding.h"
 
-std::optional<TextEncoding> parseEncoding(std::string_view encoding)
+opt<TextEncoding> parseEncoding(std::string_view encoding)
 {
     const std::string in = jcutils::toLower(std::string(encoding));
 

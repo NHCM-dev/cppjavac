@@ -6,8 +6,8 @@
 #define JAVACOMPILER_TEXTENCODING_H
 
 #include <cstdint>
-#include <optional>
 
+#include "Optional.h"
 #include "main/util/DataUtil.h"
 
 enum class TextEncoding : uint8_t
@@ -19,6 +19,6 @@ enum class TextEncoding : uint8_t
     GBK = 6,
 };
 
-std::optional<TextEncoding> parseEncoding(std::string_view encoding);
+opt<TextEncoding> parseEncoding(std::string_view encoding);
 
 #endif //JAVACOMPILER_TEXTENCODING_H

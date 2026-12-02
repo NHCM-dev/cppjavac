@@ -8,11 +8,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "Optional.h"
 #include "UnicodeString.h"
 
 namespace javac
@@ -60,7 +60,7 @@ namespace javac
     };
 
     [[nodiscard]]
-    std::optional<LangLevel> parseLangLevel(int level);
+    opt<LangLevel> parseLangLevel(int level);
 
     enum class PrimitiveType : std::uint8_t
     {
@@ -236,8 +236,8 @@ namespace javac
     // Java 21
     inline constexpr JavaKeyword WHEN{"when", LangLevel::TwentyOne, JavaKeywordKind::Contextual};
 
-    [[nodiscard]] std::optional<PrimitiveType> primitiveTypeFromKeyword(const JavaKeyword& keyword);
-    [[nodiscard]] std::optional<FlagType> flagTypeFromKeyword(const JavaKeyword& keyword);
+    [[nodiscard]] opt<PrimitiveType> primitiveTypeFromKeyword(const JavaKeyword& keyword);
+    [[nodiscard]] opt<FlagType> flagTypeFromKeyword(const JavaKeyword& keyword);
 
     // Looks up keywords and fixed literal spellings. The caller checks
     // the language level and decides whether a contextual word is a keyword in its current context.

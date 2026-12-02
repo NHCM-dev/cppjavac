@@ -19,7 +19,7 @@ namespace javac::ast
     // Base of all AST nodes; children are owned by their parent.
     struct ASTNode
     {
-        std::optional<SourceRange> range; // Source span [begin, end); absent for generated nodes.
+        opt<SourceRange> range; // Source span [begin, end); absent for generated nodes.
 
         virtual ~ASTNode() = default;
     };
@@ -36,7 +36,7 @@ namespace javac::ast
     // One annotation argument: value = 1 or just 1.
     struct AnnotationArg : ASTNode
     {
-        std::optional<ustr> name; // Argument name; absent for the single-value form @Name(1).
+        opt<ustr> name; // Argument name; absent for the single-value form @Name(1).
         uptr<Expr> value; // Annotation argument expression.
     };
 
@@ -50,8 +50,8 @@ namespace javac::ast
     // One keyword modifier or annotation; set exactly one of flagType and annotation.
     struct ModifierFlag : ASTNode
     {
-        std::optional<FlagType> flagType; // Keyword modifier, such as public or static; absent for an annotation.
-        std::optional<Annotation> annotation; // Annotation modifier; absent for a keyword modifier.
+        opt<FlagType> flagType; // Keyword modifier, such as public or static; absent for an annotation.
+        opt<Annotation> annotation; // Annotation modifier; absent for a keyword modifier.
     };
 
     // The form of a written type; not a resolved runtime type.
@@ -104,7 +104,7 @@ namespace javac::ast
     {
         ObjectType objectType = ObjectType::Class; // Selects which type fields below are meaningful.
         std::vector<Annotation> annotations; // Annotations on a primitive, void or var; class annotations belong to nameParts.
-        std::optional<PrimitiveType> primitiveType; // Set only for ObjectType::Primitive, such as int or boolean.
+        opt<PrimitiveType> primitiveType; // Set only for ObjectType::Primitive, such as int or boolean.
         std::vector<TypeNamePart> nameParts; // Qualified class name segments, each with its own type arguments.
         uptr<TypeNode> elementType; // Base element type for an array; e.g. int in int[][].
         std::vector<ArrayDimension> dimensions; // Array dimensions in source order.

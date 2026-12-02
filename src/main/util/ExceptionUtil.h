@@ -32,10 +32,10 @@ namespace jcutils
      */
     void printDiagnostic(
         DiagnosticSeverity severity,
-        std::optional<Path> path,
+        opt<Path> path,
         std::string_view message,
-        std::optional<SourceRange> site = std::nullopt,
-        std::optional<ustr_view> sourceFile = std::nullopt,
+        opt<SourceRange> site = std::nullopt,
+        opt<ustr_view> sourceFile = std::nullopt,
         std::string_view owner = {});
 } // jcutils
 

@@ -32,7 +32,7 @@ namespace javac::semantic
     struct ClassFileDeclaration
     {
         Path file; // A class file or its containing archive.
-        std::optional<std::string> archiveEntry;
+        opt<std::string> archiveEntry;
     };
 
     // Implicit declarations can omit their origin or point to the syntax that introduced them.
@@ -97,8 +97,8 @@ namespace javac::semantic
     struct TypeSymbol
     {
         TypeDeclarationKind kind = TypeDeclarationKind::Class;
-        std::optional<ustr> canonicalName;
-        std::optional<ustr> binaryName; // Can also identify local and anonymous classes.
+        opt<ustr> canonicalName;
+        opt<ustr> binaryName; // Can also identify local and anonymous classes.
         ScopeId memberScope = ScopeId::Invalid; // Members declared here; inheritance uses the supertype links.
         std::vector<SymbolId> typeParameters;
         TypeId superclass = TypeId::Invalid;
@@ -131,7 +131,7 @@ namespace javac::semantic
     {
         VariableKind kind = VariableKind::Local;
         TypeId type = TypeId::Invalid;
-        std::optional<ConstantValue> constantValue;
+        opt<ConstantValue> constantValue;
         std::vector<TypeId> catchAlternatives; // Each alternative of A | B e; type holds the type of e.
     };
 

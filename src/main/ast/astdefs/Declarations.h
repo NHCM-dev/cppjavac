@@ -80,10 +80,10 @@ namespace javac::ast
     struct CompilationUnit : ASTNode
     {
         CompilationUnitType unitType = CompilationUnitType::Ordinary; // Selects ordinary, modular or compact source form.
-        std::optional<PackageDecl> packageDecl; // Optional package declaration.
+        opt<PackageDecl> packageDecl; // Optional package declaration.
         std::vector<ImportDecl> importDecls; // Imports in source order.
         std::vector<uptr<Decl>> decls; // Top-level declarations; compact form may also contain members.
-        std::optional<ModuleDecl> moduleDecl; // Module declaration for a modular compilation unit.
+        opt<ModuleDecl> moduleDecl; // Module declaration for a modular compilation unit.
     };
 
     // An empty declaration: a standalone ; in a declaration list.
@@ -97,9 +97,9 @@ namespace javac::ast
     {
         std::vector<ModifierFlag> modifiers; // Keyword modifiers and annotations in source order.
         ustr name; // Declared or referenced name.
-        std::optional<TypeNode> type; // Absent for an implicitly typed lambda parameter: x -> x.
+        opt<TypeNode> type; // Absent for an implicitly typed lambda parameter: x -> x.
         std::vector<ArrayDimension> dimensions; // Extra [] after the variable name: int value[].
-        std::optional<ArrayDimension> varargs; // Present for ...; stores annotations on the ellipsis.
+        opt<ArrayDimension> varargs; // Present for ...; stores annotations on the ellipsis.
         uptr<Expr> defaultValue; // Optional parameter default; requires AllowDefaultParameters.
     };
 
@@ -107,7 +107,7 @@ namespace javac::ast
     struct ReceiverParameter : ASTNode
     {
         TypeNode type; // Explicit receiver type.
-        std::optional<ustr> qualifier; // Outer in Outer.this; absent for plain this.
+        opt<ustr> qualifier; // Outer in Outer.this; absent for plain this.
     };
 
     // A method or annotation element declaration.
@@ -118,7 +118,7 @@ namespace javac::ast
 
         std::vector<GenericParameter> typeParameters; // Declared generic parameters: <T extends A>.
         TypeNode returnType; // Written return type, including void.
-        std::optional<ReceiverParameter> receiverParam; // Optional explicit this parameter; separate from ordinary parameters.
+        opt<ReceiverParameter> receiverParam; // Optional explicit this parameter; separate from ordinary parameters.
 
         std::vector<uptr<ParameterDecl>> parameters; // Formal parameters in source order.
         std::vector<ArrayDimension> returnDimensions; // Extra [] after the parameter list: int method()[].
@@ -136,7 +136,7 @@ namespace javac::ast
 
         bool isCompact = false; // True for a record compact constructor: Point { ... }.
         std::vector<GenericParameter> typeParameters; // Declared generic parameters: <T extends A>.
-        std::optional<ReceiverParameter> receiverParam; // Optional explicit this parameter; separate from ordinary parameters.
+        opt<ReceiverParameter> receiverParam; // Optional explicit this parameter; separate from ordinary parameters.
         std::vector<uptr<ParameterDecl>> parameters; // Formal parameters in source order.
         std::vector<TypeNode> thrownTypes; // Exception types after throws.
         uptr<BlockStatement> body; // Body of this construct.
@@ -162,7 +162,7 @@ namespace javac::ast
     struct ClassDecl : TypeDecl
     {
         std::vector<GenericParameter> typeParameters; // Declared generic parameters: <T extends A>.
-        std::optional<TypeNode> superClass; // Optional type after extends.
+        opt<TypeNode> superClass; // Optional type after extends.
         std::vector<TypeNode> interfaces; // Types after implements.
         std::vector<TypeNode> permittedTypes; // Types in the permits clause of a sealed class or interface.
     };
@@ -184,7 +184,7 @@ namespace javac::ast
         std::vector<Annotation> annotations; // Annotations attached to this syntax element.
         ustr name; // Declared or referenced name.
         std::vector<uptr<Expr>> constructorArgs; // Arguments passed to the enum constructor.
-        std::optional<std::vector<uptr<Decl>>> members; // Absent without a class body; present and empty for {}.
+        opt<std::vector<uptr<Decl>>> members; // Absent without a class body; present and empty for {}.
     };
 
     // enum Color implements I { RED, BLUE; ... }.
@@ -200,7 +200,7 @@ namespace javac::ast
         std::vector<Annotation> annotations; // Annotations attached to this syntax element.
         ustr name; // Declared or referenced name.
         TypeNode type; // Written component type.
-        std::optional<ArrayDimension> varargs; // Present for ...; stores annotations on the ellipsis.
+        opt<ArrayDimension> varargs; // Present for ...; stores annotations on the ellipsis.
     };
 
     // record Point<T>(T x, T y) implements I { ... }.

@@ -44,7 +44,7 @@ namespace javac::semantic
     {
         TypeId type = TypeId::Invalid;
         TypeId targetType = TypeId::Invalid; // Contextual target for an expression such as a lambda.
-        std::optional<ConstantValue> constantValue;
+        opt<ConstantValue> constantValue;
     };
 
     struct ArrayConstructorTarget
@@ -80,7 +80,7 @@ namespace javac::semantic
     {
         SemanticErrorKind kind{};
         SourceUnitId unit = SourceUnitId::Invalid;
-        std::optional<SourceRange> range;
+        opt<SourceRange> range;
         std::vector<SymbolId> involvedSymbols;
         std::vector<TypeId> involvedTypes;
     };

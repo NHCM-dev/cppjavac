@@ -241,8 +241,8 @@ namespace javac::ast
         if (matchKeyword(REQUIRES))
         {
             directive.directiveType = ModuleDirectiveType::Requires;
-            std::optional<Token> staticModifier;
-            std::optional<Token> transitiveModifier;
+            opt<Token> staticModifier;
+            opt<Token> transitiveModifier;
             // 'transitive' can also be the first part of the module name.
             while (checkKeyword(STATIC) || (checkKeyword(TRANSITIVE)
                 && (peek(1).canBeIdentifier || peek(1).keyword == STATIC)))
@@ -302,7 +302,7 @@ namespace javac::ast
     }
 
     TypeNode Parser::parseTypeNode(std::vector<Annotation> leadingAnnotations,
-        std::optional<ArrayDimension>* varargs, bool allowDiamond, bool allowArray)
+        opt<ArrayDimension>* varargs, bool allowDiamond, bool allowArray)
     {
         const auto start = tokenPointer;
         TypeNode node;
@@ -349,7 +349,7 @@ namespace javac::ast
 
         if (checkKeyword())
         {
-            std::optional<PrimitiveType> primitive = primitiveTypeFromKeyword(peek().keyword.value());
+            opt<PrimitiveType> primitive = primitiveTypeFromKeyword(peek().keyword.value());
             if (primitive)
             {
                 advance();
@@ -435,7 +435,7 @@ namespace javac::ast
     }
 
     std::vector<ArrayDimension> Parser::parseArrayDimension(bool allowAnnotation,
-        std::optional<ArrayDimension>* varargs)
+        opt<ArrayDimension>* varargs)
     {
         std::vector<ArrayDimension> dimensions;
         while (checkSymbol(SymbolType::LBracket) || canBeAnnotation()

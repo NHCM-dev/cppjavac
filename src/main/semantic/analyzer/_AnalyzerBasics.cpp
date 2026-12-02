@@ -27,7 +27,7 @@ namespace javac::semantic
 
     void SemanticAnalyzer::noticeError(
             SemanticErrorKind kind, SourceUnitId sourceUnitId,
-            std::optional<SourceRange> range,
+            opt<SourceRange> range,
             const std::vector<SymbolId>& involvedSymbols,
             const std::vector<TypeId>& involvedTypes)
     {

@@ -75,7 +75,7 @@ namespace javac::ast
     // for (initializers; condition; updates) body.
     struct ForStatement : Statement
     {
-        std::optional<VariableDecl> initializerDecl; // Variable initializer; mutually exclusive with initializerExprs.
+        opt<VariableDecl> initializerDecl; // Variable initializer; mutually exclusive with initializerExprs.
         std::vector<uptr<Expr>> initializerExprs; // Expression initializers; empty when initializerDecl is set.
         uptr<Expr> condition; // Loop condition; null means omitted, as in for (;;).
         std::vector<uptr<Expr>> updateExprs; // Expressions executed after each iteration.
@@ -100,13 +100,13 @@ namespace javac::ast
     // break; or break label;
     struct BreakStatement : Statement
     {
-        std::optional<ustr> label; // Optional target label; absent for an unlabeled jump.
+        opt<ustr> label; // Optional target label; absent for an unlabeled jump.
     };
 
     // continue; or continue label;
     struct ContinueStatement : Statement
     {
-        std::optional<ustr> label; // Optional target label; absent for an unlabeled jump.
+        opt<ustr> label; // Optional target label; absent for an unlabeled jump.
     };
 
     // Extension AllowGoto: goto label;
@@ -132,7 +132,7 @@ namespace javac::ast
     // One try resource; set either resourceDecl or referenceExpr.
     struct TryResource : ASTNode
     {
-        std::optional<VariableDecl> resourceDecl; // New resource variable; absent when referenceExpr is set.
+        opt<VariableDecl> resourceDecl; // New resource variable; absent when referenceExpr is set.
         uptr<Expr> referenceExpr; // Existing resource reference; null when resourceDecl is set.
     };
 

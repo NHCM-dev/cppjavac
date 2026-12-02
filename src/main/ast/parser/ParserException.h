@@ -258,14 +258,14 @@ namespace javac::ast
     struct ParsingError
     {
         ParserExceptionType type;
-        std::optional<SourceRange> range; // Primary source span for the diagnostic.
+        opt<SourceRange> range; // Primary source span for the diagnostic.
         std::string formatString;
         std::vector<lex::Token> involvedTokens; // Source tokens involved in the error, in source order.
         std::vector<lex::Token> tokenAsArgument;
         std::vector<std::string> stringAsArgument;
 
         ParsingError(ParserExceptionType type, std::string_view formatString,
-            std::optional<SourceRange> range = std::nullopt, std::vector<lex::Token> involvedTokens = {},
+            opt<SourceRange> range = std::nullopt, std::vector<lex::Token> involvedTokens = {},
             std::vector<lex::Token> tokenAsArgument = {}, std::vector<std::string> stringAsArgument = {});
         ParsingError(ParserExceptionType type, std::string_view formatString, const lex::Token& token,
             std::vector<lex::Token> tokenAsArgument = {}, std::vector<std::string> stringAsArgument = {});

@@ -856,10 +856,10 @@ namespace javac::ast
     }
 
     std::vector<uptr<ParameterDecl>> Parser::parseMethodParameters(
-        std::optional<ReceiverParameter>* receiver, bool lambda)
+        opt<ReceiverParameter>* receiver, bool lambda)
     {
         std::vector<uptr<ParameterDecl>> decls;
-        std::optional<bool> inferredLambda;
+        opt<bool> inferredLambda;
         if (matchSymbol(SymbolType::RParen))
         {
             return decls;

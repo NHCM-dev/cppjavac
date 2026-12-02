@@ -42,7 +42,7 @@ namespace javac::ast
 
         // index which point to current unread-unconsumed token
         size_t tokenPointer = 0;
-        std::optional<std::pair<std::size_t, lex::Token>> typeCloseRemainder;
+        opt<std::pair<std::size_t, lex::Token>> typeCloseRemainder;
         bool allowCastLambda = true;
 
 
@@ -264,7 +264,7 @@ namespace javac::ast
          * @return parsed method parameters
          */
         std::vector<uptr<ParameterDecl>> parseMethodParameters(
-            std::optional<ReceiverParameter>* receiver = nullptr, bool lambda = false);
+            opt<ReceiverParameter>* receiver = nullptr, bool lambda = false);
 
         // ======
 
@@ -428,7 +428,7 @@ namespace javac::ast
          * @return parsed instanceof expression
          */
         uptr<InstanceOfExpr> parseInstanceOfExpr(uptr<Expr> value);
-        uptr<Pattern> parseInstanceOfPattern(std::optional<TypeNode>* testType = nullptr, bool component = true);
+        uptr<Pattern> parseInstanceOfPattern(opt<TypeNode>* testType = nullptr, bool component = true);
         /**
          * Parse a lambda starting at its parameter name or opening parenthesis.
          * The caller identifies the lambda before calling this function.
@@ -445,7 +445,7 @@ namespace javac::ast
          * @return parsed method or constructor reference
          */
         uptr<MethodRefExpr> parseMethodRefExpr(uptr<Expr> exprQualifier,
-            std::optional<TypeNode> typeQualifier = std::nullopt);
+            opt<TypeNode> typeQualifier = std::nullopt);
         /**
          * Parse a switch expression starting at 'switch', including its selector and cases.
          * Consume the closing brace of the switch body.
@@ -529,7 +529,7 @@ namespace javac::ast
          * @return TypeNode parsed
          */
         TypeNode parseTypeNode(std::vector<Annotation> annotations = {},
-            std::optional<ArrayDimension>* varargs = nullptr,
+            opt<ArrayDimension>* varargs = nullptr,
             bool allowDiamond = false, bool allowArray = true);
 
         /**
@@ -538,7 +538,7 @@ namespace javac::ast
          * @return parsed ArrayDimensions or empty if nothing parsed
          */
         std::vector<ArrayDimension> parseArrayDimension(bool allowAnnotation = true,
-            std::optional<ArrayDimension>* varargs = nullptr);
+            opt<ArrayDimension>* varargs = nullptr);
 
         // Parse TypeArg defined within <...>, Like "String" in "List<String>"
         // It must be specific type or unbound, not for class generic parameter declaration

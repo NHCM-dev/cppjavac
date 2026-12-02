@@ -113,10 +113,10 @@ namespace jcutils
 
     void printDiagnostic(
         DiagnosticSeverity severity,
-        std::optional<Path> path,
+        opt<Path> path,
         std::string_view message,
-        std::optional<SourceRange> site,
-        std::optional<ustr_view> sourceFile,
+        opt<SourceRange> site,
+        opt<ustr_view> sourceFile,
         std::string_view owner)
     {
         if (site && sourceFile)

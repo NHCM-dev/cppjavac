@@ -30,7 +30,7 @@ namespace javac::semantic
 
         void noticeError(
             SemanticErrorKind kind, SourceUnitId sourceUnitId,
-            std::optional<SourceRange> range = std::nullopt,
+            opt<SourceRange> range = std::nullopt,
             const std::vector<SymbolId>& involvedSymbols = {},
             const std::vector<TypeId>& involvedTypes = {});
 

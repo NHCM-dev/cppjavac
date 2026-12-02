@@ -28,7 +28,7 @@ namespace
         void add(std::string_view role, const uptr<T>& value);
 
         template<typename T>
-        void add(std::string_view role, const std::optional<T>& value);
+        void add(std::string_view role, const opt<T>& value);
 
         template<typename T>
         void add(std::string_view role, const std::vector<T>& values, bool showEmpty = false);
@@ -1447,7 +1447,7 @@ namespace
     }
 
     template<typename T>
-    void AstTree::add(std::string_view role, const std::optional<T>& value)
+    void AstTree::add(std::string_view role, const opt<T>& value)
     {
         if (value)
         {

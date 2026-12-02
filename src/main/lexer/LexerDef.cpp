@@ -75,7 +75,7 @@ namespace javac::lex
     }
 
     template <typename Char>
-    static std::optional<SymbolType> lookupSymbol(std::basic_string_view<Char> spelling)
+    static opt<SymbolType> lookupSymbol(std::basic_string_view<Char> spelling)
     {
         const auto* match = std::ranges::find_if(symbolSpellings, [spelling](const SymbolSpelling& entry) {
             return std::ranges::equal(entry.spelling, spelling);
@@ -88,12 +88,12 @@ namespace javac::lex
         return match->type;
     }
 
-    std::optional<SymbolType> findSymbol(std::string_view spelling)
+    opt<SymbolType> findSymbol(std::string_view spelling)
     {
         return lookupSymbol(spelling);
     }
 
-    std::optional<SymbolType> findSymbol(ustr_view spelling)
+    opt<SymbolType> findSymbol(ustr_view spelling)
     {
         return lookupSymbol(spelling);
     }

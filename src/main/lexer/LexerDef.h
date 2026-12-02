@@ -120,8 +120,8 @@ namespace javac::lex
     [[nodiscard]] std::string_view symbolSpelling(SymbolType symbol);
 
     // The entire spelling must match one symbol.
-    [[nodiscard]] std::optional<SymbolType> findSymbol(std::string_view spelling);
-    [[nodiscard]] std::optional<SymbolType> findSymbol(ustr_view spelling);
+    [[nodiscard]] opt<SymbolType> findSymbol(std::string_view spelling);
+    [[nodiscard]] opt<SymbolType> findSymbol(ustr_view spelling);
     [[nodiscard]] bool isSymbol(std::string_view spelling, SymbolType expected);
     [[nodiscard]] bool isSymbol(ustr_view spelling, SymbolType expected);
 
@@ -162,9 +162,9 @@ namespace javac::lex
         ustr content; // Decoded value for string and character literals, spelling otherwise.
         SourceRange range;
 
-        std::optional<SymbolType> symbol;
-        std::optional<JavaKeyword> keyword;
-        std::optional<InvalidTokenType> invalidReason;
+        opt<SymbolType> symbol;
+        opt<JavaKeyword> keyword;
+        opt<InvalidTokenType> invalidReason;
         bool canBeIdentifier = false; // The parser may consume this token in a name position.
     };
 

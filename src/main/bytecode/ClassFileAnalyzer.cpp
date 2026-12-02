@@ -88,7 +88,7 @@ namespace javac::bc
         result.info.reserve(bytes.size());
         for (const std::byte byte : bytes)
         {
-            result.info.push_back(std::to_integer<uint8_t>(byte));
+            result.info.push_back(byte);
         }
 
         return result;

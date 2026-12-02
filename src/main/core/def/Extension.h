@@ -11,6 +11,8 @@
 #include <span>
 #include <string_view>
 
+#include "main/core/DataDef.h"
+
 enum class JavacExtension : std::uint8_t
 {
     // Naming
@@ -47,7 +49,7 @@ namespace javac
     };
 
     [[nodiscard]] std::span<const ExtensionInfo> listExtensions();
-    [[nodiscard]] std::optional<JavacExtension> parseExtension(std::string_view name);
+    [[nodiscard]] opt<JavacExtension> parseExtension(std::string_view name);
     [[nodiscard]] std::set<JavacExtension> parseExtensions(std::string_view value);
 }
 

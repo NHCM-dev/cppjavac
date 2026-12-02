@@ -99,9 +99,9 @@ namespace javac::lex
             return index < sourceOffsets.size() ? sourceOffsets[index] : sourceCode.size();
         };
         SourceRange tokenRange;
-        const auto pushToken = [&](TokenType type, std::optional<SymbolType> symbol = std::nullopt,
-            std::optional<JavaKeyword> keyword = std::nullopt,
-            std::optional<InvalidTokenType> invalidReason = std::nullopt, bool canBeIdentifier = false) {
+        const auto pushToken = [&](TokenType type, opt<SymbolType> symbol = std::nullopt,
+            opt<JavaKeyword> keyword = std::nullopt,
+            opt<InvalidTokenType> invalidReason = std::nullopt, bool canBeIdentifier = false) {
             tokens.emplace_back(type, tokenBuffer, tokenRange, symbol, keyword, invalidReason, canBeIdentifier);
             tokenBuffer.clear();
         };
@@ -410,7 +410,7 @@ namespace javac::lex
             constexpr std::size_t maxSymbolLength = 4; // >>>=
             const auto symbolText = remaining.substr(0, maxSymbolLength);
             std::size_t length = symbolText.size();
-            std::optional<SymbolType> symbol;
+            opt<SymbolType> symbol;
             for (; length > 0; --length)
             {
                 symbol = findSymbol(symbolText.substr(0, length));

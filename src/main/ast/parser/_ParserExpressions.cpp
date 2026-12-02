@@ -764,7 +764,7 @@ namespace javac::ast
             return parseLambdaExpr();
         }
         uptr<Expr> left = parseConditionalOperand(allowLambda);
-        const std::optional<SymbolType> symbol = peek().symbol;
+        const opt<SymbolType> symbol = peek().symbol;
         if (!symbol)
         {
             return left;
@@ -916,7 +916,7 @@ namespace javac::ast
         uptr<Expr> left = parseRelationalExpr();
         for (;;)
         {
-            const std::optional<SymbolType> symbol = peek().symbol;
+            const opt<SymbolType> symbol = peek().symbol;
             if (!symbol)
             {
                 return left;
@@ -948,7 +948,7 @@ namespace javac::ast
                 left = parseInstanceOfExpr(std::move(left));
                 continue;
             }
-            const std::optional<SymbolType> symbol = peek().symbol;
+            const opt<SymbolType> symbol = peek().symbol;
             if (!symbol)
             {
                 return left;
@@ -977,7 +977,7 @@ namespace javac::ast
         uptr<Expr> left = parseArithmeticExpr();
         for (;;)
         {
-            const std::optional<SymbolType> symbol = peek().symbol;
+            const opt<SymbolType> symbol = peek().symbol;
             if (!symbol)
             {
                 return left;
@@ -1326,7 +1326,7 @@ namespace javac::ast
         return expr;
     }
 
-    uptr<Pattern> Parser::parseInstanceOfPattern(std::optional<TypeNode>* testType, bool component)
+    uptr<Pattern> Parser::parseInstanceOfPattern(opt<TypeNode>* testType, bool component)
     {
         const auto startIndex = tokenPointer;
         const Token start = peek();
@@ -1483,7 +1483,7 @@ namespace javac::ast
         return expr;
     }
 
-    uptr<MethodRefExpr> Parser::parseMethodRefExpr(uptr<Expr> exprQualifier, std::optional<TypeNode> typeQualifier)
+    uptr<MethodRefExpr> Parser::parseMethodRefExpr(uptr<Expr> exprQualifier, opt<TypeNode> typeQualifier)
     {
         const auto startIndex = tokenPointer;
         const Token start = expectSymbol(SymbolType::DoubleColon);

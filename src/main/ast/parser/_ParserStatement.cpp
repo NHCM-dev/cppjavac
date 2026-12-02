@@ -377,7 +377,7 @@ namespace javac::ast
         expectSymbol(SymbolType::LBrace);
         std::vector<SwitchCase> cases;
         const bool allowArrow = langLevelMeet(LangLevel::Fourteen);
-        std::optional<Token> switchSeparator;
+        opt<Token> switchSeparator;
         while (checkKeyword(CASE) || checkKeyword(DEFAULT))
         {
             SwitchCase branch;

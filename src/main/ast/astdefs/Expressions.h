@@ -213,7 +213,7 @@ namespace javac::ast
         std::vector<TypeNode> typeArguments; // Constructor type arguments in new <T> Foo(); class arguments are in type.
         TypeNode type; // Class type being instantiated.
         std::vector<uptr<Expr>> arguments; // Arguments in source order.
-        std::optional<std::vector<uptr<Decl>>> members; // Absent without a class body; present and empty for {}.
+        opt<std::vector<uptr<Decl>>> members; // Absent without a class body; present and empty for {}.
     };
 
     // Array initializer: {1, 2} or {{1}, {2}}.
@@ -254,7 +254,7 @@ namespace javac::ast
     struct InstanceOfExpr : Expr
     {
         uptr<Expr> value; // Expression being tested.
-        std::optional<TypeNode> testType; // Plain instanceof type; absent when pattern is set.
+        opt<TypeNode> testType; // Plain instanceof type; absent when pattern is set.
         uptr<Pattern> pattern; // Matching pattern; null for a plain type test.
     };
 
@@ -270,9 +270,9 @@ namespace javac::ast
     struct MethodRefExpr : Expr
     {
         uptr<Expr> exprQualifier; // Expression before ::; mutually exclusive with typeQualifier.
-        std::optional<TypeNode> typeQualifier; // Type before ::; mutually exclusive with exprQualifier.
+        opt<TypeNode> typeQualifier; // Type before ::; mutually exclusive with exprQualifier.
         std::vector<TypeNode> typeArguments; // Explicit type arguments at this use site.
-        std::optional<ustr> methodName; // Method name; absent for ::new.
+        opt<ustr> methodName; // Method name; absent for ::new.
     };
 
     // A switch that produces a value: switch (x) { ... }.

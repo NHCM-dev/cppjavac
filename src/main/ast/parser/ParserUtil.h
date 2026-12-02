@@ -104,12 +104,12 @@ namespace jcutils
     struct ModifierConflict
     {
         javac::ast::ParserExceptionType type;
-        std::optional<SourceRange> range;
-        std::optional<SourceRange> relatedRange;
+        opt<SourceRange> range;
+        opt<SourceRange> relatedRange;
     };
 
     // Duplicate errors take priority over access conflicts and declaration-specific conflicts.
-    [[nodiscard]] std::optional<ModifierConflict> findModifierConflict(
+    [[nodiscard]] opt<ModifierConflict> findModifierConflict(
         const std::vector<javac::ast::ModifierFlag>& modifiers, ModifierDeclaration declaration);
 
     enum class StatementContext

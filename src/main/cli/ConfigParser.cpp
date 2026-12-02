@@ -27,7 +27,7 @@ namespace javac
         bool targetLangGiven = false;
         bool encodingGiven = false;
 
-        std::optional<JavacAction> action;
+        opt<JavacAction> action;
         std::vector<Path> srcPaths = {};
         Path outputDir = ".";
         std::vector<Path> classPaths = {};
@@ -172,7 +172,7 @@ namespace javac
                 {
                     throw std::invalid_argument("Cannot parse \"" + *nextArg + "\" as integer language level");
                 }
-                std::optional<LangLevel> parsedLangLevel = parseLangLevel(langLevel);
+                opt<LangLevel> parsedLangLevel = parseLangLevel(langLevel);
                 if (!parsedLangLevel)
                 {
                     throw std::invalid_argument("Language level \"" + *nextArg + "\" is not supported");
@@ -201,7 +201,7 @@ namespace javac
                 {
                     throw std::invalid_argument("Cannot parse \"" + *nextArg + "\" as integer language level");
                 }
-                std::optional<LangLevel> parsedLangLevel = parseLangLevel(langLevel);
+                opt<LangLevel> parsedLangLevel = parseLangLevel(langLevel);
                 if (!parsedLangLevel)
                 {
                     throw std::invalid_argument("Language level \"" + *nextArg + "\" is not supported");
@@ -222,7 +222,7 @@ namespace javac
                 {
                     throw std::invalid_argument("No source encoding specification given");
                 }
-                std::optional<TextEncoding> parsedEncoding = parseEncoding(*nextArg);
+                opt<TextEncoding> parsedEncoding = parseEncoding(*nextArg);
                 if (!parsedEncoding)
                 {
                     throw std::invalid_argument("Cannot parse \"" + *nextArg + "\" as any text encoding");

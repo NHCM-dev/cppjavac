@@ -31,7 +31,7 @@ namespace javac
         return extensions;
     }
 
-    std::optional<JavacExtension> parseExtension(std::string_view name)
+    opt<JavacExtension> parseExtension(std::string_view name)
     {
         for (const auto& [extension, extensionName] : listExtensions())
         {

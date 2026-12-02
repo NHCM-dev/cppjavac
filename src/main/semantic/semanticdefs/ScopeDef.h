@@ -36,7 +36,7 @@ namespace javac::semantic
     struct ScopeEntry
     {
         SymbolId symbol = SymbolId::Invalid;
-        std::optional<SourceLocation> visibleFrom; // First visible position in this scope's source file, when position matters.
+        opt<SourceLocation> visibleFrom; // First visible position in this scope's source file, when position matters.
     };
 
     // One name can have several entries, such as method overloads or duplicate declarations.

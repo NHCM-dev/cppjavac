@@ -185,7 +185,7 @@ namespace
         }
     }
 
-    void renderReference(std::ostream& out, uint16_t index, std::optional<ustr_view> value)
+    void renderReference(std::ostream& out, uint16_t index, opt<ustr_view> value)
     {
         out << '#' << index;
         if (value)

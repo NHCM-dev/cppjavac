@@ -10,7 +10,7 @@
 
 namespace javac
 {
-    std::optional<LangLevel> parseLangLevel(int level)
+    opt<LangLevel> parseLangLevel(int level)
     {
         // Only Java 8 is currently supported by the compiler.
         if (level == static_cast<int>(LangLevel::Eight))
@@ -20,7 +20,7 @@ namespace javac
         return std::nullopt;
     }
 
-    std::optional<PrimitiveType> primitiveTypeFromKeyword(const JavaKeyword& keyword)
+    opt<PrimitiveType> primitiveTypeFromKeyword(const JavaKeyword& keyword)
     {
         static constexpr std::pair<JavaKeyword, PrimitiveType> types[] = {
             {BOOLEAN, PrimitiveType::Boolean},
@@ -42,7 +42,7 @@ namespace javac
         return std::nullopt;
     }
 
-    std::optional<FlagType> flagTypeFromKeyword(const JavaKeyword& keyword)
+    opt<FlagType> flagTypeFromKeyword(const JavaKeyword& keyword)
     {
         static constexpr std::pair<JavaKeyword, FlagType> flags[] = {
             {PUBLIC, FlagType::Public},

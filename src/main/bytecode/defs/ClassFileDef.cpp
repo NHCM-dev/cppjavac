@@ -73,19 +73,19 @@ namespace javac::bc
         return collectFlags(flags, knownFlags);
     }
 
-    std::optional<ustr_view> FieldInfo::getName(ClassFile& classFile) const
+    opt<ustr_view> FieldInfo::getName(ClassFile& classFile) const
     {
         return classFile.utf8At(this->nameIndex);
     }
-    std::optional<ustr_view> FieldInfo::getDescriptor(ClassFile& classFile) const
+    opt<ustr_view> FieldInfo::getDescriptor(ClassFile& classFile) const
     {
         return classFile.utf8At(this->descriptorIndex);
     }
-    std::optional<ustr_view> MethodInfo::getName(ClassFile& classFile) const
+    opt<ustr_view> MethodInfo::getName(ClassFile& classFile) const
     {
         return classFile.utf8At(this->nameIndex);
     }
-    std::optional<ustr_view> MethodInfo::getDescriptor(ClassFile& classFile) const
+    opt<ustr_view> MethodInfo::getDescriptor(ClassFile& classFile) const
     {
         return classFile.utf8At(this->descriptorIndex);
     }
@@ -145,12 +145,12 @@ namespace javac::bc
         return getMethodFlags(method.accessFlags);
     }
 
-    std::optional<ustr_view> getThisClass(ClassFile& classFile)
+    opt<ustr_view> getThisClass(ClassFile& classFile)
     {
         return classFile.utf8At(classFile.constantAt<ClassConstantPoolObj>(classFile.thisClass)->nameIndex);
     }
 
-    std::optional<ustr_view> getSuperClass(ClassFile& classFile)
+    opt<ustr_view> getSuperClass(ClassFile& classFile)
     {
         if (classFile.superClass != 0)
         {
@@ -173,7 +173,7 @@ namespace javac::bc
         return constantPool[index - 1].get();
     }
 
-    std::optional<ustr_view> ClassFile::utf8At(std::size_t index) const noexcept
+    opt<ustr_view> ClassFile::utf8At(std::size_t index) const noexcept
     {
         if (const auto* entry = constantAt<Utf8ConstantPoolObj>(index))
         {
@@ -182,7 +182,7 @@ namespace javac::bc
         return std::nullopt;
     }
 
-    std::optional<ustr_view> ClassFile::stringAt(std::size_t index) const noexcept
+    opt<ustr_view> ClassFile::stringAt(std::size_t index) const noexcept
     {
         if (const auto* entry = constantAt<StringConstantPoolObj>(index))
         {
@@ -191,7 +191,7 @@ namespace javac::bc
         return std::nullopt;
     }
 
-    std::optional<ustr_view> ClassFile::classNameAt(std::size_t index) const noexcept
+    opt<ustr_view> ClassFile::classNameAt(std::size_t index) const noexcept
     {
         if (const auto* entry = constantAt<ClassConstantPoolObj>(index))
         {
@@ -200,7 +200,7 @@ namespace javac::bc
         return std::nullopt;
     }
 
-    std::optional<ClassFile::NameAndType> ClassFile::nameAndTypeAt(std::size_t index) const noexcept
+    opt<ClassFile::NameAndType> ClassFile::nameAndTypeAt(std::size_t index) const noexcept
     {
         const auto* entry = constantAt<NameAndTypeConstantPoolObj>(index);
         if (!entry)

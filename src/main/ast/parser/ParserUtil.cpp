@@ -354,7 +354,7 @@ namespace jcutils
         return invalid == modifiers.end() ? nullptr : &*invalid;
     }
 
-    std::optional<ModifierConflict> findModifierConflict(
+    opt<ModifierConflict> findModifierConflict(
         const std::vector<javac::ast::ModifierFlag>& modifiers, ModifierDeclaration declaration)
     {
         using enum javac::FlagType;
@@ -379,8 +379,8 @@ namespace jcutils
             return flag == Static || flag == Private;
         };
 
-        std::optional<ModifierConflict> accessConflict;
-        std::optional<ModifierConflict> specificConflict;
+        opt<ModifierConflict> accessConflict;
+        opt<ModifierConflict> specificConflict;
         for (auto current = modifiers.begin(); current != modifiers.end(); ++current)
         {
             if (!current->flagType)

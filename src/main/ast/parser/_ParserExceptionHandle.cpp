@@ -17,7 +17,7 @@ namespace javac::ast
     using lex::TokenType;
 
     ParsingError::ParsingError(ParserExceptionType type, std::string_view formatString,
-        std::optional<SourceRange> range, std::vector<Token> involvedTokens,
+        opt<SourceRange> range, std::vector<Token> involvedTokens,
         std::vector<Token> tokenAsArgument, std::vector<std::string> stringAsArgument)
         : type(type), range(range), formatString(formatString), involvedTokens(std::move(involvedTokens)),
           tokenAsArgument(std::move(tokenAsArgument)), stringAsArgument(std::move(stringAsArgument))

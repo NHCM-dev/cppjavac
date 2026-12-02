@@ -86,7 +86,7 @@ namespace javac::bc
     struct AttributeInfo
     {
         uint16_t nameIndex;
-        std::vector<uint8_t> info;
+        ByteArray info;
     };
 
     struct FieldInfo
@@ -97,8 +97,8 @@ namespace javac::bc
         uint16_t attributesCount;
         std::vector<AttributeInfo> attributes;
 
-        std::optional<ustr_view> getName(ClassFile& classFile) const;
-        std::optional<ustr_view> getDescriptor(ClassFile& classFile) const;
+        opt<ustr_view> getName(ClassFile& classFile) const;
+        opt<ustr_view> getDescriptor(ClassFile& classFile) const;
         [[nodiscard]] std::vector<FieldAccessFlag> getFlags() const
         {
             return getFieldFlags(accessFlags);
@@ -113,8 +113,8 @@ namespace javac::bc
         uint16_t attributesCount;
         std::vector<AttributeInfo> attributes;
 
-        std::optional<ustr_view> getName(ClassFile& classFile) const;
-        std::optional<ustr_view> getDescriptor(ClassFile& classFile) const;
+        opt<ustr_view> getName(ClassFile& classFile) const;
+        opt<ustr_view> getDescriptor(ClassFile& classFile) const;
         [[nodiscard]] std::vector<MethodAccessFlag> getFlags() const
         {
             return getMethodFlags(accessFlags);
@@ -167,18 +167,18 @@ namespace javac::bc
         // Views borrow from the pool. Invalid indices and type mismatches return nullopt.
 
         [[nodiscard]]
-        std::optional<ustr_view> utf8At(std::size_t index) const noexcept;
+        opt<ustr_view> utf8At(std::size_t index) const noexcept;
         [[nodiscard]]
-        std::optional<ustr_view> stringAt(std::size_t index) const noexcept;
+        opt<ustr_view> stringAt(std::size_t index) const noexcept;
         [[nodiscard]]
-        std::optional<ustr_view> classNameAt(std::size_t index) const noexcept;
+        opt<ustr_view> classNameAt(std::size_t index) const noexcept;
         [[nodiscard]]
-        std::optional<NameAndType> nameAndTypeAt(std::size_t index) const noexcept;
+        opt<NameAndType> nameAndTypeAt(std::size_t index) const noexcept;
     };
 
     std::vector<ClassAccessFlag> getClassFlags(ClassFile& classFile);
-    std::optional<ustr_view> getThisClass(ClassFile& classFile);
-    std::optional<ustr_view> getSuperClass(ClassFile& classFile);
+    opt<ustr_view> getThisClass(ClassFile& classFile);
+    opt<ustr_view> getSuperClass(ClassFile& classFile);
 }
 
 #endif //CPPJAVAC_CLASSFILEDEF_H
