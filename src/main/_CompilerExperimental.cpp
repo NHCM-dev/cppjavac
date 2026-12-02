@@ -3,16 +3,75 @@
 //
 
 #include "Compiler.h"
+#include "bytecode/ClassFileAnalyzer.h"
 #include "lexer/Lexer.h"
 #include "tool/EncodingTool.h"
 #include "tool/FileIoTool.h"
 #include "tool/compiler/ASTRenderTool.h"
+#include "tool/compiler/ClassFileRenderTool.h"
 #include "tool/compiler/TokenStreamRenderTool.h"
 #include "util/ExceptionUtil.h"
 #include "util/PrintUtil.h"
 
 namespace javac
 {
+    namespace
+    {
+        constexpr std::string_view CLASS_FILE = "class-file";
+
+        std::string classFileError(bc::BCExceptionType type)
+        {
+            switch (type)
+            {
+                case bc::BCExceptionType::OutOfRange: return "unexpected end of class file";
+                case bc::BCExceptionType::MagicNumberMismatch: return "invalid class file magic number";
+                case bc::BCExceptionType::InvalidConstantPoolTag: return "invalid constant pool tag";
+                case bc::BCExceptionType::InvalidConstantPoolCount: return "invalid constant pool count";
+                case bc::BCExceptionType::InvalidModifiedUtf8: return "invalid Modified UTF-8";
+            }
+            return "invalid class file";
+        }
+    }
+
+    bool Compiler::classFileExperimental()
+    {
+        jcutils::printWarningCustom("This class file analysis feature is currently experimental", CLASS_FILE);
+        bool hasError = false;
+        for (const auto& path : compileRtData->filesToCompile)
+        {
+            const auto displayPath = path.string();
+            if (verbose())
+            {
+                jcutils::printDebugCustom("Analyzing class file \"" + displayPath + "\"", CLASS_FILE);
+            }
+
+            try
+            {
+                bc::ClassFileAnalyzer analyzer(path);
+                const auto output = ClassFileRenderTool::render(path, analyzer.process());
+                const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
+                const auto destination = getWritePath(path, "classdump");
+                if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size())))
+                {
+                    noticeError("Duplicate class file output path: " + destination.string(), CLASS_FILE);
+                    hasError = true;
+                }
+            }
+            catch (const bc::bytecode_exception& error)
+            {
+                noticeError(displayPath + ": byte " + std::to_string(error.offset) + ": "
+                    + classFileError(error.type), CLASS_FILE);
+                hasError = true;
+            }
+            catch (const std::ios_base::failure& error)
+            {
+                noticeError(displayPath + ": " + error.what(), CLASS_FILE);
+                hasError = true;
+            }
+        }
+        return !hasError;
+    }
+
     bool Compiler::lexExperimental()
     {
         jcutils::printWarningCustom("This lex feature is currently experimental", LEXER);

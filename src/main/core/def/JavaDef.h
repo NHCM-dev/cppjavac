@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "UnicodeString.h"
+
 namespace javac
 {
     using jbyte    = std::int8_t;

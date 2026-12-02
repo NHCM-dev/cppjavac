@@ -6,6 +6,7 @@
 #define JAVACOMPILER_TEXTENCODING_H
 
 #include <cstdint>
+#include <optional>
 
 #include "main/util/DataUtil.h"
 

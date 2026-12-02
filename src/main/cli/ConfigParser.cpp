@@ -51,14 +51,18 @@ namespace javac
             bool inspect = argIs("-i", "--inspect");
             bool lexer = argIs("-l", "--lex");
             bool parser = argIs("-p", "--parse");
+            bool classFile = argIs("-b", "--class-file");
 
-            if (compile || inspect || lexer || parser)
+            if (compile || inspect || lexer || parser || classFile)
             {
                 if (action)
                 {
                     throw std::invalid_argument("Duplicate compiler action given");
                 }
-                if (parser)
+                if (classFile)
+                {
+                    action = JavacAction::ClassFile;
+                } else if (parser)
                 {
                     action = JavacAction::Parser;
                 } else if (lexer)

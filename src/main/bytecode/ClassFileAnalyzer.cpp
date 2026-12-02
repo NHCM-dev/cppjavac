@@ -5,7 +5,6 @@
 #include "ClassFileAnalyzer.h"
 
 #include <bit>
-#include <expected>
 #include <stdexcept>
 
 #include "main/tool/FileIoTool.h"
@@ -74,10 +73,6 @@ namespace javac::bc
 
     ClassFileAnalyzer::ClassFileAnalyzer(const Path& filePath)
     {
-        if (!std::filesystem::exists(filePath))
-        {
-            throw std::unexpected("\"" + filePath.string() + "\" does not exist");
-        }
         fileData = FileIOTool::readBytes(filePath);
         reader = HexReader(fileData);
     }
@@ -88,11 +83,12 @@ namespace javac::bc
 
         result.nameIndex = reader.readU2();
 
-        uint32_t length = reader.readU4();
-        result.info.reserve(length);
-        for (uint32_t i = 0; i < length; ++i)
+        const uint32_t length = reader.readU4();
+        const std::span<const std::byte> bytes = reader.readBytes(length);
+        result.info.reserve(bytes.size());
+        for (const std::byte byte : bytes)
         {
-            result.info.emplace_back(reader.readU1());
+            result.info.push_back(std::to_integer<uint8_t>(byte));
         }
 
         return result;

@@ -18,6 +18,7 @@ namespace javac
         // Experimental actions
         Lexer = 100,
         Parser = 101,
+        ClassFile = 102,
     };
 
     struct JavacConfig

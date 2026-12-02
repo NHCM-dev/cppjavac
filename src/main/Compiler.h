@@ -83,6 +83,7 @@ namespace javac
         bool reportParsingErrorExperimental(const Path& file, ustr_view source,
             const ast::ParserResult& parserResult);
         bool parseExperimental();
+        bool classFileExperimental();
 
         bool transformToUtf16();
         bool writeOutput();

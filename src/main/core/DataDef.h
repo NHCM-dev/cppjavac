@@ -13,12 +13,11 @@
 
 #include "def/TextEncoding.h"
 #include "def/JavaDef.h"
+#include "def/UnicodeString.h"
 
 namespace fs = std::filesystem;
 
 using ByteArray = std::vector<std::byte>;
-using ustr = std::u16string;
-using ustr_view = std::u16string_view;
 
 template<typename T>
 using uptr = std::unique_ptr<T>;

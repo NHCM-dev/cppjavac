@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <string_view>
 
+#include "main/core/def/UnicodeString.h"
+
 namespace jcutils
 {
     /**

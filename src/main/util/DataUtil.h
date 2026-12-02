@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "main/core/def/UnicodeString.h"
+
 namespace jcutils
 {
     template <std::ranges::input_range Container, typename T>

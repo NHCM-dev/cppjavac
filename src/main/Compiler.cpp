@@ -189,6 +189,8 @@ namespace javac
 
     bool Compiler::preProcess()
     {
+        const bool readsClassFiles = compilerConfig.action == JavacAction::ClassFile;
+        const Path inputExtension = readsClassFiles ? ".class" : ".java";
         bool hasError = false;
         for (const Path& path : compilerConfig.srcPaths)
         {
@@ -199,7 +201,7 @@ namespace javac
                 hasError = true;
             } else
             {
-                if (is_regular_file(absolutePath) && absolutePath.extension() == ".java")
+                if (is_regular_file(absolutePath) && absolutePath.extension() == inputExtension)
                 {
                     if (jcutils::containsOrInsert(compileRtData->filesToCompile, absolutePath))
                     {
@@ -217,7 +219,7 @@ namespace javac
                     for (const auto& entry : fs::recursive_directory_iterator(absolutePath))
                     {
                         Path entryAbsolutePath = absolute(entry.path());
-                        if (is_regular_file(entryAbsolutePath) && entryAbsolutePath.extension() == ".java")
+                        if (is_regular_file(entryAbsolutePath) && entryAbsolutePath.extension() == inputExtension)
                         {
                             if (jcutils::containsOrInsert(compileRtData->filesToCompile, entryAbsolutePath))
                             {
@@ -236,7 +238,7 @@ namespace javac
         {
             return false;
         }
-        if (!transformToUtf16())
+        if (!readsClassFiles && !transformToUtf16())
         {
             return false;
         }
@@ -317,6 +319,11 @@ namespace javac
             case JavacAction::Parser:
             {
                 hasError |= !parseExperimental();
+                break;
+            }
+            case JavacAction::ClassFile:
+            {
+                hasError |= !classFileExperimental();
                 break;
             }
             default:
