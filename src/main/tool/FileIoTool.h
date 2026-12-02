@@ -5,8 +5,9 @@
 #ifndef JAVACOMPILER_FILEIOTOOL_H
 #define JAVACOMPILER_FILEIOTOOL_H
 
-#include <fstream>
+#include <cstddef>
 #include <string>
+#include <vector>
 
 #include "main/core/DataDef.h"
 
@@ -15,6 +16,9 @@ class FileIOTool
 public:
     // Reads UTF-8 bytes verbatim. Throws std::ios_base::failure on I/O errors.
     static std::string readUtf8(const Path& path);
+
+    // Reads the entire file as raw bytes. Throws std::ios_base::failure on I/O errors.
+    static std::vector<std::byte> readBytes(const Path& path);
 
     /**
      * Write bytes to a file, creating missing parent directories and overwriting existing contents.
