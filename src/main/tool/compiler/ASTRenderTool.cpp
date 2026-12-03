@@ -36,7 +36,7 @@ namespace
 
     AstTree makeTree(std::string label)
     {
-        return {std::move(label), {}};
+        return {smove(label), {}};
     }
 
     void renderChildren(const AstTree& tree, const std::string& indent, std::string& output)
@@ -1398,7 +1398,7 @@ namespace
                     child.label.insert(0, prefix);
                 }
             }
-            children.push_back(std::move(child));
+            children.push_back(smove(child));
         }
         else
         {
@@ -1433,7 +1433,7 @@ namespace
             {
                 text = std::string(role) + "  " + text;
             }
-            children.push_back({std::move(text), {}});
+            children.push_back({smove(text), {}});
         }
     }
 
@@ -1467,7 +1467,7 @@ namespace
         {
             group.add({}, value);
         }
-        children.push_back(std::move(group));
+        children.push_back(smove(group));
     }
 }
 

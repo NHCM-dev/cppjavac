@@ -41,7 +41,7 @@ namespace javac::bc
     struct Utf8ConstantPoolObj : ConstantPoolObj
     {
         explicit Utf8ConstantPoolObj(std::u16string data = {})
-            : ConstantPoolObj(ConstantPoolTag::Utf8), data(std::move(data)) {}
+            : ConstantPoolObj(ConstantPoolTag::Utf8), data(smove(data)) {}
 
         std::u16string data;
     };

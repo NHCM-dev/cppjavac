@@ -37,21 +37,21 @@ namespace javac::semantic
     SourceUnitId SemanticAnalyzer::addSourceUnit(SourceUnit unit)
     {
         const auto id = nextSourceUnitId();
-        sourceUnits().emplace(id, std::move(unit));
+        sourceUnits().emplace(id, smove(unit));
         return id;
     }
 
     SymbolId SemanticAnalyzer::addSymbol(SymbolRecord symbol)
     {
         const auto id = nextSymbolId();
-        symbols().emplace(id, std::move(symbol));
+        symbols().emplace(id, smove(symbol));
         return id;
     }
 
     ScopeId SemanticAnalyzer::addScope(ScopeRecord scope)
     {
         const auto id = nextScopeId();
-        scopes().emplace(id, std::move(scope));
+        scopes().emplace(id, smove(scope));
         return id;
     }
 
@@ -68,16 +68,17 @@ namespace javac::semantic
 
     ScopeRecord& SemanticAnalyzer::packageScope(SymbolId packageId)
     {
-        const auto& package = std::get<PackageSymbol>(symbols().at(packageId).data);
-        return scopes().at(package.memberScope);
+        const auto& package = std::get<PackageSymbol>(querySymbol(packageId).data);
+        return queryScope(package.memberScope);
     }
 
-    void SemanticAnalyzer::addDeclaration(ScopeNames& names, const ast::ASTNode& declaration, SymbolRecord symbol)
+    SymbolId SemanticAnalyzer::addDeclaration(ScopeNames& names, const ast::ASTNode& declaration, SymbolRecord symbol)
     {
         auto& entries = names[symbol.name];
-        const auto id = addSymbol(std::move(symbol));
+        const auto id = addSymbol(smove(symbol));
         entries.push_back({id});
         declarations().emplace(&declaration, id);
+        return id;
     }
 
     SymbolTable& SemanticAnalyzer::symbols()
@@ -92,6 +93,22 @@ namespace javac::semantic
     {
         return result.types;
     }
+
+    SymbolRecord& SemanticAnalyzer::querySymbol(SymbolId id)
+    {
+        return symbols().at(id);
+    }
+
+    ScopeRecord& SemanticAnalyzer::queryScope(ScopeId id)
+    {
+        return scopes().at(id);
+    }
+
+    TypeRecord& SemanticAnalyzer::queryType(TypeId id)
+    {
+        return types().at(id);
+    }
+
     std::unordered_map<SourceUnitId, SourceUnit>& SemanticAnalyzer::sourceUnits()
     {
         return result.sourceUnits;

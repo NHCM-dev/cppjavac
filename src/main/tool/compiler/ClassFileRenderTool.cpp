@@ -206,7 +206,7 @@ namespace
         {
             out << indent << "  ";
             renderReference(out, attribute.nameIndex, file.utf8At(attribute.nameIndex));
-            out << " (" << attribute.info.size() << " bytes)\n";
+            out << " (" << attribute.data.size() << " bytes)\n";
         }
     }
 

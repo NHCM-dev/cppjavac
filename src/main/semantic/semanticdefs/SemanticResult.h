@@ -95,6 +95,8 @@ namespace javac::semantic
         std::unordered_map<SourceUnitId, SourceUnit> sourceUnits;
 
         std::unordered_map<ustr, SymbolId> packages;
+        // Key: Class canonical name, Value: TypeRecord
+        std::unordered_map<ustr, TypeId> classes;
 
         std::unordered_map<const ast::ASTNode*, SymbolId> declarations; // Use individual declarators for int a, b.
         std::unordered_map<const ast::ASTNode*, SymbolId> references; // A name use resolved to one symbol.

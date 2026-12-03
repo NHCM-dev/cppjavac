@@ -66,7 +66,7 @@ namespace javac
 
             hasError |= reportInvalidTokens(path, sourceCode, tokenStream);
 
-            compileRtData->tokenStreams.emplace(path, std::move(tokenStream));
+            compileRtData->tokenStreams.emplace(path, smove(tokenStream));
         }
 
         return !hasError;
@@ -105,7 +105,7 @@ namespace javac
             ast::ParserResult result;
             try
             {
-                ast::Parser parser = {std::move(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
+                ast::Parser parser = {smove(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
                 result = parser.parse();
             }
             catch (const ast::ParsingError& error)
@@ -115,7 +115,7 @@ namespace javac
 
             hasError |= reportParsingErrorExperimental(file, compileRtData->sourceCodes.at(file), result);
 
-            compileRtData->parserResults.emplace(file, std::move(result));
+            compileRtData->parserResults.emplace(file, smove(result));
         }
         return !hasError;
     }
@@ -150,7 +150,7 @@ namespace javac
                 continue;
             }
 
-            compileRtData->sourceCodes.emplace(file, std::move(source));
+            compileRtData->sourceCodes.emplace(file, smove(source));
         }
 
         return !hasError;

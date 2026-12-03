@@ -58,17 +58,17 @@ namespace javac
             std::set<JavacExtension> extensions = {}
         )
         : action(action),
-          srcPaths(std::move(srcPaths)),
-          outputDir(std::move(outputDir)),
-          classPaths(std::move(classPaths)),
+          srcPaths(smove(srcPaths)),
+          outputDir(smove(outputDir)),
+          classPaths(smove(classPaths)),
           encoding(encoding),
-          debugs(std::move(debugs)),
+          debugs(smove(debugs)),
           sourceLangLevel(sourceLangLevel),
           targetLangLevel(targetLangLevel),
           verbose(verbose),
           nowarn(nowarn),
           noOutput(noOutput),
-          extensions(std::move(extensions))
+          extensions(smove(extensions))
         {
         }
 

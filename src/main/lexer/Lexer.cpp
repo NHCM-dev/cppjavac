@@ -55,7 +55,7 @@ namespace javac::lex
 
     Lexer::Lexer(ustr_view sourceCode, std::set<JavacExtension> extensions,
         LangLevel sourceLangLevel)
-        : sourceCode(sourceCode), extensions(std::move(extensions)), sourceLangLevel(sourceLangLevel)
+        : sourceCode(sourceCode), extensions(smove(extensions)), sourceLangLevel(sourceLangLevel)
     {
         keywordIdentifiers = this->extensions.contains(JavacExtension::AllowKeywordIdentifiers);
         numericStart = this->extensions.contains(JavacExtension::AllowNumericStartIdentifiers);
@@ -459,6 +459,6 @@ namespace javac::lex
         tokenRange = {eof, eof};
         pushToken(TokenType::EndOfFile);
 
-        return {std::move(tokens), std::move(invalidTokens), std::move(sourceOffsets)};
+        return {smove(tokens), smove(invalidTokens), smove(sourceOffsets)};
     }
 } // javac::lex

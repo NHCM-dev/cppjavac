@@ -19,14 +19,14 @@ namespace javac::ast
     ParsingError::ParsingError(ParserExceptionType type, std::string_view formatString,
         opt<SourceRange> range, std::vector<Token> involvedTokens,
         std::vector<Token> tokenAsArgument, std::vector<std::string> stringAsArgument)
-        : type(type), range(range), formatString(formatString), involvedTokens(std::move(involvedTokens)),
-          tokenAsArgument(std::move(tokenAsArgument)), stringAsArgument(std::move(stringAsArgument))
+        : type(type), range(range), formatString(formatString), involvedTokens(smove(involvedTokens)),
+          tokenAsArgument(smove(tokenAsArgument)), stringAsArgument(smove(stringAsArgument))
     {
     }
 
     ParsingError::ParsingError(ParserExceptionType type, std::string_view formatString, const Token& token,
         std::vector<Token> tokenAsArgument, std::vector<std::string> stringAsArgument)
-        : ParsingError(type, formatString, token.range, {token}, std::move(tokenAsArgument), std::move(stringAsArgument))
+        : ParsingError(type, formatString, token.range, {token}, smove(tokenAsArgument), smove(stringAsArgument))
     {
     }
 
@@ -118,7 +118,7 @@ namespace javac::ast
                     }
                 }
             }
-            result.push_back(std::move(token));
+            result.push_back(smove(token));
         }
         return result;
     }
@@ -137,26 +137,26 @@ namespace javac::ast
             {
                 for (auto& token : tokensInRange(*conflict->range))
                 {
-                    involvedTokens.push_back(std::move(token));
+                    involvedTokens.push_back(smove(token));
                 }
             }
             switch (conflict->type)
             {
                 case ParserExceptionType::DuplicateModifier:
                     throw ParsingError(ParserExceptionType::DuplicateModifier,
-                        ParserErrorFormat::DuplicateModifier, conflict->range, std::move(involvedTokens));
+                        ParserErrorFormat::DuplicateModifier, conflict->range, smove(involvedTokens));
                 case ParserExceptionType::ConflictingAccessModifiers:
                     throw ParsingError(ParserExceptionType::ConflictingAccessModifiers,
-                        ParserErrorFormat::ConflictingAccessModifiers, conflict->range, std::move(involvedTokens));
+                        ParserErrorFormat::ConflictingAccessModifiers, conflict->range, smove(involvedTokens));
                 case ParserExceptionType::ConflictingClassModifiers:
                     throw ParsingError(ParserExceptionType::ConflictingClassModifiers,
-                        ParserErrorFormat::ConflictingClassModifiers, conflict->range, std::move(involvedTokens));
+                        ParserErrorFormat::ConflictingClassModifiers, conflict->range, smove(involvedTokens));
                 case ParserExceptionType::ConflictingFieldModifiers:
                     throw ParsingError(ParserExceptionType::ConflictingFieldModifiers,
-                        ParserErrorFormat::ConflictingFieldModifiers, conflict->range, std::move(involvedTokens));
+                        ParserErrorFormat::ConflictingFieldModifiers, conflict->range, smove(involvedTokens));
                 case ParserExceptionType::ConflictingMethodModifiers:
                     throw ParsingError(ParserExceptionType::ConflictingMethodModifiers,
-                        ParserErrorFormat::ConflictingMethodModifiers, conflict->range, std::move(involvedTokens));
+                        ParserErrorFormat::ConflictingMethodModifiers, conflict->range, smove(involvedTokens));
                 default:
                     break;
             }
@@ -169,6 +169,6 @@ namespace javac::ast
         {
             error.involvedTokens = tokensInRange(*error.range);
         }
-        errors.push_back(std::move(error));
+        errors.push_back(smove(error));
     }
 } // javac::ast

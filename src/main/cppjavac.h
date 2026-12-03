@@ -48,7 +48,7 @@ Required options:
                                    result (experimental)
     -p, --parse                    Test parser functionality and write out
                                    Abstract Syntax Tree result (experimental)
-    -b, --class-file               Analyze .class files and write .classdump
+    -b, --class-file               Read .class files and write .classdump
                                    listings (experimental)
 
 Options:

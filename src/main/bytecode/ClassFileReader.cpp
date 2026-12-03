@@ -2,7 +2,7 @@
 // Created by Lpixel on 2026/12/2.
 //
 
-#include "ClassFileAnalyzer.h"
+#include "ClassFileReader.h"
 
 #include <bit>
 #include <stdexcept>
@@ -71,13 +71,19 @@ namespace javac::bc
         }
     }
 
-    ClassFileAnalyzer::ClassFileAnalyzer(const Path& filePath)
+    ClassFileReader::ClassFileReader(const Path& filePath)
     {
         fileData = FileIOTool::readBytes(filePath);
         reader = HexReader(fileData);
     }
 
-    AttributeInfo ClassFileAnalyzer::readAttribute()
+    ClassFileReader::ClassFileReader(const ByteArray& fileData)
+    {
+        this->fileData = fileData;
+        reader = HexReader(fileData);
+    }
+
+    AttributeInfo ClassFileReader::readAttribute()
     {
         AttributeInfo result;
 
@@ -85,16 +91,16 @@ namespace javac::bc
 
         const uint32_t length = reader.readU4();
         const std::span<const std::byte> bytes = reader.readBytes(length);
-        result.info.reserve(bytes.size());
+        result.data.reserve(bytes.size());
         for (const std::byte byte : bytes)
         {
-            result.info.push_back(byte);
+            result.data.push_back(byte);
         }
 
         return result;
     }
 
-    void ClassFileAnalyzer::readConstantPool(ClassFile& result)
+    void ClassFileReader::readConstantPool(ClassFile& result)
     {
         for (uint16_t slot = 0; slot < result.constantPoolCount; ++slot)
         {
@@ -120,7 +126,7 @@ namespace javac::bc
                     const uint16_t length = reader.readU2();
                     const size_t offset = reader.position();
                     auto data = decodeModifiedUtf8(reader.readBytes(length), offset);
-                    result.constantPool.push_back(makeUniq<Utf8ConstantPoolObj>(std::move(data)));
+                    result.constantPool.push_back(makeUniq<Utf8ConstantPoolObj>(smove(data)));
                     break;
                 }
                 case ConstantPoolTag::Integer:
@@ -209,7 +215,7 @@ namespace javac::bc
         }
     }
 
-    void ClassFileAnalyzer::readFields(ClassFile& result)
+    void ClassFileReader::readFields(ClassFile& result)
     {
         result.fieldsCount = reader.readU2();
         result.fields.reserve(result.fieldsCount);
@@ -230,11 +236,11 @@ namespace javac::bc
                 fieldInfo.attributes.emplace_back(readAttribute());
             }
 
-            result.fields.emplace_back(std::move(fieldInfo));
+            result.fields.emplace_back(smove(fieldInfo));
         }
     }
 
-    void ClassFileAnalyzer::readMethods(ClassFile& result)
+    void ClassFileReader::readMethods(ClassFile& result)
     {
         result.methodsCount = reader.readU2();
         result.methods.reserve(result.methodsCount);
@@ -254,11 +260,11 @@ namespace javac::bc
                 methodInfo.attributes.emplace_back(readAttribute());
             }
 
-            result.methods.emplace_back(std::move(methodInfo));
+            result.methods.emplace_back(smove(methodInfo));
         }
     }
 
-    void ClassFileAnalyzer::readAttributes(ClassFile& result)
+    void ClassFileReader::readAttributes(ClassFile& result)
     {
         result.attributeCount = reader.readU2();
         result.attributes.reserve(result.attributeCount);
@@ -269,7 +275,7 @@ namespace javac::bc
         }
     }
 
-    ClassFile ClassFileAnalyzer::process()
+    ClassFile ClassFileReader::read()
     {
         reader = HexReader(fileData);
         try

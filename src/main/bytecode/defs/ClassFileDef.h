@@ -86,7 +86,7 @@ namespace javac::bc
     struct AttributeInfo
     {
         uint16_t nameIndex;
-        ByteArray info;
+        ByteArray data;
     };
 
     struct FieldInfo

@@ -26,7 +26,7 @@ namespace javac::bc
         }
     };
 
-    class ClassFileAnalyzer
+    class ClassFileReader
     {
         HexReader reader = HexReader({});
         ByteArray fileData = {};
@@ -37,15 +37,17 @@ namespace javac::bc
         void readFields(ClassFile& result);
         void readMethods(ClassFile& result);
         void readAttributes(ClassFile& result);
+
     public:
-        ClassFileAnalyzer(const Path& filePath);
+        ClassFileReader(const Path& filePath);
+        ClassFileReader(const ByteArray& fileData);
 
         /**
-         * Process the given class file passed into ClassFileAnalyzer instance
+         * Read the given class file passed into the instance and return processed result
          * @throw bytecode_exception if any error occurred during processing
-         * @return The class file version and constant pool
+         * @return The class file content
          */
-        ClassFile process();
+        ClassFile read();
     };
 } // javac
 

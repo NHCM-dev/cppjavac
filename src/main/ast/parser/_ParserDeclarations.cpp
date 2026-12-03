@@ -16,7 +16,7 @@ namespace javac::ast
     {
         PackageDecl decl;
         decl.range = expectKeyword(PACKAGE).range;
-        decl.annotations = std::move(annotations);
+        decl.annotations = smove(annotations);
         if (!decl.annotations.empty())
         {
             decl.range->begin = decl.annotations.front().range->begin;
@@ -103,23 +103,23 @@ namespace javac::ast
         uptr<TypeDecl> decl;
         if (normalClass)
         {
-            decl = makeUniq<ClassDecl>(parseClassDecl(std::move(modifiers), context));
+            decl = makeUniq<ClassDecl>(parseClassDecl(smove(modifiers), context));
         }
         else if (normalInterface)
         {
-            decl = makeUniq<InterfaceDecl>(parseInterfaceDecl(std::move(modifiers), context));
+            decl = makeUniq<InterfaceDecl>(parseInterfaceDecl(smove(modifiers), context));
         }
         else if (annotation)
         {
-            decl = makeUniq<AnnotationDecl>(parseAnnotationDecl(std::move(modifiers), context));
+            decl = makeUniq<AnnotationDecl>(parseAnnotationDecl(smove(modifiers), context));
         }
         else if (checkKeyword(ENUM))
         {
-            decl = makeUniq<EnumDecl>(parseEnumDecl(std::move(modifiers), context));
+            decl = makeUniq<EnumDecl>(parseEnumDecl(smove(modifiers), context));
         }
         else
         {
-            decl = makeUniq<RecordDecl>(parseRecordDecl(std::move(modifiers)));
+            decl = makeUniq<RecordDecl>(parseRecordDecl(smove(modifiers)));
         }
         decl->range = rangeFrom(start);
         if (!decl->modifiers.empty())
@@ -153,7 +153,7 @@ namespace javac::ast
                             ParserErrorFormat::ExpectTypeSpecification, type.range);
                 }
             }
-            types.push_back(std::move(type));
+            types.push_back(smove(type));
         } while (matchSymbol(separator));
         return types;
     }
@@ -180,7 +180,7 @@ namespace javac::ast
             {
                 auto member = parseNormalClassMember(className, classContext, methodContext);
                 member->range = rangeFrom(start);
-                members.push_back(std::move(member));
+                members.push_back(smove(member));
             }
             catch (const ParsingError& error)
             {
@@ -195,7 +195,7 @@ namespace javac::ast
         expectKeyword(CLASS);
 
         ClassDecl decl;
-        decl.modifiers = std::move(modifiers);
+        decl.modifiers = smove(modifiers);
         decl.name = expectIdentifier().content;
         if (checkSymbol(SymbolType::LAngleBracket))
         {
@@ -237,7 +237,7 @@ namespace javac::ast
                 ParserErrorFormat::LocalInterfaceRequiresJava16, start);
         }
         InterfaceDecl decl;
-        decl.modifiers = std::move(modifiers);
+        decl.modifiers = smove(modifiers);
         decl.name = expectIdentifier().content;
         if (checkSymbol(SymbolType::LAngleBracket))
         {
@@ -266,7 +266,7 @@ namespace javac::ast
                 ParserErrorFormat::LocalAnnotationDeclaration, start);
         }
         AnnotationDecl decl;
-        decl.modifiers = std::move(modifiers);
+        decl.modifiers = smove(modifiers);
         decl.name = expectIdentifier().content;
         parseTypeBody(decl.members, decl.name,
             jcutils::ClassDeclContext::WithinAnnotation, jcutils::MethodDeclContext::WithinAnnotation);
@@ -282,7 +282,7 @@ namespace javac::ast
                 ParserErrorFormat::LocalEnumRequiresJava16, start);
         }
         EnumDecl decl;
-        decl.modifiers = std::move(modifiers);
+        decl.modifiers = smove(modifiers);
         decl.name = expectIdentifier().content;
         if (matchKeyword(IMPLEMENTS))
         {
@@ -308,7 +308,7 @@ namespace javac::ast
                         jcutils::ClassDeclContext::Anonymous, jcutils::MethodDeclContext::Normal);
                 }
                 constant.range = rangeFrom(constantStart);
-                decl.constants.push_back(std::move(constant));
+                decl.constants.push_back(smove(constant));
             } while (matchSymbol(SymbolType::Comma)
                 && !checkSymbol(SymbolType::Semicolon) && !checkSymbol(SymbolType::RBrace));
         }
@@ -327,7 +327,7 @@ namespace javac::ast
         expectKeyword(RECORD);
 
         RecordDecl decl;
-        decl.modifiers = std::move(modifiers);
+        decl.modifiers = smove(modifiers);
         decl.name = expectIdentifier().content;
         if (checkSymbol(SymbolType::LAngleBracket))
         {
@@ -352,7 +352,7 @@ namespace javac::ast
                 component.name = expectIdentifier().content;
                 component.range = rangeFrom(start);
                 const bool varargs = component.varargs.has_value();
-                decl.components.push_back(std::move(component));
+                decl.components.push_back(smove(component));
                 if (varargs)
                 {
                     if (checkSymbol(SymbolType::Comma) && peek(1).symbol != SymbolType::RParen)
@@ -426,7 +426,7 @@ namespace javac::ast
             }
             const auto context = jcutils::isInterfaceBody(classContext)
                 ? classContext : jcutils::ClassDeclContext::Member;
-            return parseTypeDecl(std::move(modifiers), context);
+            return parseTypeDecl(smove(modifiers), context);
         }
 
         std::vector<GenericParameter> typeParameters;
@@ -455,8 +455,8 @@ namespace javac::ast
                 throw ParsingError(ParserExceptionType::ConstructorNameMismatch, ParserErrorFormat::ConstructorNameMismatch,
                     name, {name}, {EncodingTool::utf16ToUtf8(className)});
             }
-            return makeUniq<ConstructorDecl>(parseConstructorDecl(std::move(modifiers), classContext,
-                std::move(typeParameters), name, compactConstructor));
+            return makeUniq<ConstructorDecl>(parseConstructorDecl(smove(modifiers), classContext,
+                smove(typeParameters), name, compactConstructor));
         }
 
         // Check for field and method
@@ -474,10 +474,10 @@ namespace javac::ast
                     ParserErrorFormat::StaticMemberInAnonymousClassBeforeJava16, name);
             }
             return makeUniq<MethodDecl>(
-                parseMethodDecl(std::move(modifiers),
+                parseMethodDecl(smove(modifiers),
                     methodContext,
-                    std::move(typeParameters),
-                    std::move(type),
+                    smove(typeParameters),
+                    smove(type),
                     typeStart,
                     name));
         }
@@ -499,7 +499,7 @@ namespace javac::ast
             throw ParsingError(ParserExceptionType::InstanceMemberNotAllowedInRecord,
                 ParserErrorFormat::InstanceMemberNotAllowedInRecord, name);
         }
-        return makeUniq<FieldDecl>(parseFieldDecl(std::move(modifiers), classContext, std::move(type), name));
+        return makeUniq<FieldDecl>(parseFieldDecl(smove(modifiers), classContext, smove(type), name));
     }
 
     FieldDecl Parser::parseFieldDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context,
@@ -512,9 +512,9 @@ namespace javac::ast
                 ParserErrorFormat::ModifierNotAllowedForField, invalid->range);
         }
         checkModifierConflicts(modifiers, jcutils::ModifierDeclaration::Field);
-        fieldDecl.modifiers = std::move(modifiers);
+        fieldDecl.modifiers = smove(modifiers);
 
-        fieldDecl.type = std::move(type);
+        fieldDecl.type = smove(type);
 
         const bool requiresConstantInitializer = context == jcutils::ClassDeclContext::Anonymous
             && !langLevelMeet(LangLevel::Sixteen) && jcutils::haveModifier(fieldDecl.modifiers, FlagType::Static);
@@ -547,7 +547,7 @@ namespace javac::ast
                     ParserErrorFormat::InterfaceFieldRequiresInitializer, *name);
             }
             variableDeclarator.range = rangeFrom(start);
-            fieldDecl.declarators.push_back(std::move(variableDeclarator));
+            fieldDecl.declarators.push_back(smove(variableDeclarator));
             if (!matchSymbol(SymbolType::Comma))
             {
                 break;
@@ -593,7 +593,7 @@ namespace javac::ast
             }
             seenFinal = true;
         }
-        declaration.modifiers = std::move(modifiers);
+        declaration.modifiers = smove(modifiers);
 
         const Token typeStart = peek();
         const bool inferred = langLevelMeet(LangLevel::Ten) && checkKeyword(VAR) && peek(1).symbol != SymbolType::Dot;
@@ -666,7 +666,7 @@ namespace javac::ast
             }
 
             declarator.range = rangeFrom(start);
-            declaration.declarators.push_back(std::move(declarator));
+            declaration.declarators.push_back(smove(declarator));
             if ((inferred || enhancedFor || tryResource) && checkSymbol(SymbolType::Comma))
             {
                 throw ParsingError(ParserExceptionType::MultipleVarDeclarations,
@@ -689,7 +689,7 @@ namespace javac::ast
         decl.isStatic = matchKeyword(STATIC);
         decl.body = parseBlock();
         decl.range = rangeFrom(start);
-        return makeUniq<InitializerDecl>(std::move(decl));
+        return makeUniq<InitializerDecl>(smove(decl));
     }
 
     MethodDecl Parser::parseMethodDecl(std::vector<ModifierFlag> modifiers,
@@ -722,14 +722,14 @@ namespace javac::ast
             : context == jcutils::MethodDeclContext::WithinInterface
                 && (isStatic || jcutils::haveModifier(modifiers, FlagType::Default)
                     || jcutils::haveModifier(modifiers, FlagType::Private));
-        methodDecl.modifiers = std::move(modifiers);
+        methodDecl.modifiers = smove(modifiers);
         if (annotationElement && !typeParameters.empty())
         {
             throw ParsingError(ParserExceptionType::TypeParametersNotAllowedForAnnotationElement,
                 ParserErrorFormat::TypeParametersNotAllowedForAnnotationElement, returnTypeStart);
         }
-        methodDecl.typeParameters = std::move(typeParameters);
-        methodDecl.returnType = std::move(returnType);
+        methodDecl.typeParameters = smove(typeParameters);
+        methodDecl.returnType = smove(returnType);
         methodDecl.name = name.content;
 
         expectSymbol(SymbolType::LParen);
@@ -810,9 +810,9 @@ namespace javac::ast
                 ParserErrorFormat::ModifierNotAllowedForConstructor, invalid->range);
         }
         checkModifierConflicts(modifiers, jcutils::ModifierDeclaration::Constructor);
-        methodDecl.modifiers = std::move(modifiers);
+        methodDecl.modifiers = smove(modifiers);
 
-        methodDecl.typeParameters = std::move(typeParameters);
+        methodDecl.typeParameters = smove(typeParameters);
         methodDecl.name = name.content;
         methodDecl.isCompact = compact;
 
@@ -876,8 +876,8 @@ namespace javac::ast
                 {
                     ModifierFlag modifier;
                     modifier.range = annotation.range;
-                    modifier.annotation = std::move(annotation);
-                    parameter->modifiers.push_back(std::move(modifier));
+                    modifier.annotation = smove(annotation);
+                    parameter->modifiers.push_back(smove(modifier));
                 }
 
                 if (checkKeyword(FINAL))
@@ -891,7 +891,7 @@ namespace javac::ast
                     ModifierFlag modifier;
                     modifier.range = advance().range;
                     modifier.flagType = FlagType::Final;
-                    parameter->modifiers.push_back(std::move(modifier));
+                    parameter->modifiers.push_back(smove(modifier));
                 }
             }
 
@@ -935,9 +935,9 @@ namespace javac::ast
                     throw ParsingError(ParserExceptionType::ReceiverParameterNotAllowed,
                         ParserErrorFormat::ReceiverParameterNotAllowed, parameterDecl.range);
                 }
-                parameterDecl.type = std::move(*parameter->type);
+                parameterDecl.type = smove(*parameter->type);
                 attachTypeAnnotations(parameterDecl.type, parameter->modifiers);
-                receiver->emplace(std::move(parameterDecl));
+                receiver->emplace(smove(parameterDecl));
                 continue;
             }
 
@@ -960,7 +960,7 @@ namespace javac::ast
 
             parameter->range = rangeFrom(start);
             const bool isVarargs = parameter->varargs.has_value();
-            decls.push_back(std::move(parameter));
+            decls.push_back(smove(parameter));
             if (isVarargs)
             {
                 if (checkSymbol(SymbolType::Comma) && peek(1).symbol != SymbolType::RParen)

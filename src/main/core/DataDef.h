@@ -21,6 +21,12 @@ namespace fs = std::filesystem;
 using ByteArray = std::vector<std::byte>;
 
 template<typename T>
+constexpr std::remove_reference_t<T>&& smove(T&& value) noexcept
+{
+    return static_cast<std::remove_reference_t<T>&&>(value);
+}
+
+template<typename T>
 using uptr = std::unique_ptr<T>;
 
 template<typename T, typename... Args>
@@ -36,7 +42,7 @@ class Path : public fs::path
 {
 public:
     Path() = default;
-    Path(path value) : path(std::move(value)) {}
+    Path(path value) : path(smove(value)) {}
 
     // Narrow strings at the project boundary are UTF-8.
     Path(std::string_view utf8) : path(std::u8string(utf8.begin(), utf8.end())) {}

@@ -51,7 +51,7 @@ namespace javac::ast
                 AnnotationArg arg;
                 arg.value = parseElementValue();
                 arg.range = arg.value->range;
-                annotation.arguments.push_back(std::move(arg));
+                annotation.arguments.push_back(smove(arg));
             }
 
             annotation.range->end = expectSymbol(SymbolType::RParen).range.end;
@@ -259,17 +259,17 @@ namespace javac::ast
                 {
                     TypeNode array;
                     array.objectType = ObjectType::Array;
-                    array.elementType = makeUniq<TypeNode>(std::move(node));
+                    array.elementType = makeUniq<TypeNode>(smove(node));
                     array.range = SourceRange{array.elementType->range->begin, dimensions.back().range->end};
-                    array.dimensions = std::move(dimensions);
-                    node = std::move(array);
+                    array.dimensions = smove(dimensions);
+                    node = smove(array);
                 }
             }
 
             expectSymbol(SymbolType::Dot);
             expectKeyword(CLASS);
             auto literal = makeUniq<ClassLiteralExpr>();
-            literal->type = std::move(node);
+            literal->type = smove(node);
             literal->range = rangeFrom(start);
             return literal;
         };
@@ -345,7 +345,7 @@ namespace javac::ast
                     ParserErrorFormat::GenericInClassLiteral, peek());
             }
 
-            node.nameParts.push_back(std::move(namePart));
+            node.nameParts.push_back(smove(namePart));
             if (!checkSymbol(SymbolType::Dot) || peek(1).keyword == CLASS)
             {
                 const auto* keyword = findKeywordUtf16(name.content);
@@ -489,10 +489,10 @@ namespace javac::ast
                 ? ArithmeticOp::Add : ArithmeticOp::Minus;
             uptr<ArithmeticExpr> expr = makeUniq<ArithmeticExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseMultiplicativeExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
         return left;
     }
@@ -544,7 +544,7 @@ namespace javac::ast
             uptr<Expr> value = parseArithmeticOperand();
             if (checkSymbol(SymbolType::PlusPlus) || checkSymbol(SymbolType::MinusMinus))
             {
-                return parseIncDecExpr(std::move(value));
+                return parseIncDecExpr(smove(value));
             }
             return value;
         }
@@ -576,10 +576,10 @@ namespace javac::ast
 
             uptr<ArithmeticExpr> expr = makeUniq<ArithmeticExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseUnaryExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
         return left;
     }
@@ -667,7 +667,7 @@ namespace javac::ast
                 if (peek(1).keyword == NEW)
                 {
                     advance();
-                    value = parseNewExpr(std::move(value));
+                    value = parseNewExpr(smove(value));
                 }
                 else if (peek(1).keyword == THIS || peek(1).keyword == SUPER)
                 {
@@ -680,11 +680,11 @@ namespace javac::ast
                     advance();
                     if (checkKeyword(THIS))
                     {
-                        value = parseThisExpr(std::move(qualifier));
+                        value = parseThisExpr(smove(qualifier));
                     }
                     else
                     {
-                        value = parseSuperExpr(std::move(qualifier));
+                        value = parseSuperExpr(smove(qualifier));
                     }
                 }
                 else if (peek(1).symbol == SymbolType::LAngleBracket)
@@ -692,28 +692,28 @@ namespace javac::ast
                     advance();
                     auto typeArguments = parseExplicitTypeArgs();
                     auto field = makeUniq<MemberAccessExpr>();
-                    field->receiver = std::move(value);
+                    field->receiver = smove(value);
                     field->name = expectIdentifier().content;
                     field->range = rangeFrom(start);
-                    value = parseCallExpr(std::move(field), std::move(typeArguments));
+                    value = parseCallExpr(smove(field), smove(typeArguments));
                 }
                 else
                 {
-                    value = parseMemberAccessExpr(std::move(value));
+                    value = parseMemberAccessExpr(smove(value));
                 }
             }
             else if (checkSymbol(SymbolType::LParen)
                 && (dynamic_cast<const NameExpr*>(value.get()) || dynamic_cast<const MemberAccessExpr*>(value.get())))
             {
-                value = parseCallExpr(std::move(value));
+                value = parseCallExpr(smove(value));
             }
             else if (checkSymbol(SymbolType::LBracket))
             {
-                value = parseArrayAccessExpr(std::move(value));
+                value = parseArrayAccessExpr(smove(value));
             }
             else if (checkSymbol(SymbolType::DoubleColon) && langLevelMeet(LangLevel::Eight))
             {
-                return parseMethodRefExpr(std::move(value));
+                return parseMethodRefExpr(smove(value));
             }
             else
             {
@@ -748,7 +748,7 @@ namespace javac::ast
         uptr<IncDecExpr> expr = makeUniq<IncDecExpr>();
         expr->op = op;
         expr->isPostfix = static_cast<bool>(value);
-        expr->operand = expr->isPostfix ? std::move(value) : parseUnaryExpr();
+        expr->operand = expr->isPostfix ? smove(value) : parseUnaryExpr();
         expr->range = rangeFrom(start);
         if (expr->isPostfix)
         {
@@ -803,7 +803,7 @@ namespace javac::ast
 
         uptr<AssignExpr> expr = makeUniq<AssignExpr>();
         expr->op = op;
-        expr->left = std::move(left);
+        expr->left = smove(left);
         expr->right = parseAssignExpr(allowLambda);
         expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
         return expr;
@@ -826,7 +826,7 @@ namespace javac::ast
         uptr<Expr> condition = parseBinaryExpr();
         if (checkSymbol(SymbolType::Question))
         {
-            return parseConditionalExpr(std::move(condition), allowLambda);
+            return parseConditionalExpr(smove(condition), allowLambda);
         }
         return condition;
     }
@@ -839,10 +839,10 @@ namespace javac::ast
             const LogicalOp op = LogicalOp::Or;
             uptr<LogicalExpr> expr = makeUniq<LogicalExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseLogicalAndExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
         return left;
     }
@@ -855,10 +855,10 @@ namespace javac::ast
             const LogicalOp op = LogicalOp::And;
             uptr<LogicalExpr> expr = makeUniq<LogicalExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseBitwiseExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
         return left;
     }
@@ -871,10 +871,10 @@ namespace javac::ast
             const BitwiseOp op = BitwiseOp::Or;
             uptr<BitwiseExpr> expr = makeUniq<BitwiseExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseBitwiseXorExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
         return left;
     }
@@ -887,10 +887,10 @@ namespace javac::ast
             const BitwiseOp op = BitwiseOp::Xor;
             uptr<BitwiseExpr> expr = makeUniq<BitwiseExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseBitwiseAndExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
         return left;
     }
@@ -903,10 +903,10 @@ namespace javac::ast
             const BitwiseOp op = BitwiseOp::And;
             uptr<BitwiseExpr> expr = makeUniq<BitwiseExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseCompareExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
         return left;
     }
@@ -931,10 +931,10 @@ namespace javac::ast
             advance();
             uptr<CompareExpr> expr = makeUniq<CompareExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseRelationalExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
     }
 
@@ -945,7 +945,7 @@ namespace javac::ast
         {
             if (checkKeyword(INSTANCEOF))
             {
-                left = parseInstanceOfExpr(std::move(left));
+                left = parseInstanceOfExpr(smove(left));
                 continue;
             }
             const opt<SymbolType> symbol = peek().symbol;
@@ -965,10 +965,10 @@ namespace javac::ast
             advance();
             uptr<CompareExpr> expr = makeUniq<CompareExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseShiftExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
     }
 
@@ -993,10 +993,10 @@ namespace javac::ast
             advance();
             uptr<ShiftExpr> expr = makeUniq<ShiftExpr>();
             expr->op = op;
-            expr->left = std::move(left);
+            expr->left = smove(left);
             expr->right = parseArithmeticExpr();
             expr->range = SourceRange{expr->left->range->begin, expr->right->range->end};
-            left = std::move(expr);
+            left = smove(expr);
         }
     }
 
@@ -1004,7 +1004,7 @@ namespace javac::ast
     {
         uptr<ConditionalExpr> expr = makeUniq<ConditionalExpr>();
 
-        expr->condition = std::move(condition);
+        expr->condition = smove(condition);
 
         expectSymbol(SymbolType::Question);
         expr->whenTrue = parseAssignExpr(allowLambda);
@@ -1045,7 +1045,7 @@ namespace javac::ast
     {
         uptr<ThisExpr> expr = makeUniq<ThisExpr>();
         expr->range = expectKeyword(THIS).range;
-        expr->qualifier = std::move(qualifier);
+        expr->qualifier = smove(qualifier);
         return expr;
     }
 
@@ -1053,7 +1053,7 @@ namespace javac::ast
     {
         uptr<SuperExpr> expr = makeUniq<SuperExpr>();
         expr->range = expectKeyword(SUPER).range;
-        expr->qualifier = std::move(qualifier);
+        expr->qualifier = smove(qualifier);
         return expr;
     }
 
@@ -1061,7 +1061,7 @@ namespace javac::ast
     {
         uptr<MemberAccessExpr> expr = makeUniq<MemberAccessExpr>();
 
-        expr->receiver = std::move(receiver);
+        expr->receiver = smove(receiver);
 
         expectSymbol(SymbolType::Dot);
 
@@ -1076,7 +1076,7 @@ namespace javac::ast
     {
         uptr<ArrayAccessExpr> expr = makeUniq<ArrayAccessExpr>();
 
-        expr->arrayExpr = std::move(arrayExpr);
+        expr->arrayExpr = smove(arrayExpr);
 
         expectSymbol(SymbolType::LBracket);
 
@@ -1114,7 +1114,7 @@ namespace javac::ast
                 throw ParsingError(ParserExceptionType::InvalidExactGeneric,
                     ParserErrorFormat::InvalidExactGeneric, argument.range);
             }
-            arguments.push_back(std::move(argument));
+            arguments.push_back(smove(argument));
         } while (matchSymbol(SymbolType::Comma));
         expectTypeClose();
         return arguments;
@@ -1124,8 +1124,8 @@ namespace javac::ast
     {
         uptr<CallExpr> expr = makeUniq<CallExpr>();
         const auto start = tokenPointer;
-        expr->callee = std::move(callee);
-        expr->typeArguments = std::move(typeArguments);
+        expr->callee = smove(callee);
+        expr->typeArguments = smove(typeArguments);
         expr->arguments = parseArguments();
         expr->range = SourceRange{expr->callee->range->begin, rangeFrom(start).end};
         return expr;
@@ -1137,7 +1137,7 @@ namespace javac::ast
         expectKeyword(NEW);
 
         uptr<NewExpr> expr = makeUniq<NewExpr>();
-        expr->qualifier = std::move(qualifier);
+        expr->qualifier = smove(qualifier);
         if (checkSymbol(SymbolType::LAngleBracket))
         {
             expr->typeArguments = parseExplicitTypeArgs();
@@ -1209,7 +1209,7 @@ namespace javac::ast
     {
         uptr<ArrayDimensionExpr> expr = makeUniq<ArrayDimensionExpr>();
 
-        expr->annotations = std::move(annotations);
+        expr->annotations = smove(annotations);
 
         expr->range = expectSymbol(SymbolType::LBracket).range;
         if (!expr->annotations.empty())
@@ -1252,10 +1252,10 @@ namespace javac::ast
                     ParserErrorFormat::SizedDimensionAfterUnsizedDimension, dimensionStart);
             }
 
-            uptr<ArrayDimensionExpr> dimension = parseArrayDimensionExpr(std::move(annotations));
+            uptr<ArrayDimensionExpr> dimension = parseArrayDimensionExpr(smove(annotations));
             hasSizedDimension |= static_cast<bool>(dimension->sizeExpr);
             hasUnsizedDimension |= !dimension->sizeExpr;
-            expr->dimensions.push_back(std::move(*dimension));
+            expr->dimensions.push_back(smove(*dimension));
         } while (checkSymbol(SymbolType::LBracket) || canBeAnnotation());
 
         if (hasSizedDimension)
@@ -1319,7 +1319,7 @@ namespace javac::ast
     {
         expectKeyword(INSTANCEOF);
         uptr<InstanceOfExpr> expr = makeUniq<InstanceOfExpr>();
-        expr->value = std::move(value);
+        expr->value = smove(value);
         expr->pattern = parseInstanceOfPattern(&expr->testType, false);
         expr->range = SourceRange{expr->value->range->begin,
             expr->pattern ? expr->pattern->range->end : expr->testType->range->end};
@@ -1391,7 +1391,7 @@ namespace javac::ast
 
             advance();
             uptr<RecordPattern> pattern = makeUniq<RecordPattern>();
-            pattern->type = std::move(type);
+            pattern->type = smove(type);
             if (!checkSymbol(SymbolType::RParen))
             {
                 do
@@ -1408,8 +1408,8 @@ namespace javac::ast
         if (langLevelMeet(LangLevel::Sixteen) && (unnamedBinding || checkIdentifier() || component))
         {
             auto pattern = makeUniq<TypePattern>();
-            pattern->modifiers = std::move(modifiers);
-            pattern->type = std::move(type);
+            pattern->modifiers = smove(modifiers);
+            pattern->type = smove(type);
             pattern->name = unnamedBinding ? advance().content : expectIdentifier().content;
             if (checkSymbol(SymbolType::LBracket) || canBeAnnotation() || checkSymbol(SymbolType::Assign))
             {
@@ -1424,7 +1424,7 @@ namespace javac::ast
             throw ParsingError(ParserExceptionType::InvalidPattern, ParserErrorFormat::InvalidPattern, start);
         }
         attachTypeAnnotations(type, modifiers);
-        testType->emplace(std::move(type));
+        testType->emplace(smove(type));
         return nullptr;
     }
 
@@ -1440,7 +1440,7 @@ namespace javac::ast
                 ? advance() : expectIdentifier();
             parameter->name = name.content;
             parameter->range = name.range;
-            expr->parameters.push_back(std::move(parameter));
+            expr->parameters.push_back(smove(parameter));
         };
 
         if (!matchSymbol(SymbolType::LParen))
@@ -1495,8 +1495,8 @@ namespace javac::ast
         }
 
         uptr<MethodRefExpr> expr = makeUniq<MethodRefExpr>();
-        expr->exprQualifier = std::move(exprQualifier);
-        expr->typeQualifier = std::move(typeQualifier);
+        expr->exprQualifier = smove(exprQualifier);
+        expr->typeQualifier = smove(typeQualifier);
 
         if (checkSymbol(SymbolType::LAngleBracket))
         {
@@ -1519,12 +1519,12 @@ namespace javac::ast
                     if (token.canBeIdentifier)
                     {
                         TypeNamePart part;
-                        part.name = std::move(token.content);
+                        part.name = smove(token.content);
                         part.range = token.range;
-                        type.nameParts.push_back(std::move(part));
+                        type.nameParts.push_back(smove(part));
                     }
                 }
-                expr->typeQualifier.emplace(std::move(type));
+                expr->typeQualifier.emplace(smove(type));
                 expr->exprQualifier.reset();
             }
             if (expr->typeQualifier->objectType == ObjectType::Array && !expr->typeArguments.empty())

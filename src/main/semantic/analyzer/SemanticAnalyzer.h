@@ -14,6 +14,7 @@ namespace javac::semantic
     class SemanticAnalyzer
     {
         const std::map<Path, ast::ParserResult>& parserResults;
+        const std::vector<Path>& classPaths;
 
         SemanticResult result = {};
 
@@ -43,11 +44,16 @@ namespace javac::semantic
         [[nodiscard]]
         SymbolId findPackage(const ustr& name) const;
         ScopeRecord& packageScope(SymbolId packageId);
-        void addDeclaration(ScopeNames& names, const ast::ASTNode& declaration, SymbolRecord symbol);
+        SymbolId addDeclaration(ScopeNames& names, const ast::ASTNode& declaration, SymbolRecord symbol);
 
         SymbolTable& symbols();
         ScopeTable& scopes();
         TypeTable& types();
+
+        SymbolRecord& querySymbol(SymbolId id);
+        ScopeRecord& queryScope(ScopeId id);
+        TypeRecord& queryType(TypeId id);
+
         std::unordered_map<SourceUnitId, SourceUnit>& sourceUnits();
         std::unordered_map<ustr, SymbolId>& packages();
         std::unordered_map<const ast::ASTNode*, SymbolId>& declarations();
@@ -56,14 +62,28 @@ namespace javac::semantic
 
 
 
-        void readSourceUnits();
+        std::vector<SourceUnitId> readSourceUnits();
         void readPackages(SourceUnitId sourceUnitId);
         void readTopLevelTypes(SourceUnitId sourceUnitId);
 
 
 
+
+        // Register a top-level declaration. Its owner is the package symbol.
+        SymbolId declareTypeInSource(
+            const ast::TypeDecl& declaration,
+            SourceUnitId unitId,
+            SymbolId owner,
+            ScopeId parentScope);
+
+
+
+
     public:
-        SemanticAnalyzer(const std::map<Path, ast::ParserResult>& results);
+        SemanticAnalyzer(
+            const std::map<Path, ast::ParserResult>& results,
+            const std::vector<Path>& classPaths = {}
+            );
 
         SemanticResult analyze();
     };

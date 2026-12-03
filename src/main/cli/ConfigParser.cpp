@@ -249,7 +249,7 @@ namespace javac
         }
 
         return new JavacConfig(*action, srcPaths, outputDir, classPaths, encoding, debugs,
-            sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, std::move(extensions));
+            sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, smove(extensions));
     }
 
     std::set<DebugInfo> ConfigParser::parseDebugInfo(std::string_view value)

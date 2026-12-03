@@ -17,8 +17,8 @@ namespace javac::ast
     using lex::TokenType;
 
     Parser::Parser(TokenStream inputStream, Path filePath, std::set<JavacExtension> extensions, LangLevel sourceLangLevel)
-    : filePath(std::move(filePath)), inputStream(std::move(inputStream)),
-    extensions(std::move(extensions)), sourceLangLevel(sourceLangLevel)
+    : filePath(smove(filePath)), inputStream(smove(inputStream)),
+    extensions(smove(extensions)), sourceLangLevel(sourceLangLevel)
     {
         if (!this->inputStream.invalidTokens.empty())
         {
@@ -29,7 +29,7 @@ namespace javac::ast
             }
             const SourceRange range = invalidTokens.front().range;
             throw ParsingError(ParserExceptionType::InvalidTokenStream, ParserErrorFormat::InvalidTokenStream,
-                range, std::move(invalidTokens));
+                range, smove(invalidTokens));
         }
 
         auto& tokens = this->inputStream.tokens;
@@ -42,7 +42,7 @@ namespace javac::ast
                 const auto end = tokens.back().range.end;
                 eof.range = SourceRange{end, end};
             }
-            tokens.push_back(std::move(eof));
+            tokens.push_back(smove(eof));
         }
         jcutils::removeIf(tokens, [](const Token& token)
         {
@@ -79,8 +79,8 @@ namespace javac::ast
         }
         compilationUnit.range = SourceRange{SourceLocation{}, tokens().back().range.end};
         ParserResult result;
-        result.compilationUnit = std::move(compilationUnit);
-        result.errors = std::move(errors);
+        result.compilationUnit = smove(compilationUnit);
+        result.errors = smove(errors);
         return result;
     }
 
@@ -96,7 +96,7 @@ namespace javac::ast
             try
             {
                 auto annotations = parseAnnotations();
-                compilationUnit.packageDecl = parsePackageDecl(std::move(annotations));
+                compilationUnit.packageDecl = parsePackageDecl(smove(annotations));
             }
             catch (const ParsingError& error)
             {
@@ -145,11 +145,11 @@ namespace javac::ast
                 auto modifiers = parseModifierFlags();
                 uptr<Decl> decl = compact
                     ? parseNormalClassMember({}, jcutils::ClassDeclContext::Compact,
-                        jcutils::MethodDeclContext::Normal, std::move(modifiers))
-                    : parseTypeDecl(std::move(modifiers), jcutils::ClassDeclContext::TopLevel);
+                        jcutils::MethodDeclContext::Normal, smove(modifiers))
+                    : parseTypeDecl(smove(modifiers), jcutils::ClassDeclContext::TopLevel);
                 hasMethod |= dynamic_cast<const MethodDecl*>(decl.get()) != nullptr;
                 decl->range = rangeFrom(start);
-                compilationUnit.decls.push_back(std::move(decl));
+                compilationUnit.decls.push_back(smove(decl));
             }
             catch (const ParsingError& error)
             {
@@ -200,7 +200,7 @@ namespace javac::ast
         }
         expectSymbol(SymbolType::RBrace);
         decl.range = rangeFrom(start);
-        compilationUnit.moduleDecl = std::move(decl);
+        compilationUnit.moduleDecl = smove(decl);
         if (!isAtEnd())
         {
             throw ParsingError(ParserExceptionType::InvalidTypeDeclaration,
@@ -222,7 +222,7 @@ namespace javac::ast
                 }
                 else
                 {
-                    compilationUnit.importDecls.push_back(std::move(decl));
+                    compilationUnit.importDecls.push_back(smove(decl));
                 }
             }
             catch (const ParsingError& error)
@@ -313,19 +313,19 @@ namespace javac::ast
             node.range = range;
             if (!allowArray)
             {
-                return std::move(node);
+                return smove(node);
             }
 
             std::vector<ArrayDimension> dimensions = parseArrayDimension(true, varargs);
             if (dimensions.empty())
             {
-                return std::move(node);
+                return smove(node);
             }
 
             TypeNode array;
             array.objectType = ObjectType::Array;
-            array.elementType = makeUniq<TypeNode>(std::move(node));
-            array.dimensions = std::move(dimensions);
+            array.elementType = makeUniq<TypeNode>(smove(node));
+            array.dimensions = smove(dimensions);
             array.range = SourceRange{range.begin, array.dimensions.back().range->end};
             return array;
         };
@@ -337,7 +337,7 @@ namespace javac::ast
             return finishType();
         };
 
-        node.annotations = leadingAnnotations.empty() ? parseAnnotations() : std::move(leadingAnnotations);
+        node.annotations = leadingAnnotations.empty() ? parseAnnotations() : smove(leadingAnnotations);
 
         if (matchKeyword(VOID))
         {
@@ -362,12 +362,12 @@ namespace javac::ast
             }
         }
 
-        std::vector<Annotation> annotations = std::move(node.annotations);
+        std::vector<Annotation> annotations = smove(node.annotations);
         do
         {
             const auto partStart = tokenPointer;
             TypeNamePart namePart;
-            namePart.annotations = std::move(annotations);
+            namePart.annotations = smove(annotations);
             namePart.name = expectIdentifier().content;
 
             if (matchSymbol(SymbolType::LAngleBracket))
@@ -383,7 +383,7 @@ namespace javac::ast
                     {
                         namePart.range->begin = namePart.annotations.front().range->begin;
                     }
-                    node.nameParts.push_back(std::move(namePart));
+                    node.nameParts.push_back(smove(namePart));
                     return finishType();
                 }
                 namePart.typeArguments = parseTypeArgs();
@@ -395,7 +395,7 @@ namespace javac::ast
             {
                 namePart.range->begin = namePart.annotations.front().range->begin;
             }
-            node.nameParts.push_back(std::move(namePart));
+            node.nameParts.push_back(smove(namePart));
             if (!matchSymbol(SymbolType::Dot))
             {
                 break;
@@ -419,13 +419,13 @@ namespace javac::ast
         std::vector<Annotation> leadingAnnotations;
         for (auto& modifier : modifiers)
         {
-            leadingAnnotations.push_back(std::move(*modifier.annotation));
+            leadingAnnotations.push_back(smove(*modifier.annotation));
         }
         for (auto& annotation : annotations)
         {
-            leadingAnnotations.push_back(std::move(annotation));
+            leadingAnnotations.push_back(smove(annotation));
         }
-        annotations = std::move(leadingAnnotations);
+        annotations = smove(leadingAnnotations);
         if (jcutils::isActualClass(baseType))
         {
             baseType.nameParts.front().range->begin = begin;
@@ -453,13 +453,13 @@ namespace javac::ast
             if (varargs && matchSymbol(SymbolType::Ellipsis))
             {
                 dimension.range = rangeFrom(start);
-                *varargs = std::move(dimension);
+                *varargs = smove(dimension);
                 break;
             }
             expectSymbol(SymbolType::LBracket);
             expectSymbol(SymbolType::RBracket);
             dimension.range = rangeFrom(start);
-            dimensions.push_back(std::move(dimension));
+            dimensions.push_back(smove(dimension));
         }
         return dimensions;
     }
@@ -474,7 +474,7 @@ namespace javac::ast
             std::vector<Annotation> pendingAnnotations = parseAnnotations();
             if (matchSymbol(SymbolType::Question))
             {
-                arg.annotations = std::move(pendingAnnotations);
+                arg.annotations = smove(pendingAnnotations);
                 if (matchKeyword(EXTENDS))
                 {
                     arg.genericType = GenericType::Extends;
@@ -485,7 +485,7 @@ namespace javac::ast
                             ParserErrorFormat::CannotExtendsTo, arg.type->range);
                     }
                     arg.range = rangeFrom(start);
-                    typeArgs.push_back(std::move(arg));
+                    typeArgs.push_back(smove(arg));
                     continue;
                 }
                 if (matchKeyword(SUPER))
@@ -498,23 +498,23 @@ namespace javac::ast
                             ParserErrorFormat::CannotBeSuper, arg.type->range);
                     }
                     arg.range = rangeFrom(start);
-                    typeArgs.push_back(std::move(arg));
+                    typeArgs.push_back(smove(arg));
                     continue;
                 }
                 arg.genericType = GenericType::Unbounded;
                 arg.range = rangeFrom(start);
-                typeArgs.push_back(std::move(arg));
+                typeArgs.push_back(smove(arg));
                 continue;
             }
             arg.genericType = GenericType::Exact;
-            arg.type = makeUniq<TypeNode>(parseTypeNode(std::move(pendingAnnotations)));
+            arg.type = makeUniq<TypeNode>(parseTypeNode(smove(pendingAnnotations)));
             if (!jcutils::canGeneric(*arg.type))
             {
                 throw ParsingError(ParserExceptionType::InvalidExactGeneric,
                     ParserErrorFormat::InvalidExactGeneric, arg.type->range);
             }
             arg.range = rangeFrom(start);
-            typeArgs.push_back(std::move(arg));
+            typeArgs.push_back(smove(arg));
         } while (matchSymbol(SymbolType::Comma));
         return typeArgs;
     }
@@ -550,7 +550,7 @@ namespace javac::ast
                 return modifiers;
             }
             modifier.range = rangeFrom(start);
-            modifiers.push_back(std::move(modifier));
+            modifiers.push_back(smove(modifier));
         }
     }
 
@@ -641,13 +641,13 @@ namespace javac::ast
                         throw ParsingError(ParserExceptionType::CannotExtendsTo,
                             ParserErrorFormat::CannotExtendsTo, type.range);
                     }
-                    parameter.bounds.push_back(std::move(type));
+                    parameter.bounds.push_back(smove(type));
                 }
                 while (matchSymbol(SymbolType::Ampersand));
             }
 
             parameter.range = rangeFrom(start);
-            parameters.push_back(std::move(parameter));
+            parameters.push_back(smove(parameter));
         }
         while (matchSymbol(SymbolType::Comma));
 
@@ -691,7 +691,7 @@ namespace javac::ast
                 throw ParsingError(ParserExceptionType::ExpectThrowableType,
                     ParserErrorFormat::ExpectThrowableType, type.range);
             }
-            catchClause.exceptionTypes.push_back(std::move(type));
+            catchClause.exceptionTypes.push_back(smove(type));
         } while (matchSymbol(SymbolType::Pipe));
 
         catchClause.name = expectIdentifier().content;

@@ -3,7 +3,7 @@
 //
 
 #include "Compiler.h"
-#include "bytecode/ClassFileAnalyzer.h"
+#include "bytecode/ClassFileReader.h"
 #include "lexer/Lexer.h"
 #include "tool/EncodingTool.h"
 #include "tool/FileIoTool.h"
@@ -47,8 +47,8 @@ namespace javac
 
             try
             {
-                bc::ClassFileAnalyzer analyzer(path);
-                const auto output = ClassFileRenderTool::render(path, analyzer.process());
+                bc::ClassFileReader analyzer(path);
+                const auto output = ClassFileRenderTool::render(path, analyzer.read());
                 const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
                 const auto destination = getWritePath(path, "classdump");
                 if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size())))
@@ -121,7 +121,7 @@ namespace javac
         {
             auto message = error.message();
             jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error.range, source);
-            compileRtData->errors.push_back(std::move(message));
+            compileRtData->errors.push_back(smove(message));
         }
         return !parserResult.errors.empty();
     }

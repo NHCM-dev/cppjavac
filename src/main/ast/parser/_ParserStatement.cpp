@@ -422,7 +422,7 @@ namespace javac::ast
                     {
                         uptr<Statement> child = parseStatement(jcutils::StatementContext::Block);
                         branch.range->end = child->range->end;
-                        branch.statements.push_back(std::move(child));
+                        branch.statements.push_back(smove(child));
                     }
                     catch (const ParsingError& error)
                     {
@@ -447,7 +447,7 @@ namespace javac::ast
                 branch.ruleExpr = expression ? parseValue() : parseStatementExpression();
                 branch.range->end = expectSymbol(SymbolType::Semicolon).range.end;
             }
-            cases.push_back(std::move(branch));
+            cases.push_back(smove(branch));
         }
 
         range.end = expectSymbol(SymbolType::RBrace).range.end;

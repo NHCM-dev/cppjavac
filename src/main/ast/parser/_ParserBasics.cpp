@@ -315,7 +315,7 @@ namespace javac::ast
                     const auto next = std::upper_bound(offsets.begin(), offsets.end(), begin.offsetInFile);
                     begin.offsetInFile = next == offsets.end() ? remainder.range.end.offsetInFile : *next;
                 }
-                typeCloseRemainder.emplace(tokenPointer, std::move(remainder));
+                typeCloseRemainder.emplace(tokenPointer, smove(remainder));
                 return;
             }
         }
