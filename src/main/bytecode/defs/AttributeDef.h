@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "ClassFileDef.h"
+#include "main/tool/HexReader.h"
 
 namespace javac::bc
 {
@@ -72,15 +73,40 @@ namespace javac::bc
     {
         AttributeType type = AttributeType::Unknown;
 
-        explicit AttrBase(ByteArray byteArray);
-        AttrBase(const AttributeInfo& attribute, AttrType type);
+        explicit AttrBase(ByteArray byteArray)
+        : AttributeInfo(0, std::move(byteArray)){}
 
-        // Reads are big-endian and throw std::out_of_range on a short payload.
-        [[nodiscard]] uint8_t readAsU1(std::size_t offset = 0) const;
-        [[nodiscard]] uint16_t readAsU2(std::size_t offset = 0) const;
-        [[nodiscard]] uint32_t readAsU4(std::size_t offset = 0) const;
+        AttrBase(const AttributeInfo& attribute, AttrType type)
+        : AttributeInfo(attribute), type(type){}
+
+        [[nodiscard]]
+        uint8_t readAsU1(std::size_t offset = 0) const
+        {
+            HexReader reader(data);
+            reader.skip(offset);
+            return reader.readU1();
+        }
+
+        [[nodiscard]]
+        uint16_t readAsU2(std::size_t offset = 0) const
+        {
+            HexReader reader(data);
+            reader.skip(offset);
+            return reader.readU2();
+        }
+
+        [[nodiscard]]
+        uint32_t readAsU4(std::size_t offset = 0) const
+        {
+            HexReader reader(data);
+            reader.skip(offset);
+            return reader.readU4();
+        }
         using AttributeInfo::bytes;
-        ByteArray& bytes() noexcept;
+        ByteArray& bytes() noexcept
+        {
+            return data;
+        }
     };
 
     struct UnknownAttr : AttrBase
@@ -94,6 +120,7 @@ namespace javac::bc
         explicit ConstantValAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::ConstantValue) {}
 
+        [[nodiscard]]
         uint16_t constantIndex() const { return readAsU2(); }
     };
 
@@ -102,8 +129,13 @@ namespace javac::bc
         explicit CodeAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Code) {}
 
+        [[nodiscard]]
         uint16_t maxStack() const { return readAsU2(); }
+
+        [[nodiscard]]
         uint16_t maxLocals() const { return readAsU2(2); }
+
+        [[nodiscard]]
         uint32_t codeLength() const { return readAsU4(4); }
     };
 
@@ -112,6 +144,8 @@ namespace javac::bc
         explicit ExceptionsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Exceptions) {}
 
+
+        [[nodiscard]]
         uint16_t exceptionCount() const { return readAsU2(); }
     };
 
@@ -120,6 +154,8 @@ namespace javac::bc
         explicit SourceFileAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::SourceFile) {}
 
+
+        [[nodiscard]]
         uint16_t sourceFileIndex() const { return readAsU2(); }
     };
 
@@ -128,6 +164,8 @@ namespace javac::bc
         explicit LineNumberTableAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::LineNumberTable) {}
 
+
+        [[nodiscard]]
         uint16_t lineCount() const { return readAsU2(); }
     };
 
@@ -136,6 +174,8 @@ namespace javac::bc
         explicit LocalVariableTableAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::LocalVariableTable) {}
 
+
+        [[nodiscard]]
         uint16_t variableCount() const { return readAsU2(); }
     };
 
@@ -144,6 +184,8 @@ namespace javac::bc
         explicit InnerClassesAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::InnerClasses) {}
 
+
+        [[nodiscard]]
         uint16_t classCount() const { return readAsU2(); }
     };
 
@@ -164,7 +206,11 @@ namespace javac::bc
         explicit EnclosingMethodAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::EnclosingMethod) {}
 
+
+        [[nodiscard]]
         uint16_t classIndex() const { return readAsU2(); }
+
+        [[nodiscard]]
         uint16_t methodIndex() const { return readAsU2(2); }
     };
 
@@ -173,6 +219,8 @@ namespace javac::bc
         explicit SignatureAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Signature) {}
 
+
+        [[nodiscard]]
         uint16_t signatureIndex() const { return readAsU2(); }
     };
 
@@ -187,6 +235,8 @@ namespace javac::bc
         explicit LocalVariableTypeTableAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::LocalVariableTypeTable) {}
 
+
+        [[nodiscard]]
         uint16_t variableCount() const { return readAsU2(); }
     };
 
@@ -195,6 +245,8 @@ namespace javac::bc
         explicit RuntimeVisibleAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeVisibleAnnotations) {}
 
+
+        [[nodiscard]]
         uint16_t annotationCount() const { return readAsU2(); }
     };
 
@@ -203,6 +255,8 @@ namespace javac::bc
         explicit RuntimeInvisibleAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeInvisibleAnnotations) {}
 
+
+        [[nodiscard]]
         uint16_t annotationCount() const { return readAsU2(); }
     };
 
@@ -211,6 +265,8 @@ namespace javac::bc
         explicit RuntimeVisibleParameterAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeVisibleParameterAnnotations) {}
 
+
+        [[nodiscard]]
         uint8_t parameterCount() const { return readAsU1(); }
     };
 
@@ -219,6 +275,8 @@ namespace javac::bc
         explicit RuntimeInvisibleParameterAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeInvisibleParameterAnnotations) {}
 
+
+        [[nodiscard]]
         uint8_t parameterCount() const { return readAsU1(); }
     };
 
@@ -233,6 +291,8 @@ namespace javac::bc
         explicit StackMapTableAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::StackMapTable) {}
 
+
+        [[nodiscard]]
         uint16_t entryCount() const { return readAsU2(); }
     };
 
@@ -241,6 +301,8 @@ namespace javac::bc
         explicit BootstrapMethodsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::BootstrapMethods) {}
 
+
+        [[nodiscard]]
         uint16_t methodCount() const { return readAsU2(); }
     };
 
@@ -249,6 +311,8 @@ namespace javac::bc
         explicit RuntimeVisibleTypeAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeVisibleTypeAnnotations) {}
 
+
+        [[nodiscard]]
         uint16_t annotationCount() const { return readAsU2(); }
     };
 
@@ -257,6 +321,8 @@ namespace javac::bc
         explicit RuntimeInvisibleTypeAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeInvisibleTypeAnnotations) {}
 
+
+        [[nodiscard]]
         uint16_t annotationCount() const { return readAsU2(); }
     };
 
@@ -265,6 +331,8 @@ namespace javac::bc
         explicit MethodParametersAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::MethodParameters) {}
 
+
+        [[nodiscard]]
         uint8_t parameterCount() const { return readAsU1(); }
     };
 
@@ -273,8 +341,14 @@ namespace javac::bc
         explicit ModuleAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Module) {}
 
+
+        [[nodiscard]]
         uint16_t moduleNameIndex() const { return readAsU2(); }
+
+        [[nodiscard]]
         uint16_t moduleFlags() const { return readAsU2(2); }
+
+        [[nodiscard]]
         uint16_t moduleVersionIndex() const { return readAsU2(4); }
     };
 
@@ -283,6 +357,8 @@ namespace javac::bc
         explicit ModulePackagesAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::ModulePackages) {}
 
+
+        [[nodiscard]]
         uint16_t packageCount() const { return readAsU2(); }
     };
 
@@ -291,6 +367,8 @@ namespace javac::bc
         explicit ModuleMainClassAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::ModuleMainClass) {}
 
+
+        [[nodiscard]]
         uint16_t mainClassIndex() const { return readAsU2(); }
     };
 
@@ -299,6 +377,8 @@ namespace javac::bc
         explicit NestHostAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::NestHost) {}
 
+
+        [[nodiscard]]
         uint16_t hostClassIndex() const { return readAsU2(); }
     };
 
@@ -307,6 +387,8 @@ namespace javac::bc
         explicit NestMembersAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::NestMembers) {}
 
+
+        [[nodiscard]]
         uint16_t classCount() const { return readAsU2(); }
     };
 
@@ -315,6 +397,8 @@ namespace javac::bc
         explicit RecordAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Record) {}
 
+
+        [[nodiscard]]
         uint16_t componentCount() const { return readAsU2(); }
     };
 
@@ -323,6 +407,8 @@ namespace javac::bc
         explicit PermittedSubclassesAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::PermittedSubclasses) {}
 
+
+        [[nodiscard]]
         uint16_t classCount() const { return readAsU2(); }
     };
 }

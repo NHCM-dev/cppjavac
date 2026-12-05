@@ -3,8 +3,3 @@
 //
 
 #include "BytecodeDef.h"
-
-namespace javac::bc
-{
-
-} // javac
