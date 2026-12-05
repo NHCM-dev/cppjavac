@@ -85,19 +85,10 @@ namespace javac::bc
 
     AttributeInfo ClassFileReader::readAttribute()
     {
-        AttributeInfo result;
-
-        result.nameIndex = reader.readU2();
-
+        const auto nameIndex = reader.readU2();
         const uint32_t length = reader.readU4();
         const std::span<const std::byte> bytes = reader.readBytes(length);
-        result.data.reserve(bytes.size());
-        for (const std::byte byte : bytes)
-        {
-            result.data.push_back(byte);
-        }
-
-        return result;
+        return {nameIndex, ByteArray(bytes.begin(), bytes.end())};
     }
 
     void ClassFileReader::readConstantPool(ClassFile& result)

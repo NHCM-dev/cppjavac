@@ -85,7 +85,15 @@ namespace javac::bc
 
     struct AttributeInfo
     {
-        uint16_t nameIndex;
+        AttributeInfo() = default;
+        AttributeInfo(uint16_t nameIndex, ByteArray payload)
+            : nameIndex(nameIndex), data(std::move(payload)) {}
+        virtual ~AttributeInfo() = default;
+
+        [[nodiscard]] const ByteArray& bytes() const noexcept { return data; }
+
+        uint16_t nameIndex = 0;
+    protected:
         ByteArray data;
     };
 

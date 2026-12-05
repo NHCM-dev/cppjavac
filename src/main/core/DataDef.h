@@ -21,6 +21,12 @@ namespace fs = std::filesystem;
 using ByteArray = std::vector<std::byte>;
 
 template<typename T>
+constexpr std::byte castbyte(T& value)
+{
+    return static_cast<std::byte>(value);
+}
+
+template<typename T>
 constexpr std::remove_reference_t<T>&& smove(T&& value) noexcept
 {
     return static_cast<std::remove_reference_t<T>&&>(value);
