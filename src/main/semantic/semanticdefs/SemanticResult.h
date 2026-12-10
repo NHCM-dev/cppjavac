@@ -97,6 +97,8 @@ namespace javac::semantic
         std::unordered_map<ustr, SymbolId> packages;
         // Key: Class canonical name, Value: TypeRecord
         std::unordered_map<ustr, SymbolId> classes;
+        // JVM internal name (p/Outer$Inner) to its external type symbol.
+        std::unordered_map<ustr, SymbolId> externalTypes;
 
         std::unordered_map<const ast::ASTNode*, SymbolId> declarations; // Use individual declarators for int a, b.
         std::unordered_map<const ast::ASTNode*, SymbolId> references; // A name use resolved to one symbol.

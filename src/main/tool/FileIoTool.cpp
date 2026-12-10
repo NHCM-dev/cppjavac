@@ -5,7 +5,11 @@
 #include "FileIoTool.h"
 
 #include <fstream>
+#include <limits>
+#include <memory>
 #include <span>
+#include <stdexcept>
+#include <miniz.h>
 
 namespace
 {
@@ -51,6 +55,38 @@ std::vector<std::byte> FileIOTool::readBytes(const Path& path)
         result.insert(result.end(), bytes.begin(), bytes.end());
     });
     return result;
+}
+
+opt<ByteArray> FileIOTool::readZipEntry(const Path& path, const std::string& entryName)
+{
+    const ByteArray archive = readBytes(path);
+    mz_zip_archive zip{};
+    if (!mz_zip_reader_init_mem(&zip, archive.data(), archive.size(), 0))
+    {
+        throw std::runtime_error("Cannot read ZIP: " + path.string());
+    }
+    const std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> reader(
+        &zip, mz_zip_reader_end);
+
+    const int index = mz_zip_reader_locate_file(&zip, entryName.c_str(), nullptr, MZ_ZIP_FLAG_CASE_SENSITIVE);
+    if (index < 0)
+    {
+        return std::nullopt;
+    }
+
+    mz_zip_archive_file_stat entry{};
+    if (!mz_zip_reader_file_stat(&zip, index, &entry)
+        || entry.m_uncomp_size > std::numeric_limits<std::size_t>::max())
+    {
+        throw std::runtime_error("Cannot read ZIP entry " + entryName + " in " + path.string());
+    }
+
+    ByteArray bytes(entry.m_uncomp_size);
+    if (!mz_zip_reader_extract_to_mem(&zip, index, bytes.data(), bytes.size(), 0))
+    {
+        throw std::runtime_error("Cannot extract ZIP entry " + entryName + " in " + path.string());
+    }
+    return bytes;
 }
 
 int FileIOTool::writeFile(const Path& path, const std::vector<std::byte>& bytes)

@@ -4,6 +4,8 @@
 
 #include "ClassFileDef.h"
 
+#include "main/tool/HexReader.h"
+
 namespace javac::bc
 {
     namespace
@@ -73,21 +75,26 @@ namespace javac::bc
         return collectFlags(flags, knownFlags);
     }
 
-    opt<ustr_view> FieldInfo::getName(ClassFile& classFile) const
+    opt<ustr_view> FieldInfo::getName(const ClassFile& classFile) const
     {
         return classFile.utf8At(this->nameIndex);
     }
-    opt<ustr_view> FieldInfo::getDescriptor(ClassFile& classFile) const
+    opt<ustr_view> FieldInfo::getDescriptor(const ClassFile& classFile) const
     {
         return classFile.utf8At(this->descriptorIndex);
     }
-    opt<ustr_view> MethodInfo::getName(ClassFile& classFile) const
+    opt<ustr_view> MethodInfo::getName(const ClassFile& classFile) const
     {
         return classFile.utf8At(this->nameIndex);
     }
-    opt<ustr_view> MethodInfo::getDescriptor(ClassFile& classFile) const
+    opt<ustr_view> MethodInfo::getDescriptor(const ClassFile& classFile) const
     {
         return classFile.utf8At(this->descriptorIndex);
+    }
+
+    bool hasFlag(uint16_t flags, InnerClassAccessFlag flag)
+    {
+        return (flags & static_cast<uint16_t>(flag)) != 0;
     }
 
     bool hasFlag(uint16_t flags, FieldAccessFlag flag)
@@ -147,14 +154,14 @@ namespace javac::bc
 
     opt<ustr_view> getThisClass(ClassFile& classFile)
     {
-        return classFile.utf8At(classFile.constantAt<ClassConstantPoolObj>(classFile.thisClass)->nameIndex);
+        return classFile.getClassName();
     }
 
     opt<ustr_view> getSuperClass(ClassFile& classFile)
     {
         if (classFile.superClass != 0)
         {
-            return classFile.utf8At(classFile.constantAt<ClassConstantPoolObj>(classFile.superClass)->nameIndex);
+            return classFile.getSuperClassName();
         }
         return OBJECT_CLASS;
     }
@@ -162,6 +169,131 @@ namespace javac::bc
     std::vector<ClassAccessFlag> getClassFlags(ClassFile& classFile)
     {
         return getClassFlags(classFile.accessFlags);
+    }
+
+    bool ClassFile::hasAccessFlag(ClassAccessFlag flag) const
+    {
+        return hasFlag(accessFlags, flag);
+    }
+
+    bool ClassFile::isInterface() const { return hasAccessFlag(ClassAccessFlag::INTERFACE); }
+    bool ClassFile::isAnnotation() const { return hasAccessFlag(ClassAccessFlag::ANNOTATION); }
+    bool ClassFile::isEnum() const { return hasAccessFlag(ClassAccessFlag::ENUM); }
+    bool ClassFile::isModule() const { return hasAccessFlag(ClassAccessFlag::MODULE); }
+    bool ClassFile::isRecord() const noexcept { return findAttribute(u"Record") != nullptr; }
+
+    opt<ustr_view> ClassFile::getClassName() const noexcept
+    {
+        return classNameAt(thisClass);
+    }
+
+    opt<ustr_view> ClassFile::getSuperClassName() const noexcept
+    {
+        return classNameAt(superClass);
+    }
+
+    opt<ustr_view> ClassFile::getPackageName() const noexcept
+    {
+        const auto name = getClassName();
+        if (!name)
+        {
+            return std::nullopt;
+        }
+
+        const auto separator = name->rfind(u'/');
+        return separator == ustr_view::npos ? name->substr(0, 0) : name->substr(0, separator);
+    }
+
+    opt<ustr_view> ClassFile::getSimpleClassName() const noexcept
+    {
+        const auto name = getClassName();
+        if (!name)
+        {
+            return std::nullopt;
+        }
+
+        const auto separator = name->rfind(u'/');
+        return separator == ustr_view::npos ? *name : name->substr(separator + 1);
+    }
+
+    opt<ClassFile::InnerClassInfo> ClassFile::getInnerClassInfo() const
+    {
+        const auto name = getClassName();
+        const auto* attribute = findAttribute(u"InnerClasses");
+        if (!name || !attribute)
+        {
+            return std::nullopt;
+        }
+
+        HexReader reader(attribute->bytes());
+        const auto count = reader.readU2();
+        for (uint16_t i = 0; i < count; ++i)
+        {
+            const auto innerIndex = reader.readU2();
+            const auto outerIndex = reader.readU2();
+            const auto nameIndex = reader.readU2();
+            const auto flags = reader.readU2();
+            if (classNameAt(innerIndex) == name)
+            {
+                return InnerClassInfo{
+                    .outerName = classNameAt(outerIndex),
+                    .simpleName = utf8At(nameIndex),
+                    .accessFlags = flags
+                };
+            }
+        }
+        return std::nullopt;
+    }
+
+    opt<ustr_view> ClassFile::interfaceNameAt(std::size_t index) const noexcept
+    {
+        if (index >= interfaces.size())
+        {
+            return std::nullopt;
+        }
+        return classNameAt(interfaces[index]);
+    }
+
+    const FieldInfo* ClassFile::findField(ustr_view name, ustr_view descriptor) const
+    {
+        for (const auto& field : fields)
+        {
+            if (field.getName(*this) == name && field.getDescriptor(*this) == descriptor)
+            {
+                return &field;
+            }
+        }
+        return nullptr;
+    }
+
+    const MethodInfo* ClassFile::findMethod(ustr_view name, ustr_view descriptor) const
+    {
+        for (const auto& method : methods)
+        {
+            if (method.getName(*this) == name && method.getDescriptor(*this) == descriptor)
+            {
+                return &method;
+            }
+        }
+        return nullptr;
+    }
+
+    const AttributeInfo* ClassFile::findAttribute(ustr_view name) const noexcept
+    {
+        return findAttribute(attributes, name);
+    }
+
+    const AttributeInfo* ClassFile::findAttribute(
+        std::span<const AttributeInfo> entries, ustr_view name) const noexcept
+    {
+        for (const auto& attribute : entries)
+        {
+            if (utf8At(attribute.nameIndex) == name)
+            {
+                return &attribute;
+            }
+        }
+        return nullptr;
     }
 
     const ConstantPoolObj* ClassFile::constantAt(std::size_t index) const noexcept

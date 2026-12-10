@@ -239,9 +239,9 @@ std::string ClassFileRenderTool::render(const Path& path, const javac::bc::Class
         << "  flags: ";
     renderFlags(out, file.accessFlags, file.getFlags());
     out << "\n  this_class: ";
-    renderReference(out, file.thisClass, file.classNameAt(file.thisClass));
+    renderReference(out, file.thisClass, file.getClassName());
     out << "\n  super_class: ";
-    renderReference(out, file.superClass, file.classNameAt(file.superClass));
+    renderReference(out, file.superClass, file.getSuperClassName());
     out << "\nConstant pool (" << file.constantPoolCount << " slots)\n";
     for (std::size_t index = 1; index <= file.constantPool.size(); ++index)
     {

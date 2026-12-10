@@ -20,6 +20,9 @@ public:
     // Reads the entire file as raw bytes. Throws std::ios_base::failure on I/O errors.
     static std::vector<std::byte> readBytes(const Path& path);
 
+    // Reads an exact ZIP entry name. Returns nullopt when the entry is missing.
+    static opt<ByteArray> readZipEntry(const Path& path, const std::string& entryName);
+
     /**
      * Write bytes to a file, creating missing parent directories and overwriting existing contents.
      * @param path path of file to write

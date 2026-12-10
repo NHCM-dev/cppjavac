@@ -4,6 +4,7 @@
 
 #include "SemanticAnalyzer.h"
 
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -168,6 +169,23 @@ namespace javac::semantic
         return id;
     }
 
+    void SemanticAnalyzer::checkDuplicateDeclaration(const std::vector<ScopeEntry>& entries,
+        SourceUnitId unitId, opt<SourceRange> range)
+    {
+        if (entries.size() <= 1)
+        {
+            return;
+        }
+
+        std::vector<SymbolId> conflicts;
+        conflicts.reserve(entries.size());
+        for (const auto& entry : entries)
+        {
+            conflicts.push_back(entry.symbol);
+        }
+        noticeError(SemanticErrorKind::DuplicateDeclaration, unitId, range, conflicts);
+    }
+
     SymbolTable& SemanticAnalyzer::symbols()
     {
         return result.symbols;
@@ -241,7 +259,18 @@ namespace javac::semantic
         return entry == result.classes.end() ? SymbolId::Invalid : entry->second;
     }
 
-    TypeDeclarationKind SemanticAnalyzer::typeDeclarationKind(const ast::TypeDecl& declaration) const
+    SymbolId SemanticAnalyzer::findExternalType(ustr_view internalName) const
+    {
+        const auto entry = result.externalTypes.find(ustr(internalName));
+        return entry == result.externalTypes.end() ? SymbolId::Invalid : entry->second;
+    }
+
+    SymbolId SemanticAnalyzer::addExternalType(ustr_view internalName, SymbolId id)
+    {
+        return result.externalTypes.try_emplace(ustr(internalName), id).first->second;
+    }
+
+    TypeDeclarationKind SemanticAnalyzer::typeDeclarationKind(const ast::TypeDecl& declaration)
     {
         if (dynamic_cast<const ast::ClassDecl*>(&declaration))
             return TypeDeclarationKind::Class;
@@ -300,17 +329,34 @@ namespace javac::semantic
         queryScope(typeScope).owner = typeId;
         result.introducedScopes.emplace(&declaration, typeScope);
         result.classes.try_emplace(queryAsTypeSymbol(typeId).canonicalName, typeId);
+        sourceTypesByBinaryName.try_emplace(queryAsTypeSymbol(typeId).binaryName, typeId);
 
-        const auto& entries = names.at(declaration.name);
-        if (entries.size() > 1)
+        checkDuplicateDeclaration(names.at(declaration.name), unitId, declaration.range);
+
+        std::span<const ast::GenericParameter> parameters;
+        if (const auto* classNode = dynamic_cast<const ast::ClassDecl*>(&declaration))
         {
-            std::vector<SymbolId> conflicts;
-            conflicts.reserve(entries.size());
-            for (const auto& entry : entries)
-            {
-                conflicts.push_back(entry.symbol);
-            }
-            noticeError(SemanticErrorKind::DuplicateDeclaration, unitId, declaration.range, conflicts);
+            parameters = classNode->typeParameters;
+        } else if (const auto* interfaceNode = dynamic_cast<const ast::InterfaceDecl*>(&declaration))
+        {
+            parameters = interfaceNode->typeParameters;
+        } else if (const auto* recordNode = dynamic_cast<const ast::RecordDecl*>(&declaration))
+        {
+            parameters = recordNode->typeParameters;
+        }
+
+        auto& typeParameters = queryAsTypeSymbol(typeId).typeParameters;
+        auto& typeNames = queryScope(typeScope).types;
+        for (const auto& parameter : parameters)
+        {
+            const SymbolId parameterId = addDeclaration(typeNames, parameter, SymbolRecord{
+                .name = parameter.name,
+                .owner = typeId,
+                .origin = SourceDeclaration{.unit = unitId, .node = &parameter},
+                .data = TypeParameterSymbol{}
+            });
+            typeParameters.push_back(parameterId);
+            checkDuplicateDeclaration(typeNames.at(parameter.name), unitId, parameter.range);
         }
         return typeId;
     }

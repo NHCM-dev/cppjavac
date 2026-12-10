@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -47,6 +48,15 @@ namespace javac::bc
 
     bool hasFlag(uint16_t flags, ClassAccessFlag flag);
     std::vector<ClassAccessFlag> getClassFlags(uint16_t flags);
+
+    enum class InnerClassAccessFlag : uint16_t
+    {
+        PRIVATE   = 0x0002,
+        PROTECTED = 0x0004,
+        STATIC    = 0x0008
+    };
+
+    bool hasFlag(uint16_t flags, InnerClassAccessFlag flag);
 
     enum class FieldAccessFlag : uint16_t
     {
@@ -105,8 +115,8 @@ namespace javac::bc
         uint16_t attributesCount;
         std::vector<AttributeInfo> attributes;
 
-        opt<ustr_view> getName(ClassFile& classFile) const;
-        opt<ustr_view> getDescriptor(ClassFile& classFile) const;
+        opt<ustr_view> getName(const ClassFile& classFile) const;
+        opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
         [[nodiscard]] std::vector<FieldAccessFlag> getFlags() const
         {
             return getFieldFlags(accessFlags);
@@ -121,8 +131,8 @@ namespace javac::bc
         uint16_t attributesCount;
         std::vector<AttributeInfo> attributes;
 
-        opt<ustr_view> getName(ClassFile& classFile) const;
-        opt<ustr_view> getDescriptor(ClassFile& classFile) const;
+        opt<ustr_view> getName(const ClassFile& classFile) const;
+        opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
         [[nodiscard]] std::vector<MethodAccessFlag> getFlags() const
         {
             return getMethodFlags(accessFlags);
@@ -135,6 +145,13 @@ namespace javac::bc
         {
             ustr_view name;
             ustr_view descriptor;
+        };
+
+        struct InnerClassInfo
+        {
+            opt<ustr_view> outerName;
+            opt<ustr_view> simpleName;
+            uint16_t accessFlags;
         };
 
         uint16_t minorVersion;
@@ -157,7 +174,31 @@ namespace javac::bc
         uint16_t attributeCount;
         std::vector<AttributeInfo> attributes;
 
-        // All lookups take a one-based JVM index. Missing entries return nullptr.
+        [[nodiscard]] bool hasAccessFlag(ClassAccessFlag flag) const;
+        [[nodiscard]] bool isInterface() const;
+        [[nodiscard]] bool isAnnotation() const;
+        [[nodiscard]] bool isEnum() const;
+        [[nodiscard]] bool isModule() const;
+        [[nodiscard]] bool isRecord() const noexcept;
+
+        // Names use JVM internal spelling. Views borrow from the constant pool.
+        [[nodiscard]] opt<ustr_view> getClassName() const noexcept;
+        [[nodiscard]] opt<ustr_view> getSuperClassName() const noexcept;
+        [[nodiscard]] opt<ustr_view> getPackageName() const noexcept;
+        // Unqualified binary name, e.g. Outer$Inner.
+        [[nodiscard]] opt<ustr_view> getSimpleClassName() const noexcept;
+        // Resolves the InnerClasses entry for this class, if present.
+        [[nodiscard]] opt<InnerClassInfo> getInnerClassInfo() const;
+        // Interface positions are zero-based.
+        [[nodiscard]] opt<ustr_view> interfaceNameAt(std::size_t index) const noexcept;
+
+        [[nodiscard]] const FieldInfo* findField(ustr_view name, ustr_view descriptor) const;
+        [[nodiscard]] const MethodInfo* findMethod(ustr_view name, ustr_view descriptor) const;
+        [[nodiscard]] const AttributeInfo* findAttribute(ustr_view name) const noexcept;
+        [[nodiscard]] const AttributeInfo* findAttribute(
+            std::span<const AttributeInfo> entries, ustr_view name) const noexcept;
+
+        // Constant pool lookups take a one-based JVM index.
 
         [[nodiscard]] std::vector<ClassAccessFlag> getFlags() const
         {

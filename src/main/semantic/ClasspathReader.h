@@ -6,19 +6,27 @@
 #define CPPJAVAC_CLASSPATHREADER_H
 #include <expected>
 
+#include "main/bytecode/defs/ClassFileDef.h"
 #include "main/core/DataDef.h"
 #include "main/core/def/UnicodeString.h"
-#include "semanticdefs/TypesDef.h"
 
 namespace javac::semantic
 {
-    struct ClassLoadError;
+    struct LocatedClassFile
+    {
+        Path path;
+        bc::ClassFile file;
+    };
 
     class ClasspathReader
     {
+        std::vector<Path> classpaths;
     public:
-        static std::expected<SymbolId, ClassLoadError> loadClassFile(Path path);
-        static std::expected<SymbolId, ClassLoadError> loadClass(ustr_view internalName);
+
+        ClasspathReader(const std::vector<Path>& classpaths);
+
+        // Returns nullptr if the class is not found.
+        uptr<LocatedClassFile> readClass(ustr_view internalName);
     };
 } // javac
 

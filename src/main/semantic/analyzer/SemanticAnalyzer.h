@@ -7,14 +7,20 @@
 
 #include "main/ast/astdefs/Declarations.h"
 #include "main/ast/parser/Parser.h"
+#include "main/semantic/ClasspathReader.h"
 #include "main/semantic/semanticdefs/SemanticResult.h"
 
 namespace javac::semantic
 {
+    inline constexpr ustr_view OBJECT = u"java.lang.Object";
+    inline constexpr ustr_view ENUM = u"java.lang.Enum";
+    inline constexpr ustr_view RECORD = u"java.lang.Record";
+
     class SemanticAnalyzer
     {
         const std::map<Path, ast::ParserResult>& parserResults;
-        const std::vector<Path>& classPaths;
+        ClasspathReader classpathReader;
+        std::unordered_map<ustr, SymbolId> sourceTypesByBinaryName;
 
         SemanticResult result = {};
 
@@ -70,9 +76,11 @@ namespace javac::semantic
         ScopeRecord& packageScope(SymbolId packageId);
         SymbolId getOrAddPackage(const ustr& name, SymbolOrigin origin = {});
         SymbolId addDeclaration(ScopeNames& names, const ast::ASTNode& declaration, SymbolRecord symbol);
+        void checkDuplicateDeclaration(const std::vector<ScopeEntry>& entries,
+            SourceUnitId unitId, opt<SourceRange> range);
         SymbolId addTypeDeclaration(ScopeNames& names, const ast::TypeDecl& declaration,
             SourceUnitId unitId, SymbolId owner, ScopeId parentScope, TypeSymbol type);
-        TypeDeclarationKind typeDeclarationKind(const ast::TypeDecl& declaration) const;
+        static TypeDeclarationKind typeDeclarationKind(const ast::TypeDecl& declaration) ;
         TypeId typePrimitive(PrimitiveType type);
 
         SymbolTable& symbols();
@@ -93,6 +101,8 @@ namespace javac::semantic
         LabelSymbol& queryAsLabelSymbol(SymbolId id);
 
         SymbolId findTypeByCanonicalName(ustr_view canonicalName) const;
+        SymbolId findExternalType(ustr_view internalName) const;
+        SymbolId addExternalType(ustr_view internalName, SymbolId id);
 
         std::unordered_map<SourceUnitId, SourceUnit>& sourceUnits();
         std::unordered_map<ustr, SymbolId>& packages();
@@ -104,12 +114,14 @@ namespace javac::semantic
 
         void readSourceUnits();
         void readPackages(SourceUnitId sourceUnitId);
-        void readImports(SourceUnitId sourceUnitId);
         void readTopLevelTypes(SourceUnitId sourceUnitId);
+        void readImports(SourceUnitId sourceUnitId);
+        void readTypeHeaders(SourceUnitId unitId);
+        void resolveTypeHeader(const ast::TypeDecl& declaration, SourceUnitId unitId);
 
-
-
+        SymbolId loadExternalType(ustr_view internalName);
         SymbolId resolveTypeSymbol(ustr_view canonicalName, SourceUnitId unitId);
+        std::vector<SymbolId> findSimpleTypeSymbols(const ustr& name, SourceUnitId unitId, ScopeId scope);
         TypeId resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId, ScopeId scopeId);
 
         // Only declares a top level type and its member classes, does not process like inherit analyze or class resolve
