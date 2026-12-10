@@ -4,10 +4,76 @@
 
 #include "SemanticAnalyzer.h"
 
+#include <stdexcept>
 #include <utility>
 
 namespace javac::semantic
 {
+    TypeId SemanticAnalyzer::typeVoid()
+    {
+        if (voidTypeId != TypeId::Invalid)
+            return voidTypeId;
+        voidTypeId = addType(SpecialType::Void);
+        return voidTypeId;
+    }
+
+    TypeId SemanticAnalyzer::typeBoolean()
+    {
+        if (booleanTypeId != TypeId::Invalid)
+            return booleanTypeId;
+        booleanTypeId = addType(PrimitiveType::Boolean);
+        return booleanTypeId;
+    }
+    TypeId SemanticAnalyzer::typeChar()
+    {
+        if (charTypeId != TypeId::Invalid)
+            return charTypeId;
+        charTypeId = addType(PrimitiveType::Char);
+        return charTypeId;
+    }
+    TypeId SemanticAnalyzer::typeByte()
+    {
+        if (byteTypeId != TypeId::Invalid)
+            return byteTypeId;
+        byteTypeId = addType(PrimitiveType::Byte);
+        return byteTypeId;
+    }
+    TypeId SemanticAnalyzer::typeShort()
+    {
+        if (shortTypeId != TypeId::Invalid)
+            return shortTypeId;
+        shortTypeId = addType(PrimitiveType::Short);
+        return shortTypeId;
+    }
+    TypeId SemanticAnalyzer::typeInt()
+    {
+        if (intTypeId != TypeId::Invalid)
+            return intTypeId;
+        intTypeId = addType(PrimitiveType::Int);
+        return intTypeId;
+    }
+    TypeId SemanticAnalyzer::typeLong()
+    {
+        if (longTypeId != TypeId::Invalid)
+            return longTypeId;
+        longTypeId = addType(PrimitiveType::Long);
+        return longTypeId;
+    }
+    TypeId SemanticAnalyzer::typeFloat()
+    {
+        if (floatTypeId != TypeId::Invalid)
+            return floatTypeId;
+        floatTypeId = addType(PrimitiveType::Float);
+        return floatTypeId;
+    }
+    TypeId SemanticAnalyzer::typeDouble()
+    {
+        if (doubleTypeId != TypeId::Invalid)
+            return doubleTypeId;
+        doubleTypeId = addType(PrimitiveType::Double);
+        return doubleTypeId;
+    }
+
     SourceUnitId SemanticAnalyzer::nextSourceUnitId()
     {
         return SourceUnitId{++sourceUnitIdCounter};
@@ -55,9 +121,11 @@ namespace javac::semantic
         return id;
     }
 
-    SourceUnit& SemanticAnalyzer::sourceUnit(SourceUnitId id)
+    TypeId SemanticAnalyzer::addType(TypeRecord type)
     {
-        return sourceUnits().at(id);
+        const auto id = nextTypeId();
+        types().emplace(id, smove(type));
+        return id;
     }
 
     SymbolId SemanticAnalyzer::findPackage(const ustr& name) const
@@ -70,6 +138,25 @@ namespace javac::semantic
     {
         const auto& package = std::get<PackageSymbol>(querySymbol(packageId).data);
         return queryScope(package.memberScope);
+    }
+
+    SymbolId SemanticAnalyzer::getOrAddPackage(const ustr& name, SymbolOrigin origin)
+    {
+        const SymbolId existing = findPackage(name);
+        if (existing != SymbolId::Invalid)
+        {
+            return existing;
+        }
+
+        const ScopeId scopeId = addScope(ScopeRecord{.kind = ScopeKind::Package});
+        const SymbolId packageId = addSymbol(SymbolRecord{
+            .name = name,
+            .origin = smove(origin),
+            .data = PackageSymbol{.qualifiedName = name, .memberScope = scopeId}
+        });
+        queryScope(scopeId).owner = packageId;
+        packages().emplace(name, packageId);
+        return packageId;
     }
 
     SymbolId SemanticAnalyzer::addDeclaration(ScopeNames& names, const ast::ASTNode& declaration, SymbolRecord symbol)
@@ -94,6 +181,10 @@ namespace javac::semantic
         return result.types;
     }
 
+    SourceUnit& SemanticAnalyzer::querySourceUnit(SourceUnitId id)
+    {
+        return sourceUnits().at(id);
+    }
     SymbolRecord& SemanticAnalyzer::querySymbol(SymbolId id)
     {
         return symbols().at(id);
@@ -107,6 +198,121 @@ namespace javac::semantic
     TypeRecord& SemanticAnalyzer::queryType(TypeId id)
     {
         return types().at(id);
+    }
+
+    PackageSymbol& SemanticAnalyzer::queryAsPackageSymbol(SymbolId id)
+    {
+        return std::get<PackageSymbol>(querySymbol(id).data);
+    }
+
+    TypeSymbol& SemanticAnalyzer::queryAsTypeSymbol(SymbolId id)
+    {
+        return std::get<TypeSymbol>(querySymbol(id).data);
+    }
+
+    ModuleSymbol& SemanticAnalyzer::queryAsModuleSymbol(SymbolId id)
+    {
+        return std::get<ModuleSymbol>(querySymbol(id).data);
+    }
+
+    TypeParameterSymbol& SemanticAnalyzer::queryAsTypeParameterSymbol(SymbolId id)
+    {
+        return std::get<TypeParameterSymbol>(querySymbol(id).data);
+    }
+
+    VariableSymbol& SemanticAnalyzer::queryAsVariableSymbol(SymbolId id)
+    {
+        return std::get<VariableSymbol>(querySymbol(id).data);
+    }
+
+    ExecutableSymbol& SemanticAnalyzer::queryAsExecutableSymbol(SymbolId id)
+    {
+        return std::get<ExecutableSymbol>(querySymbol(id).data);
+    }
+
+    LabelSymbol& SemanticAnalyzer::queryAsLabelSymbol(SymbolId id)
+    {
+        return std::get<LabelSymbol>(querySymbol(id).data);
+    }
+
+    SymbolId SemanticAnalyzer::findTypeByCanonicalName(ustr_view canonicalName) const
+    {
+        const auto entry = result.classes.find(ustr(canonicalName));
+        return entry == result.classes.end() ? SymbolId::Invalid : entry->second;
+    }
+
+    TypeDeclarationKind SemanticAnalyzer::typeDeclarationKind(const ast::TypeDecl& declaration) const
+    {
+        if (dynamic_cast<const ast::ClassDecl*>(&declaration))
+            return TypeDeclarationKind::Class;
+        if (dynamic_cast<const ast::InterfaceDecl*>(&declaration))
+            return TypeDeclarationKind::Interface;
+        if (dynamic_cast<const ast::AnnotationDecl*>(&declaration))
+            return TypeDeclarationKind::Annotation;
+        if (dynamic_cast<const ast::EnumDecl*>(&declaration))
+            return TypeDeclarationKind::Enum;
+        if (dynamic_cast<const ast::RecordDecl*>(&declaration))
+            return TypeDeclarationKind::Record;
+        throw std::logic_error("Unknown type declaration kind");
+    }
+
+    TypeId SemanticAnalyzer::typePrimitive(PrimitiveType type)
+    {
+        switch (type)
+        {
+            case PrimitiveType::Boolean: return typeBoolean();
+            case PrimitiveType::Char: return typeChar();
+            case PrimitiveType::Byte: return typeByte();
+            case PrimitiveType::Short: return typeShort();
+            case PrimitiveType::Int: return typeInt();
+            case PrimitiveType::Long: return typeLong();
+            case PrimitiveType::Float: return typeFloat();
+            case PrimitiveType::Double: return typeDouble();
+        }
+        return TypeId::Invalid;
+    }
+
+    SymbolId SemanticAnalyzer::addTypeDeclaration(ScopeNames& names, const ast::TypeDecl& declaration,
+        SourceUnitId unitId, SymbolId owner, ScopeId parentScope, TypeSymbol type)
+    {
+        type.kind = typeDeclarationKind(declaration);
+        const ScopeId typeScope = addScope(ScopeRecord{
+            .kind = ScopeKind::Type,
+            .parent = parentScope
+        });
+        type.memberScope = typeScope;
+
+        SymbolRecord symbol{
+            .name = declaration.name,
+            .owner = owner,
+            .origin = SourceDeclaration{.unit = unitId, .node = &declaration},
+            .data = smove(type)
+        };
+        for (const auto& modifier : declaration.modifiers)
+        {
+            if (modifier.flagType)
+            {
+                symbol.modifiers.push_back(*modifier.flagType);
+            }
+        }
+
+        const SymbolId typeId = addDeclaration(names, declaration, smove(symbol));
+        queryScope(typeScope).owner = typeId;
+        result.introducedScopes.emplace(&declaration, typeScope);
+        result.classes.try_emplace(queryAsTypeSymbol(typeId).canonicalName, typeId);
+
+        const auto& entries = names.at(declaration.name);
+        if (entries.size() > 1)
+        {
+            std::vector<SymbolId> conflicts;
+            conflicts.reserve(entries.size());
+            for (const auto& entry : entries)
+            {
+                conflicts.push_back(entry.symbol);
+            }
+            noticeError(SemanticErrorKind::DuplicateDeclaration, unitId, declaration.range, conflicts);
+        }
+        return typeId;
     }
 
     std::unordered_map<SourceUnitId, SourceUnit>& SemanticAnalyzer::sourceUnits()

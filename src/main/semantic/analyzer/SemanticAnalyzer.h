@@ -27,6 +27,29 @@ namespace javac::semantic
         uint32_t symbolIdCounter = 0;
         SymbolId nextSymbolId();
 
+
+
+        TypeId voidTypeId = TypeId::Invalid;
+        TypeId typeVoid();
+
+        TypeId booleanTypeId = TypeId::Invalid;
+        TypeId typeBoolean();
+        TypeId charTypeId = TypeId::Invalid;
+        TypeId typeChar();
+        TypeId byteTypeId = TypeId::Invalid;
+        TypeId typeByte();
+        TypeId shortTypeId = TypeId::Invalid;
+        TypeId typeShort();
+        TypeId intTypeId = TypeId::Invalid;
+        TypeId typeInt();
+        TypeId longTypeId = TypeId::Invalid;
+        TypeId typeLong();
+        TypeId floatTypeId = TypeId::Invalid;
+        TypeId typeFloat();
+        TypeId doubleTypeId = TypeId::Invalid;
+        TypeId typeDouble();
+
+
         // === Basic tools ===
 
         void noticeError(
@@ -38,21 +61,38 @@ namespace javac::semantic
         SourceUnitId addSourceUnit(SourceUnit unit);
         SymbolId addSymbol(SymbolRecord symbol);
         ScopeId addScope(ScopeRecord scope);
+        TypeId addType(TypeRecord type);
 
-        SourceUnit& sourceUnit(SourceUnitId id);
+
         // Return Invalid if this package has not been registered.
         [[nodiscard]]
         SymbolId findPackage(const ustr& name) const;
         ScopeRecord& packageScope(SymbolId packageId);
+        SymbolId getOrAddPackage(const ustr& name, SymbolOrigin origin = {});
         SymbolId addDeclaration(ScopeNames& names, const ast::ASTNode& declaration, SymbolRecord symbol);
+        SymbolId addTypeDeclaration(ScopeNames& names, const ast::TypeDecl& declaration,
+            SourceUnitId unitId, SymbolId owner, ScopeId parentScope, TypeSymbol type);
+        TypeDeclarationKind typeDeclarationKind(const ast::TypeDecl& declaration) const;
+        TypeId typePrimitive(PrimitiveType type);
 
         SymbolTable& symbols();
         ScopeTable& scopes();
         TypeTable& types();
 
+        SourceUnit& querySourceUnit(SourceUnitId id);
         SymbolRecord& querySymbol(SymbolId id);
         ScopeRecord& queryScope(ScopeId id);
         TypeRecord& queryType(TypeId id);
+
+        PackageSymbol& queryAsPackageSymbol(SymbolId id);
+        TypeSymbol& queryAsTypeSymbol(SymbolId id);
+        ModuleSymbol& queryAsModuleSymbol(SymbolId id);
+        TypeParameterSymbol& queryAsTypeParameterSymbol(SymbolId id);
+        VariableSymbol& queryAsVariableSymbol(SymbolId id);
+        ExecutableSymbol& queryAsExecutableSymbol(SymbolId id);
+        LabelSymbol& queryAsLabelSymbol(SymbolId id);
+
+        SymbolId findTypeByCanonicalName(ustr_view canonicalName) const;
 
         std::unordered_map<SourceUnitId, SourceUnit>& sourceUnits();
         std::unordered_map<ustr, SymbolId>& packages();
@@ -62,20 +102,19 @@ namespace javac::semantic
 
 
 
-        std::vector<SourceUnitId> readSourceUnits();
+        void readSourceUnits();
         void readPackages(SourceUnitId sourceUnitId);
+        void readImports(SourceUnitId sourceUnitId);
         void readTopLevelTypes(SourceUnitId sourceUnitId);
 
 
 
+        SymbolId resolveTypeSymbol(ustr_view canonicalName, SourceUnitId unitId);
+        TypeId resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId, ScopeId scopeId);
 
-        // Register a top-level declaration. Its owner is the package symbol.
-        SymbolId declareTypeInSource(
-            const ast::TypeDecl& declaration,
-            SourceUnitId unitId,
-            SymbolId owner,
-            ScopeId parentScope);
-
+        // Only declares a top level type and its member classes, does not process like inherit analyze or class resolve
+        SymbolId registerTopLevelType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner, ScopeId parentScope);
+        SymbolId registerMemberType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner);
 
 
 
@@ -86,6 +125,12 @@ namespace javac::semantic
             );
 
         SemanticResult analyze();
+    };
+
+    class ClassFinder
+    {
+    public:
+
     };
 } // javac
 

@@ -97,8 +97,8 @@ namespace javac::semantic
     struct TypeSymbol
     {
         TypeDeclarationKind kind = TypeDeclarationKind::Class;
-        opt<ustr> canonicalName;
-        opt<ustr> binaryName; // Can also identify local and anonymous classes.
+        ustr canonicalName;
+        ustr binaryName; // Can also identify local and anonymous classes.
         ScopeId memberScope = ScopeId::Invalid; // Members declared here; inheritance uses the supertype links.
         std::vector<SymbolId> typeParameters;
         TypeId superclass = TypeId::Invalid;

@@ -9,6 +9,14 @@
 
 namespace jcutils
 {
+    ustr stripSuffix(ustr_view str, ustr_view suffix)
+    {
+        if (str.ends_with(suffix)) {
+            str.remove_suffix(suffix.size());
+        }
+        return ustr{str};
+    }
+
     std::vector<std::string_view> splitLines(std::string_view str)
     {
         std::vector<std::string_view> lines;

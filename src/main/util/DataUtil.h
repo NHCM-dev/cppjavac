@@ -66,6 +66,32 @@ namespace jcutils
         vec.swap(result);
     }
 
+    template<typename CharT>
+    std::basic_string<CharT> join(const std::vector<std::basic_string<CharT>>& parts, std::type_identity_t<std::basic_string_view<CharT>> delimiter)
+    {
+        std::basic_string<CharT> result;
+        for (size_t i = 0; i < parts.size(); ++i)
+        {
+            if (i != 0)
+            {
+                result.append(delimiter);
+            }
+
+            result.append(parts[i]);
+        }
+        return result;
+    }
+
+    template<typename CharT>
+    std::basic_string<CharT> join(
+    const std::vector<std::basic_string<CharT>>& parts,
+    std::type_identity_t<CharT> delimiter)
+    {
+        return join<CharT>(parts, std::basic_string_view<CharT>(&delimiter, 1));
+    }
+
+    ustr stripSuffix(ustr_view str, ustr_view suffix);
+
     std::vector<std::string_view> splitLines(std::string_view str);
 
     std::string toLower(std::string str);
