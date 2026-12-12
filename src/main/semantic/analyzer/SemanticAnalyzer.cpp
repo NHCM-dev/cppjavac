@@ -4,6 +4,7 @@
 
 #include "SemanticAnalyzer.h"
 
+#include <functional>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -296,22 +297,23 @@ namespace javac::semantic
     void SemanticAnalyzer::scanTypeHierarchy(SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits)
     {
         const SourceUnit& unit = querySourceUnit(sourceUnitId);
+
+        const auto readMembers = [&](auto&& self, const ast::Decl* decl) -> void
+        {
+            if (const auto* typeDecl = dynamic_cast<const ast::TypeDecl*>(decl))
+            {
+                SymbolId typeSymbolId = result.declarations.at(typeDecl);
+                dfsCyclicInheritance(typeSymbolId, visits, sourceUnitId, typeDecl->range);
+                for (const auto& memberDecl : typeDecl->members)
+                {
+                    self(self, memberDecl.get());
+                }
+            }
+        };
+
         for (const auto& declaration : unit.tree->decls)
         {
-            checkTypeHierarchy(declaration.get(), sourceUnitId, visits);
-        }
-    }
-
-    void SemanticAnalyzer::checkTypeHierarchy(const ast::Decl* decl, SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits)
-    {
-        if (const auto* typeDecl = dynamic_cast<const ast::TypeDecl*>(decl))
-        {
-            SymbolId typeSymbolId = result.declarations.at(typeDecl);
-            dfsCyclicInheritance(typeSymbolId, visits, sourceUnitId, typeDecl->range);
-            for (const auto& memberDecl : typeDecl->members)
-            {
-                checkTypeHierarchy(memberDecl.get(), sourceUnitId, visits);
-            }
+            readMembers(readMembers, declaration.get());
         }
     }
 
@@ -527,11 +529,67 @@ namespace javac::semantic
     void SemanticAnalyzer::readFields(SourceUnitId unitId)
     {
         const SourceUnit& unit = querySourceUnit(unitId);
+        const auto readMembers = [&](auto&& self, const ast::TypeDecl& declaration) -> void
+        {
+            const SymbolId owner = result.declarations.at(&declaration);
+            for (const auto& member : declaration.members)
+            {
+                if (const auto* field = dynamic_cast<const ast::FieldDecl*>(member.get()))
+                {
+                    registerField(field, unitId, owner);
+                }
+                else if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
+                {
+                    self(self, *nested);
+                }
+            }
+        };
+
         for (const auto& declaration : unit.tree->decls)
         {
-            if (const auto* varDecl = dynamic_cast<ast::VariableDecl*>(declaration.get()))
+            if (const auto* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
             {
-                
+                readMembers(readMembers, *type);
+            }
+        }
+    }
+
+    void SemanticAnalyzer::readMethods(SourceUnitId unitId)
+    {
+        const SourceUnit& unit = querySourceUnit(unitId);
+        const auto readMembers = [&](auto&& self, const ast::TypeDecl& declaration) -> void
+        {
+            const SymbolId owner = result.declarations.at(&declaration);
+            for (const auto& member : declaration.members)
+            {
+                if (const auto* method = dynamic_cast<const ast::MethodDecl*>(member.get()))
+                {
+                    registerMethod(method, unitId, owner);
+                    continue;
+                }
+                if (const auto* constructor = dynamic_cast<const ast::ConstructorDecl*>(member.get()))
+                {
+                    registerMethod(constructor, unitId, owner);
+                    continue;
+                }
+                if (const auto* initializer = dynamic_cast<const ast::InitializerDecl*>(member.get()))
+                {
+                    registerMethod(initializer, unitId, owner);
+                    continue;
+                }
+
+                if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
+                {
+                    self(self, *nested);
+                }
+            }
+        };
+
+        for (const auto& declaration : unit.tree->decls)
+        {
+            if (const auto* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
+            {
+                readMembers(readMembers, *type);
             }
         }
     }
@@ -567,7 +625,14 @@ namespace javac::semantic
         }
         checkSealedHierarchy();
 
-
+        for (const auto& [unitId, unit] : result.sourceUnits)
+        {
+            readFields(unitId);
+        }
+        for (const auto& [unitId, unit] : result.sourceUnits)
+        {
+            readMethods(unitId);
+        }
 
         return result;
     }

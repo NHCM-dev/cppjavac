@@ -1,0 +1,397 @@
+//
+// Created by NHCM on 2026/12/12.
+//
+
+#include "SemanticAnalyzer.h"
+
+namespace javac::semantic
+{
+    void SemanticAnalyzer::registerTopLevelType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner, ScopeId parentScope)
+    {
+        TypeSymbol type;
+
+        PackageSymbol& package = queryAsPackageSymbol(owner);
+        if (package.qualifiedName.empty())
+        {
+            type.canonicalName = typeDecl->name;
+        } else
+        {
+            type.canonicalName = package.qualifiedName + u"." + typeDecl->name;
+        }
+        type.binaryName = type.canonicalName;
+
+        ScopeNames& names = packageScope(owner).types;
+        const SymbolId typeSymbolId = addTypeDeclaration(names, *typeDecl, unitId, owner, parentScope, smove(type));
+
+        for (const auto& member : typeDecl->members)
+        {
+            if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
+            {
+                registerMemberType(nested, unitId, typeSymbolId);
+            }
+        }
+    }
+
+    void SemanticAnalyzer::registerMemberType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner)
+    {
+        TypeSymbol type;
+
+        TypeSymbol& ownerType = queryAsTypeSymbol(owner);
+        type.canonicalName = ownerType.canonicalName + u'.' + typeDecl->name;
+        type.binaryName = ownerType.binaryName + u'$' + typeDecl->name;
+
+        ScopeNames& names = queryScope(ownerType.memberScope).types;
+        const SymbolId typeSymbolId = addTypeDeclaration(names, *typeDecl, unitId, owner, ownerType.memberScope, smove(type));
+
+        for (const auto& member : typeDecl->members)
+        {
+            if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
+            {
+                registerMemberType(nested, unitId, typeSymbolId);
+            }
+        }
+    }
+
+    void SemanticAnalyzer::registerField(const ast::FieldDecl* fieldDecl, SourceUnitId unitId, SymbolId owner)
+    {
+        const TypeSymbol& type = queryAsTypeSymbol(owner);
+        const ScopeId scopeId = type.memberScope;
+        const TypeId baseType = resolveType(fieldDecl->type, unitId, scopeId);
+        ScopeNames& names = queryScope(scopeId).variables;
+
+        std::vector<FlagType> modifiers;
+        for (const auto& modifier : fieldDecl->modifiers)
+        {
+            if (modifier.flagType)
+            {
+                modifiers.push_back(*modifier.flagType);
+            }
+        }
+
+        if (type.kind == TypeDeclarationKind::Interface || type.kind == TypeDeclarationKind::Annotation)
+        {
+            for (const auto flag : {FlagType::Public, FlagType::Static, FlagType::Final})
+            {
+                if (!jcutils::contains(modifiers, flag))
+                {
+                    modifiers.push_back(flag);
+                }
+            }
+        }
+
+        for (const auto& declarator : fieldDecl->declarators)
+        {
+            TypeId fieldType = baseType;
+            if (fieldType != TypeId::Invalid)
+            {
+                for (std::size_t i = 0; i < declarator.dimensions.size(); ++i)
+                {
+                    fieldType = addType(ArrayType{.component = fieldType});
+                }
+            }
+
+            addDeclaration(names, declarator, SymbolRecord{
+                .name = declarator.name,
+                .owner = owner,
+                .origin = SourceDeclaration{.unit = unitId, .node = &declarator},
+                .modifiers = modifiers,
+                .data = VariableSymbol{.kind = VariableKind::Field, .type = fieldType}
+            });
+            checkDuplicateDeclaration(names.at(declarator.name), unitId, declarator.range);
+        }
+    }
+
+    SymbolId SemanticAnalyzer::addExecutable(const ast::Decl& declaration, SourceUnitId unitId,
+        SymbolId owner, const ustr& name, ExecutableKind kind, std::span<const ast::ModifierFlag> writtenModifiers)
+    {
+        const auto& type = queryAsTypeSymbol(owner);
+        SymbolRecord symbol{
+            .name = name,
+            .owner = owner,
+            .origin = SourceDeclaration{.unit = unitId, .node = &declaration},
+            .data = ExecutableSymbol{.kind = kind}
+        };
+        for (const auto& modifier : writtenModifiers)
+        {
+            if (modifier.flagType)
+            {
+                symbol.modifiers.push_back(*modifier.flagType);
+            }
+        }
+
+        auto& modifiers = symbol.modifiers;
+        if (kind == ExecutableKind::Constructor && type.kind == TypeDeclarationKind::Enum
+            && !jcutils::contains(modifiers, FlagType::Private))
+        {
+            modifiers.push_back(FlagType::Private);
+        }
+        if (type.kind == TypeDeclarationKind::Interface || type.kind == TypeDeclarationKind::Annotation)
+        {
+            const bool isPrivate = jcutils::contains(modifiers, FlagType::Private);
+            if (!isPrivate && !jcutils::contains(modifiers, FlagType::Public))
+            {
+                modifiers.push_back(FlagType::Public);
+            }
+            if (!isPrivate && !jcutils::contains(modifiers, FlagType::Static)
+                && !jcutils::contains(modifiers, FlagType::Default)
+                && !jcutils::contains(modifiers, FlagType::Abstract))
+            {
+                modifiers.push_back(FlagType::Abstract);
+            }
+        }
+
+        SymbolId id;
+        if (kind == ExecutableKind::Constructor)
+        {
+            id = addSymbol(smove(symbol));
+            declarations().emplace(&declaration, id);
+            queryAsTypeSymbol(owner).constructors.push_back(id);
+        }
+        else
+        {
+            id = addDeclaration(queryScope(type.memberScope).methods, declaration, smove(symbol));
+        }
+
+        const ScopeId scope = addScope(ScopeRecord{
+            .kind = ScopeKind::Executable,
+            .parent = type.memberScope,
+            .owner = id
+        });
+        result.introducedScopes.emplace(&declaration, scope);
+        return id;
+    }
+
+    void SemanticAnalyzer::resolveExecutableParameters(SymbolId id,
+        std::span<const ast::GenericParameter> typeParameters,
+        std::span<const uptr<ast::ParameterDecl>> parameters,
+        const opt<ast::ReceiverParameter>& receiver, std::span<const ast::TypeNode> thrownTypes)
+    {
+        const auto& origin = std::get<SourceDeclaration>(querySymbol(id).origin);
+        const ScopeId scopeId = result.introducedScopes.at(origin.node);
+        auto& scope = queryScope(scopeId);
+        auto& executable = queryAsExecutableSymbol(id);
+
+        for (const auto& parameter : typeParameters)
+        {
+            const SymbolId parameterId = addDeclaration(scope.types, parameter, SymbolRecord{
+                .name = parameter.name,
+                .owner = id,
+                .origin = SourceDeclaration{.unit = origin.unit, .node = &parameter},
+                .data = TypeParameterSymbol{}
+            });
+            executable.typeParameters.push_back(parameterId);
+            checkDuplicateDeclaration(scope.types.at(parameter.name), origin.unit, parameter.range);
+        }
+
+        for (const auto& parameter : typeParameters)
+        {
+            auto& variable = queryAsTypeParameterSymbol(declarations().at(&parameter));
+            for (const auto& bound : parameter.bounds)
+            {
+                const TypeId boundType = resolveType(bound, origin.unit, scopeId);
+                if (boundType != TypeId::Invalid)
+                {
+                    variable.upperBounds.push_back(boundType);
+                }
+            }
+        }
+
+        if (receiver)
+        {
+            executable.receiverType = resolveType(receiver->type, origin.unit, scopeId);
+        }
+        executable.isVarargs = !parameters.empty() && parameters.back()->varargs.has_value();
+        for (const auto& parameter : parameters)
+        {
+            TypeId parameterType = parameter->type
+                ? resolveType(*parameter->type, origin.unit, scopeId) : TypeId::Invalid;
+            const auto dimensions = parameter->dimensions.size() + parameter->varargs.has_value();
+            for (std::size_t i = 0; parameterType != TypeId::Invalid && i < dimensions; ++i)
+            {
+                parameterType = addType(ArrayType{.component = parameterType});
+            }
+
+            SymbolRecord symbol{
+                .name = parameter->name,
+                .owner = id,
+                .origin = SourceDeclaration{.unit = origin.unit, .node = parameter.get()},
+                .data = VariableSymbol{.kind = VariableKind::Parameter, .type = parameterType}
+            };
+            for (const auto& modifier : parameter->modifiers)
+            {
+                if (modifier.flagType)
+                {
+                    symbol.modifiers.push_back(*modifier.flagType);
+                }
+            }
+            executable.parameters.push_back(addDeclaration(scope.variables, *parameter, smove(symbol)));
+            checkDuplicateDeclaration(scope.variables.at(parameter->name), origin.unit, parameter->range);
+        }
+
+        for (const auto& thrown : thrownTypes)
+        {
+            const TypeId type = resolveType(thrown, origin.unit, scopeId);
+            if (type != TypeId::Invalid)
+            {
+                executable.thrownTypes.push_back(type);
+            }
+        }
+    }
+
+    opt<ustr> SemanticAnalyzer::erasedParameterType(TypeId id)
+    {
+        ustr arrayPrefix;
+        std::unordered_set<SymbolId> visited;
+        while (id != TypeId::Invalid)
+        {
+            const TypeRecord& type = queryType(id);
+            if (const auto* array = std::get_if<ArrayType>(&type))
+            {
+                arrayPrefix += u'[';
+                id = array->component;
+            }
+            else if (const auto* declared = std::get_if<DeclaredType>(&type))
+            {
+                return arrayPrefix + u'L' + queryAsTypeSymbol(declared->declaration).binaryName + u';';
+            }
+            else if (const auto* primitive = std::get_if<PrimitiveType>(&type))
+            {
+                constexpr ustr_view descriptors = u"ZBSCIJFD";
+                return arrayPrefix + descriptors[static_cast<std::size_t>(*primitive)];
+            }
+            else if (const auto* variable = std::get_if<TypeVariable>(&type))
+            {
+                if (!visited.insert(variable->declaration).second)
+                {
+                    return std::nullopt;
+                }
+                const auto& bounds = queryAsTypeParameterSymbol(variable->declaration).upperBounds;
+                if (bounds.empty())
+                {
+                    return arrayPrefix + u'L' + ustr(OBJECT) + u';';
+                }
+                id = bounds.front();
+            }
+            else
+            {
+                return std::nullopt;
+            }
+        }
+        return std::nullopt;
+    }
+
+    void SemanticAnalyzer::checkDuplicateExecutable(SymbolId id, std::span<const SymbolId> candidates)
+    {
+        const auto parameterTypes = [&](SymbolId executable) -> opt<std::vector<ustr>>
+        {
+            std::vector<ustr> signature;
+            for (const auto parameter : queryAsExecutableSymbol(executable).parameters)
+            {
+                auto type = erasedParameterType(queryAsVariableSymbol(parameter).type);
+                if (!type)
+                {
+                    return std::nullopt;
+                }
+                signature.push_back(smove(*type));
+            }
+            return signature;
+        };
+
+        const auto signature = parameterTypes(id);
+        if (!signature)
+        {
+            return;
+        }
+
+        std::vector<SymbolId> duplicates;
+        for (const auto candidate : candidates)
+        {
+            if (candidate != id && parameterTypes(candidate) == signature)
+            {
+                duplicates.push_back(candidate);
+            }
+        }
+        if (!duplicates.empty())
+        {
+            duplicates.push_back(id);
+            const auto& origin = std::get<SourceDeclaration>(querySymbol(id).origin);
+            noticeError(SemanticErrorKind::DuplicateDeclaration, origin.unit, origin.node->range, duplicates);
+        }
+    }
+
+    void SemanticAnalyzer::registerMethod(const ast::MethodDecl* methodDecl, SourceUnitId unitId, SymbolId owner)
+    {
+        const TypeSymbol& type = queryAsTypeSymbol(owner);
+
+        ExecutableKind kind;
+        if (type.kind == TypeDeclarationKind::Annotation)
+        {
+            kind = ExecutableKind::AnnotationElement;
+        } else
+        {
+            kind = ExecutableKind::Method;
+        }
+
+        SymbolId symbolId = addExecutable(*methodDecl, unitId, owner, methodDecl->name, kind, methodDecl->modifiers);
+        resolveExecutableParameters(symbolId, methodDecl->typeParameters, methodDecl->parameters,
+            methodDecl->receiverParam, methodDecl->thrownTypes);
+
+        const ScopeId scope = result.introducedScopes.at(methodDecl);
+        TypeId returnType = resolveType(methodDecl->returnType, unitId, scope);
+        for (std::size_t i = 0; returnType != TypeId::Invalid && i < methodDecl->returnDimensions.size(); ++i)
+        {
+            returnType = addType(ArrayType{.component = returnType});
+        }
+        queryAsExecutableSymbol(symbolId).returnType = returnType;
+
+        const std::vector<ScopeEntry>& entries = queryScope(type.memberScope).methods.at(methodDecl->name);
+        std::vector<SymbolId> candidates;
+        for (const auto& entry : entries)
+        {
+            candidates.push_back(entry.symbol);
+        }
+        checkDuplicateExecutable(symbolId, candidates);
+    }
+
+    void SemanticAnalyzer::registerMethod(const ast::ConstructorDecl* constructorDecl, SourceUnitId unitId, SymbolId owner)
+    {
+        const SymbolId id = addExecutable(*constructorDecl, unitId, owner, constructorDecl->name, ExecutableKind::Constructor, constructorDecl->modifiers);
+        resolveExecutableParameters(id, constructorDecl->typeParameters, constructorDecl->parameters, constructorDecl->receiverParam, constructorDecl->thrownTypes);
+
+        if (constructorDecl->isCompact)
+        {
+            const SourceDeclaration& origin = std::get<SourceDeclaration>(querySymbol(owner).origin);
+            const auto& record = dynamic_cast<const ast::RecordDecl&>(*origin.node);
+            ScopeId scope = result.introducedScopes.at(constructorDecl);
+            auto& executable = queryAsExecutableSymbol(id);
+            for (const auto& component : record.components)
+            {
+                TypeId componentType = resolveType(component.type, unitId, scope);
+                if (component.varargs && componentType != TypeId::Invalid)
+                {
+                    componentType = addType(ArrayType{.component = componentType});
+                }
+                const SymbolId parameterId = addSymbol(SymbolRecord{
+                    .name = component.name,
+                    .owner = id,
+                    .origin = SourceDeclaration{.unit = unitId, .node = &component},
+                    .data = VariableSymbol{.kind = VariableKind::Parameter, .type = componentType}
+                });
+                queryScope(scope).variables[component.name].push_back({parameterId});
+                executable.parameters.push_back(parameterId);
+            }
+            executable.isVarargs = !record.components.empty() && record.components.back().varargs.has_value();
+        }
+        checkDuplicateExecutable(id, queryAsTypeSymbol(owner).constructors);
+    }
+
+    void SemanticAnalyzer::registerMethod(const ast::InitializerDecl* initializerDecl, SourceUnitId, SymbolId owner)
+    {
+        const ScopeId scope = addScope(ScopeRecord{
+            .kind = ScopeKind::Initializer,
+            .parent = queryAsTypeSymbol(owner).memberScope,
+            .owner = owner
+        });
+        result.introducedScopes.emplace(initializerDecl, scope);
+    }
+} // javac

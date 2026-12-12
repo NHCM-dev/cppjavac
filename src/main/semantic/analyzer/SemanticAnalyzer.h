@@ -5,6 +5,7 @@
 #ifndef CPPJAVAC_SEMANTICANALYZER_H
 #define CPPJAVAC_SEMANTICANALYZER_H
 
+#include <span>
 #include <unordered_set>
 
 #include "main/ast/astdefs/Declarations.h"
@@ -133,13 +134,12 @@ namespace javac::semantic
             Done
         };
         void scanTypeHierarchy(SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits);
-        void checkTypeHierarchy(const ast::Decl* decl, SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits);
         void checkSealedHierarchy();
         void dfsCyclicInheritance(SymbolId symbolId, std::unordered_map<SymbolId, HierarchyVisit>& visits,
             SourceUnitId unitId, opt<SourceRange> range);
 
         void readFields(SourceUnitId unitId);
-
+        void readMethods(SourceUnitId unitId);
 
 
         SymbolId loadExternalType(ustr_view internalName);
@@ -149,9 +149,24 @@ namespace javac::semantic
         std::vector<SymbolId> findSimpleTypeSymbols(const ustr& name, SourceUnitId unitId, ScopeId scope);
         TypeId resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId, ScopeId scopeId);
 
+
+
+
+
         // Only declares a top level type and its member classes, does not process like inherit analyze or class resolve
-        SymbolId registerTopLevelType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner, ScopeId parentScope);
-        SymbolId registerMemberType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner);
+        void registerTopLevelType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner, ScopeId parentScope);
+        void registerMemberType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner);
+        void registerField(const ast::FieldDecl* fieldDecl, SourceUnitId unitId, SymbolId owner);
+        void registerMethod(const ast::MethodDecl* methodDecl, SourceUnitId unitId, SymbolId owner);
+        void registerMethod(const ast::ConstructorDecl* constructorDecl, SourceUnitId unitId, SymbolId owner);
+        void registerMethod(const ast::InitializerDecl* initializerDecl, SourceUnitId unitId, SymbolId owner);
+        SymbolId addExecutable(const ast::Decl& declaration, SourceUnitId unitId, SymbolId owner,
+            const ustr& name, ExecutableKind kind, std::span<const ast::ModifierFlag> modifiers);
+        void resolveExecutableParameters(SymbolId id, std::span<const ast::GenericParameter> typeParameters,
+            std::span<const uptr<ast::ParameterDecl>> parameters, const opt<ast::ReceiverParameter>& receiver,
+            std::span<const ast::TypeNode> thrownTypes);
+        opt<ustr> erasedParameterType(TypeId id);
+        void checkDuplicateExecutable(SymbolId id, std::span<const SymbolId> candidates);
 
 
 
