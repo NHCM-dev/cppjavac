@@ -106,15 +106,55 @@ namespace javac::semantic
             return matches;
         }
 
+        const auto addOnDemandMatch = [&](SymbolId id)
+        {
+            if (id == SymbolId::Invalid)
+            {
+                return;
+            }
+
+            const bool samePackage = [&]
+            {
+                SymbolId owner = querySymbol(id).owner;
+                while (std::holds_alternative<TypeSymbol>(querySymbol(owner).data))
+                {
+                    owner = querySymbol(owner).owner;
+                }
+                return owner == unit.package;
+            }();
+
+            for (SymbolId current = id; current != SymbolId::Invalid;)
+            {
+                const auto& symbol = querySymbol(current);
+                if (!std::holds_alternative<TypeSymbol>(symbol.data))
+                {
+                    break;
+                }
+
+                const auto* ownerType = std::get_if<TypeSymbol>(&querySymbol(symbol.owner).data);
+                const bool implicitlyPublic = ownerType &&
+                    (ownerType->kind == TypeDeclarationKind::Interface
+                        || ownerType->kind == TypeDeclarationKind::Annotation);
+                if (std::ranges::find(symbol.modifiers, FlagType::Private) != symbol.modifiers.end()
+                    || (!samePackage && !implicitlyPublic
+                        && std::ranges::find(symbol.modifiers, FlagType::Public) == symbol.modifiers.end()))
+                {
+                    return;
+                }
+                current = symbol.owner;
+            }
+            addMatch(id);
+        };
+
         for (const auto& declaration : unit.tree->importDecls)
         {
             if (declaration.importType == ast::ImportType::TypeOnDemand)
             {
-                addMatch(resolveTypeSymbol(declaration.name + u'.' + name, unitId));
+                addOnDemandMatch(resolveTypeSymbol(declaration.name + u'.' + name, unitId));
             }
         }
 
-        addMatch(resolveTypeSymbol(u"java.lang." + name, unitId));
+        addOnDemandMatch(resolveTypeSymbol(u"java.lang." + name, unitId));
         return matches;
     }
 
