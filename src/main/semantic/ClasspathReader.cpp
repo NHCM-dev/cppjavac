@@ -17,8 +17,14 @@ namespace javac::semantic
 
     }
 
-    uptr<LocatedClassFile> ClasspathReader::readClass(ustr_view internalName)
+    const LocatedClassFile* ClasspathReader::readClass(ustr_view internalName)
     {
+        const auto entry = classFiles.find(ustr(internalName));
+        if (const auto* cached = entry == classFiles.end() ? nullptr : entry->second.get())
+        {
+            return cached;
+        }
+
         if (!isValidJvmInternalClassName(internalName)
             || internalName.find_first_of(u"\\:") != ustr_view::npos
             || internalName.find(u'\0') != ustr_view::npos)
@@ -30,13 +36,14 @@ namespace javac::semantic
         const auto utf8Name = relativePath.generic_u8string();
         const std::string entryName(utf8Name.begin(), utf8Name.end());
 
-        const auto makeResult = [&](const Path& path, bc::ClassFile file) -> uptr<LocatedClassFile>
+        const auto makeResult = [&](const Path& path, bc::ClassFile file) -> const LocatedClassFile*
         {
             if (file.getClassName() != internalName)
             {
                 throw std::runtime_error("Class name mismatch for " + entryName + " in " + path.string());
             }
-            return makeUniq<LocatedClassFile>(path, smove(file));
+            auto located = makeUniq<LocatedClassFile>(path, smove(file));
+            return classFiles.try_emplace(ustr(internalName), smove(located)).first->second.get();
         };
 
         for (const auto& path : classpaths)

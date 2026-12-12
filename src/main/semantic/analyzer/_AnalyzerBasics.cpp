@@ -259,6 +259,11 @@ namespace javac::semantic
         return entry == result.classes.end() ? SymbolId::Invalid : entry->second;
     }
 
+    const LocatedClassFile* SemanticAnalyzer::readClassFile(ustr_view internalName)
+    {
+        return classpathReader.readClass(internalName);
+    }
+
     SymbolId SemanticAnalyzer::findExternalType(ustr_view internalName) const
     {
         const auto entry = result.externalTypes.find(ustr(internalName));

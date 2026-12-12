@@ -120,6 +120,7 @@ namespace javac::semantic
         void resolveTypeHeader(const ast::TypeDecl& declaration, SourceUnitId unitId);
 
         SymbolId loadExternalType(ustr_view internalName);
+        const LocatedClassFile* readClassFile(ustr_view internalName);
         SymbolId resolveTypeSymbol(ustr_view canonicalName, SourceUnitId unitId);
         std::vector<SymbolId> findSimpleTypeSymbols(const ustr& name, SourceUnitId unitId, ScopeId scope);
         TypeId resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId, ScopeId scopeId);

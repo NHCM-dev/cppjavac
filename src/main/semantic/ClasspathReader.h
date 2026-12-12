@@ -4,7 +4,7 @@
 
 #ifndef CPPJAVAC_CLASSPATHREADER_H
 #define CPPJAVAC_CLASSPATHREADER_H
-#include <expected>
+#include <unordered_map>
 
 #include "main/bytecode/defs/ClassFileDef.h"
 #include "main/core/DataDef.h"
@@ -21,12 +21,13 @@ namespace javac::semantic
     class ClasspathReader
     {
         std::vector<Path> classpaths;
+        std::unordered_map<ustr, uptr<LocatedClassFile>> classFiles;
     public:
 
         ClasspathReader(const std::vector<Path>& classpaths);
 
-        // Returns nullptr if the class is not found.
-        uptr<LocatedClassFile> readClass(ustr_view internalName);
+        // Returns nullptr if the class is not found. Will use internal cached table for cached class files
+        const LocatedClassFile* readClass(ustr_view internalName);
     };
 } // javac
 

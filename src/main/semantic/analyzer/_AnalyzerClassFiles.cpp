@@ -23,7 +23,7 @@ namespace javac::semantic
             return source->second;
         }
 
-        const uptr<LocatedClassFile> located = classpathReader.readClass(internalName);
+        const LocatedClassFile* located = readClassFile(internalName);
         if (!located || located->file.isModule())
         {
             return SymbolId::Invalid;
