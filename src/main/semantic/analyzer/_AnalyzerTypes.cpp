@@ -42,7 +42,7 @@ namespace javac::semantic
         std::vector<SymbolId> matches;
         const auto addMatch = [&](SymbolId id)
         {
-            if (id != SymbolId::Invalid && std::ranges::find(matches, id) == matches.end())
+            if (id != SymbolId::Invalid && !jcutils::contains(matches, id))
             {
                 matches.push_back(id);
             }
@@ -135,9 +135,9 @@ namespace javac::semantic
                 const bool implicitlyPublic = ownerType &&
                     (ownerType->kind == TypeDeclarationKind::Interface
                         || ownerType->kind == TypeDeclarationKind::Annotation);
-                if (std::ranges::find(symbol.modifiers, FlagType::Private) != symbol.modifiers.end()
+                if (jcutils::contains(symbol.modifiers, FlagType::Private)
                     || (!samePackage && !implicitlyPublic
-                        && std::ranges::find(symbol.modifiers, FlagType::Public) == symbol.modifiers.end()))
+                        && !jcutils::contains(symbol.modifiers, FlagType::Public)))
                 {
                     return;
                 }

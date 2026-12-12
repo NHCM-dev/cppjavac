@@ -62,7 +62,8 @@ namespace javac::semantic
             SemanticErrorKind kind, SourceUnitId sourceUnitId,
             opt<SourceRange> range = std::nullopt,
             const std::vector<SymbolId>& involvedSymbols = {},
-            const std::vector<TypeId>& involvedTypes = {});
+            const std::vector<TypeId>& involvedTypes = {},
+            opt<ustr> missingClassName = std::nullopt);
 
         SourceUnitId addSourceUnit(SourceUnit unit);
         SymbolId addSymbol(SymbolRecord symbol);
@@ -113,11 +114,24 @@ namespace javac::semantic
 
 
         void readSourceUnits();
+
         void readPackages(SourceUnitId sourceUnitId);
         void readTopLevelTypes(SourceUnitId sourceUnitId);
         void readImports(SourceUnitId sourceUnitId);
+
         void readTypeHeaders(SourceUnitId unitId);
         void resolveTypeHeader(const ast::TypeDecl& declaration, SourceUnitId unitId);
+
+        enum class HierarchyVisit
+        {
+            Visiting,
+            Done
+        };
+        void scanTypeHierarchy(SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits);
+        void checkTypeHierarchy(const ast::Decl* decl, SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits);
+        void checkSealedHierarchy();
+        void dfsCyclicInheritance(SymbolId symbolId, std::unordered_map<SymbolId, HierarchyVisit>& visits,
+            SourceUnitId unitId, opt<SourceRange> range);
 
         SymbolId loadExternalType(ustr_view internalName);
         const LocatedClassFile* readClassFile(ustr_view internalName);

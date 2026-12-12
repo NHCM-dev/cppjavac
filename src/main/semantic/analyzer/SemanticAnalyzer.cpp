@@ -5,6 +5,7 @@
 #include "SemanticAnalyzer.h"
 
 #include <stdexcept>
+#include <unordered_set>
 
 namespace javac::semantic
 {
@@ -140,7 +141,8 @@ namespace javac::semantic
                 const bool isInterface = kind == TypeDeclarationKind::Interface
                     || kind == TypeDeclarationKind::Annotation;
                 if (isInterface == expectsInterface
-                    && (expectsInterface || kind == TypeDeclarationKind::Class))
+                    && (expectsInterface || (kind == TypeDeclarationKind::Class
+                        && !jcutils::contains(querySymbol(declared->declaration).modifiers, FlagType::Final))))
                 {
                     return id;
                 }
@@ -152,12 +154,22 @@ namespace javac::semantic
 
         const auto addInterfaces = [&](const std::vector<ast::TypeNode>& interfaces)
         {
+            std::unordered_set<SymbolId> seen;
             for (const auto& node : interfaces)
             {
                 const TypeId id = resolveSupertype(node, true);
                 if (id != TypeId::Invalid)
                 {
-                    type.interfaces.push_back(id);
+                    const SymbolId parent = std::get<DeclaredType>(queryType(id)).declaration;
+                    if (seen.insert(parent).second)
+                    {
+                        type.interfaces.push_back(id);
+                    }
+                    else
+                    {
+                        noticeError(SemanticErrorKind::DuplicateSuperinterface, unitId, node.range,
+                            {symbolId, parent}, {id});
+                    }
                 }
             }
         };
@@ -190,7 +202,15 @@ namespace javac::semantic
 
                 if (const auto* declared = std::get_if<DeclaredType>(&queryType(id)))
                 {
-                    type.permittedSubtypes.push_back(declared->declaration);
+                    if (jcutils::contains(type.permittedSubtypes, declared->declaration))
+                    {
+                        noticeError(SemanticErrorKind::InvalidPermittedSubtype, unitId, node.range,
+                            {symbolId, declared->declaration}, {id});
+                    }
+                    else
+                    {
+                        type.permittedSubtypes.push_back(declared->declaration);
+                    }
                 }
                 else
                 {
@@ -234,6 +254,231 @@ namespace javac::semantic
         }
     }
 
+    void SemanticAnalyzer::scanTypeHierarchy(SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits)
+    {
+        const SourceUnit& unit = querySourceUnit(sourceUnitId);
+        for (const auto& declaration : unit.tree->decls)
+        {
+            checkTypeHierarchy(declaration.get(), sourceUnitId, visits);
+        }
+    }
+
+    void SemanticAnalyzer::checkTypeHierarchy(const ast::Decl* decl, SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits)
+    {
+        if (const auto* typeDecl = dynamic_cast<const ast::TypeDecl*>(decl))
+        {
+            SymbolId typeSymbolId = result.declarations.at(typeDecl);
+            dfsCyclicInheritance(typeSymbolId, visits, sourceUnitId, typeDecl->range);
+            for (const auto& memberDecl : typeDecl->members)
+            {
+                checkTypeHierarchy(memberDecl.get(), sourceUnitId, visits);
+            }
+        }
+    }
+
+    void SemanticAnalyzer::dfsCyclicInheritance(SymbolId symbolId,
+        std::unordered_map<SymbolId, HierarchyVisit>& visits,
+        SourceUnitId unitId, opt<SourceRange> range)
+    {
+        const auto [entry, inserted] = visits.try_emplace(symbolId, HierarchyVisit::Visiting);
+        if (!inserted)
+        {
+            if (entry->second == HierarchyVisit::Visiting)
+            {
+                noticeError(SemanticErrorKind::CyclicInheritance, unitId, range, {symbolId});
+            }
+            return;
+        }
+
+        const auto* external = std::get_if<ClassFileDeclaration>(&querySymbol(symbolId).origin);
+        if (external)
+        {
+            for (const auto& missing : external->missingSupertypeNames)
+            {
+                noticeError(SemanticErrorKind::MissingSupertype, unitId, range, {symbolId}, {}, missing);
+            }
+        }
+
+        const auto visitParent = [&](TypeId parent)
+        {
+            if (parent == TypeId::Invalid)
+            {
+                return;
+            }
+
+            if (const auto* declared = std::get_if<DeclaredType>(&queryType(parent)))
+            {
+                const auto& parentSymbol = querySymbol(declared->declaration);
+                if (external && jcutils::contains(parentSymbol.modifiers, FlagType::Final))
+                {
+                    noticeError(SemanticErrorKind::InvalidSupertype, unitId, range,
+                        {symbolId, declared->declaration}, {parent});
+                }
+                dfsCyclicInheritance(declared->declaration, visits, unitId, range);
+            }
+        };
+
+        const TypeSymbol& type = queryAsTypeSymbol(symbolId);
+
+        visitParent(type.superclass);
+        for (const TypeId interfaceId : type.interfaces)
+        {
+            visitParent(interfaceId);
+        }
+
+        visits.at(symbolId) = HierarchyVisit::Done;
+    }
+
+    void SemanticAnalyzer::checkSealedHierarchy()
+    {
+        std::unordered_map<SymbolId, std::vector<SymbolId>> directChildren;
+        for (const auto& [id, symbol] : result.symbols)
+        {
+            const auto* type = std::get_if<TypeSymbol>(&symbol.data);
+            if (!type)
+            {
+                continue;
+            }
+
+            const auto addChild = [&](TypeId parent)
+            {
+                if (parent != TypeId::Invalid)
+                {
+                    if (const auto* declared = std::get_if<DeclaredType>(&queryType(parent)))
+                    {
+                        directChildren[declared->declaration].push_back(id);
+                    }
+                }
+            };
+            addChild(type->superclass);
+            for (const TypeId interfaceId : type->interfaces)
+            {
+                addChild(interfaceId);
+            }
+        }
+
+        const auto packageOf = [&](SymbolId id)
+        {
+            while (!std::holds_alternative<PackageSymbol>(querySymbol(id).data))
+            {
+                id = querySymbol(id).owner;
+            }
+            return id;
+        };
+
+        std::unordered_set<SymbolId> childrenOfSealedTypes;
+        for (auto& [id, symbol] : result.symbols)
+        {
+            auto* type = std::get_if<TypeSymbol>(&symbol.data);
+            if (!type)
+            {
+                continue;
+            }
+
+            const auto* source = std::get_if<SourceDeclaration>(&symbol.origin);
+            const auto* external = std::get_if<ClassFileDeclaration>(&symbol.origin);
+            const auto children = directChildren.find(id);
+            if (source && jcutils::contains(symbol.modifiers, FlagType::Sealed))
+            {
+                const auto* classDecl = dynamic_cast<const ast::ClassDecl*>(source->node);
+                const auto* interfaceDecl = dynamic_cast<const ast::InterfaceDecl*>(source->node);
+                const bool hasPermits = (classDecl && !classDecl->permittedTypes.empty())
+                    || (interfaceDecl && !interfaceDecl->permittedTypes.empty());
+                if (!hasPermits)
+                {
+                    if (children != directChildren.end())
+                    {
+                        for (const SymbolId child : children->second)
+                        {
+                            const auto* origin = std::get_if<SourceDeclaration>(&querySymbol(child).origin);
+                            if (origin && origin->unit == source->unit)
+                            {
+                                type->permittedSubtypes.push_back(child);
+                            }
+                        }
+                    }
+                    if (type->permittedSubtypes.empty())
+                    {
+                        noticeError(SemanticErrorKind::InvalidPermittedSubtype, source->unit,
+                            source->node->range, {id});
+                    }
+                }
+
+                const SymbolId module = querySourceUnit(source->unit).module;
+                for (const SymbolId child : type->permittedSubtypes)
+                {
+                    const auto* childSource = std::get_if<SourceDeclaration>(&querySymbol(child).origin);
+                    const bool sameLocation = module == SymbolId::Invalid
+                        ? packageOf(id) == packageOf(child)
+                        : childSource && querySourceUnit(childSource->unit).module == module;
+                    if (!sameLocation || children == directChildren.end()
+                        || !jcutils::contains(children->second, child))
+                    {
+                        noticeError(SemanticErrorKind::InvalidPermittedSubtype, source->unit,
+                            source->node->range, {id, child});
+                    }
+                }
+            }
+            else if (!external || !external->permittedBinaryNames)
+            {
+                if (source && !type->permittedSubtypes.empty())
+                {
+                    noticeError(SemanticErrorKind::InvalidPermittedSubtype, source->unit,
+                        source->node->range, {id});
+                }
+                continue;
+            }
+
+            if (children == directChildren.end())
+            {
+                continue;
+            }
+            for (const SymbolId child : children->second)
+            {
+                childrenOfSealedTypes.insert(child);
+                const auto& childSymbol = querySymbol(child);
+                const auto* childSource = std::get_if<SourceDeclaration>(&childSymbol.origin);
+                if (!childSource)
+                {
+                    continue;
+                }
+
+                const auto& childType = queryAsTypeSymbol(child);
+                const bool permitted = external
+                    ? jcutils::contains(*external->permittedBinaryNames, childType.binaryName)
+                    : jcutils::contains(type->permittedSubtypes, child);
+                if (!permitted)
+                {
+                    noticeError(SemanticErrorKind::InvalidPermittedSubtype, childSource->unit,
+                        childSource->node->range, {child, id});
+                }
+            }
+        }
+
+        for (const auto& [id, symbol] : result.symbols)
+        {
+            const auto* type = std::get_if<TypeSymbol>(&symbol.data);
+            const auto* source = std::get_if<SourceDeclaration>(&symbol.origin);
+            if (!type || !source)
+            {
+                continue;
+            }
+
+            const bool hasSealedParent = childrenOfSealedTypes.contains(id);
+            const bool isNonSealed = jcutils::contains(symbol.modifiers, FlagType::NonSealed);
+            const bool isSealed = jcutils::contains(symbol.modifiers, FlagType::Sealed);
+            const bool isFinal = jcutils::contains(symbol.modifiers, FlagType::Final);
+            const bool needsModifier = hasSealedParent && type->kind != TypeDeclarationKind::Enum
+                && type->kind != TypeDeclarationKind::Record;
+            const int modifierCount = isNonSealed + isSealed + isFinal;
+            if ((isNonSealed && !hasSealedParent) || (needsModifier && modifierCount == 0)
+                || modifierCount > 1)
+            {
+                noticeError(SemanticErrorKind::InvalidSealedModifier, source->unit, source->node->range, {id});
+            }
+        }
+    }
+
     SemanticResult SemanticAnalyzer::analyze()
     {
         result = {};
@@ -255,6 +500,13 @@ namespace javac::semantic
         {
             readTypeHeaders(unitId);
         }
+
+        std::unordered_map<SymbolId, HierarchyVisit> visits;
+        for (const auto& [unitId, unit] : result.sourceUnits)
+        {
+            scanTypeHierarchy(unitId, visits);
+        }
+        checkSealedHierarchy();
 
         return result;
     }

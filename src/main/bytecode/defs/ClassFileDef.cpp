@@ -3,6 +3,9 @@
 //
 
 #include "ClassFileDef.h"
+#include "AttributeDef.h"
+
+#include <algorithm>
 
 #include "main/tool/HexReader.h"
 
@@ -180,7 +183,7 @@ namespace javac::bc
     bool ClassFile::isAnnotation() const { return hasAccessFlag(ClassAccessFlag::ANNOTATION); }
     bool ClassFile::isEnum() const { return hasAccessFlag(ClassAccessFlag::ENUM); }
     bool ClassFile::isModule() const { return hasAccessFlag(ClassAccessFlag::MODULE); }
-    bool ClassFile::isRecord() const noexcept { return findAttribute(u"Record") != nullptr; }
+    bool ClassFile::isRecord() const noexcept { return findAttribute<RecordAttr>() != nullptr; }
 
     opt<ustr_view> ClassFile::getClassName() const noexcept
     {
@@ -219,7 +222,7 @@ namespace javac::bc
     opt<ClassFile::InnerClassInfo> ClassFile::getInnerClassInfo() const
     {
         const auto name = getClassName();
-        const auto* attribute = findAttribute(u"InnerClasses");
+        const auto* attribute = findAttribute<InnerClassesAttr>();
         if (!name || !attribute)
         {
             return std::nullopt;
@@ -243,6 +246,29 @@ namespace javac::bc
             }
         }
         return std::nullopt;
+    }
+
+    opt<std::vector<ustr>> ClassFile::getPermittedSubclassBinaryNames() const
+    {
+        const auto* attribute = findAttribute<PermittedSubclassesAttr>();
+        if (!attribute)
+        {
+            return std::nullopt;
+        }
+
+        HexReader reader(attribute->bytes());
+        const auto count = reader.readU2();
+        std::vector<ustr> names;
+        names.reserve(count);
+        for (uint16_t i = 0; i < count; ++i)
+        {
+            if (const auto name = classNameAt(reader.readU2()))
+            {
+                auto& binaryName = names.emplace_back(*name);
+                std::ranges::replace(binaryName, u'/', u'.');
+            }
+        }
+        return names;
     }
 
     opt<ustr_view> ClassFile::interfaceNameAt(std::size_t index) const noexcept

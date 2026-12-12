@@ -33,6 +33,8 @@ namespace javac::semantic
     {
         Path file; // A class file or its containing archive.
         opt<std::string> archiveEntry;
+        std::vector<ustr> missingSupertypeNames; // JVM internal names.
+        opt<std::vector<ustr>> permittedBinaryNames;
     };
 
     // Implicit declarations can omit their origin or point to the syntax that introduced them.

@@ -73,7 +73,11 @@ namespace javac::semantic
         InvalidReturn,
         InvalidTypeArgument,
         NoApplicableOverload,
-        AmbiguousOverload
+        AmbiguousOverload,
+        DuplicateSuperinterface,
+        MissingSupertype,
+        InvalidPermittedSubtype,
+        InvalidSealedModifier
     };
 
     struct SemanticError
@@ -83,6 +87,7 @@ namespace javac::semantic
         opt<SourceRange> range;
         std::vector<SymbolId> involvedSymbols;
         std::vector<TypeId> involvedTypes;
+        opt<ustr> missingClassName;
     };
 
     // The tables and AST bindings of one compilation.

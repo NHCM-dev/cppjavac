@@ -189,6 +189,8 @@ namespace javac::bc
         [[nodiscard]] opt<ustr_view> getSimpleClassName() const noexcept;
         // Resolves the InnerClasses entry for this class, if present.
         [[nodiscard]] opt<InnerClassInfo> getInnerClassInfo() const;
+        // Returns binary names such as p.Outer$Child, or nullopt if the attribute is absent.
+        [[nodiscard]] opt<std::vector<ustr>> getPermittedSubclassBinaryNames() const;
         // Interface positions are zero-based.
         [[nodiscard]] opt<ustr_view> interfaceNameAt(std::size_t index) const noexcept;
 
@@ -197,6 +199,54 @@ namespace javac::bc
         [[nodiscard]] const AttributeInfo* findAttribute(ustr_view name) const noexcept;
         [[nodiscard]] const AttributeInfo* findAttribute(
             std::span<const AttributeInfo> entries, ustr_view name) const noexcept;
+
+        template<typename Attr>
+        [[nodiscard]] const AttributeInfo* findAttribute() const noexcept
+        {
+            return findAttribute<Attr>(attributes);
+        }
+
+        template<typename Attr>
+        [[nodiscard]] const AttributeInfo* findAttribute(std::span<const AttributeInfo> entries) const noexcept
+        {
+            return findAttribute(entries, Attr::attributeName);
+        }
+
+        template<typename Attr>
+        [[nodiscard]] opt<Attr> getAttribute() const
+        {
+            return getAttribute<Attr>(attributes);
+        }
+
+        template<typename Attr>
+        [[nodiscard]] opt<Attr> getAttribute(std::span<const AttributeInfo> entries) const
+        {
+            if (const auto* attribute = findAttribute<Attr>(entries))
+            {
+                return Attr(*attribute);
+            }
+            return std::nullopt;
+        }
+
+        template<typename Attr>
+        [[nodiscard]] std::vector<Attr> getAttributes() const
+        {
+            return getAttributes<Attr>(attributes);
+        }
+
+        template<typename Attr>
+        [[nodiscard]] std::vector<Attr> getAttributes(std::span<const AttributeInfo> entries) const
+        {
+            std::vector<Attr> matches;
+            for (const auto& attribute : entries)
+            {
+                if (utf8At(attribute.nameIndex) == Attr::attributeName)
+                {
+                    matches.emplace_back(attribute);
+                }
+            }
+            return matches;
+        }
 
         // Constant pool lookups take a one-based JVM index.
 

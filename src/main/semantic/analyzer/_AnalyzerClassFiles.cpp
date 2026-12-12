@@ -97,7 +97,10 @@ namespace javac::semantic
 
         const ScopeId memberScope = addScope(ScopeRecord{.kind = ScopeKind::Type, .parent = parentScope});
         type.memberScope = memberScope;
-        ClassFileDeclaration origin{.file = located->path};
+        ClassFileDeclaration origin{
+            .file = located->path,
+            .permittedBinaryNames = classFile.getPermittedSubclassBinaryNames()
+        };
         if (origin.file.extension() == ".jar")
         {
             const auto entry = fs::path(ustr(internalName) + u".class").generic_u8string();
@@ -142,6 +145,7 @@ namespace javac::semantic
         result.classes.try_emplace(registered.canonicalName, id);
         addExternalType(internalName, id);
 
+        auto& fileOrigin = std::get<ClassFileDeclaration>(querySymbol(id).origin);
         const auto loadSupertype = [&](opt<ustr_view> name)
         {
             if (!name)
@@ -152,6 +156,7 @@ namespace javac::semantic
             const SymbolId declaration = loadExternalType(*name);
             if (declaration == SymbolId::Invalid)
             {
+                fileOrigin.missingSupertypeNames.emplace_back(*name);
                 return TypeId::Invalid;
             }
             return addType(DeclaredType{.declaration = declaration});

@@ -12,6 +12,37 @@
 
 namespace javac::bc
 {
+    inline constexpr ustr_view CONSTANT_VALUE_ATTRIBUTE_NAME = u"ConstantValue";
+    inline constexpr ustr_view CODE_ATTRIBUTE_NAME = u"Code";
+    inline constexpr ustr_view EXCEPTIONS_ATTRIBUTE_NAME = u"Exceptions";
+    inline constexpr ustr_view SOURCE_FILE_ATTRIBUTE_NAME = u"SourceFile";
+    inline constexpr ustr_view LINE_NUMBER_TABLE_ATTRIBUTE_NAME = u"LineNumberTable";
+    inline constexpr ustr_view LOCAL_VARIABLE_TABLE_ATTRIBUTE_NAME = u"LocalVariableTable";
+    inline constexpr ustr_view INNER_CLASSES_ATTRIBUTE_NAME = u"InnerClasses";
+    inline constexpr ustr_view SYNTHETIC_ATTRIBUTE_NAME = u"Synthetic";
+    inline constexpr ustr_view DEPRECATED_ATTRIBUTE_NAME = u"Deprecated";
+    inline constexpr ustr_view ENCLOSING_METHOD_ATTRIBUTE_NAME = u"EnclosingMethod";
+    inline constexpr ustr_view SIGNATURE_ATTRIBUTE_NAME = u"Signature";
+    inline constexpr ustr_view SOURCE_DEBUG_EXTENSION_ATTRIBUTE_NAME = u"SourceDebugExtension";
+    inline constexpr ustr_view LOCAL_VARIABLE_TYPE_TABLE_ATTRIBUTE_NAME = u"LocalVariableTypeTable";
+    inline constexpr ustr_view RUNTIME_VISIBLE_ANNOTATIONS_ATTRIBUTE_NAME = u"RuntimeVisibleAnnotations";
+    inline constexpr ustr_view RUNTIME_INVISIBLE_ANNOTATIONS_ATTRIBUTE_NAME = u"RuntimeInvisibleAnnotations";
+    inline constexpr ustr_view RUNTIME_VISIBLE_PARAMETER_ANNOTATIONS_ATTRIBUTE_NAME = u"RuntimeVisibleParameterAnnotations";
+    inline constexpr ustr_view RUNTIME_INVISIBLE_PARAMETER_ANNOTATIONS_ATTRIBUTE_NAME = u"RuntimeInvisibleParameterAnnotations";
+    inline constexpr ustr_view ANNOTATION_DEFAULT_ATTRIBUTE_NAME = u"AnnotationDefault";
+    inline constexpr ustr_view STACK_MAP_TABLE_ATTRIBUTE_NAME = u"StackMapTable";
+    inline constexpr ustr_view BOOTSTRAP_METHODS_ATTRIBUTE_NAME = u"BootstrapMethods";
+    inline constexpr ustr_view RUNTIME_VISIBLE_TYPE_ANNOTATIONS_ATTRIBUTE_NAME = u"RuntimeVisibleTypeAnnotations";
+    inline constexpr ustr_view RUNTIME_INVISIBLE_TYPE_ANNOTATIONS_ATTRIBUTE_NAME = u"RuntimeInvisibleTypeAnnotations";
+    inline constexpr ustr_view METHOD_PARAMETERS_ATTRIBUTE_NAME = u"MethodParameters";
+    inline constexpr ustr_view MODULE_ATTRIBUTE_NAME = u"Module";
+    inline constexpr ustr_view MODULE_PACKAGES_ATTRIBUTE_NAME = u"ModulePackages";
+    inline constexpr ustr_view MODULE_MAIN_CLASS_ATTRIBUTE_NAME = u"ModuleMainClass";
+    inline constexpr ustr_view NEST_HOST_ATTRIBUTE_NAME = u"NestHost";
+    inline constexpr ustr_view NEST_MEMBERS_ATTRIBUTE_NAME = u"NestMembers";
+    inline constexpr ustr_view RECORD_ATTRIBUTE_NAME = u"Record";
+    inline constexpr ustr_view PERMITTED_SUBCLASSES_ATTRIBUTE_NAME = u"PermittedSubclasses";
+
     enum class AttributeType : uint8_t
     {
         Unknown,
@@ -117,6 +148,8 @@ namespace javac::bc
 
     struct ConstantValAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = CONSTANT_VALUE_ATTRIBUTE_NAME;
+
         explicit ConstantValAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::ConstantValue) {}
 
@@ -126,6 +159,8 @@ namespace javac::bc
 
     struct CodeAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = CODE_ATTRIBUTE_NAME;
+
         explicit CodeAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Code) {}
 
@@ -141,6 +176,8 @@ namespace javac::bc
 
     struct ExceptionsAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = EXCEPTIONS_ATTRIBUTE_NAME;
+
         explicit ExceptionsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Exceptions) {}
 
@@ -151,6 +188,8 @@ namespace javac::bc
 
     struct SourceFileAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = SOURCE_FILE_ATTRIBUTE_NAME;
+
         explicit SourceFileAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::SourceFile) {}
 
@@ -161,6 +200,8 @@ namespace javac::bc
 
     struct LineNumberTableAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = LINE_NUMBER_TABLE_ATTRIBUTE_NAME;
+
         explicit LineNumberTableAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::LineNumberTable) {}
 
@@ -171,6 +212,8 @@ namespace javac::bc
 
     struct LocalVariableTableAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = LOCAL_VARIABLE_TABLE_ATTRIBUTE_NAME;
+
         explicit LocalVariableTableAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::LocalVariableTable) {}
 
@@ -181,6 +224,8 @@ namespace javac::bc
 
     struct InnerClassesAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = INNER_CLASSES_ATTRIBUTE_NAME;
+
         explicit InnerClassesAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::InnerClasses) {}
 
@@ -191,18 +236,24 @@ namespace javac::bc
 
     struct SyntheticAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = SYNTHETIC_ATTRIBUTE_NAME;
+
         explicit SyntheticAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Synthetic) {}
     };
 
     struct DeprecatedAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = DEPRECATED_ATTRIBUTE_NAME;
+
         explicit DeprecatedAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Deprecated) {}
     };
 
     struct EnclosingMethodAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = ENCLOSING_METHOD_ATTRIBUTE_NAME;
+
         explicit EnclosingMethodAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::EnclosingMethod) {}
 
@@ -216,6 +267,8 @@ namespace javac::bc
 
     struct SignatureAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = SIGNATURE_ATTRIBUTE_NAME;
+
         explicit SignatureAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Signature) {}
 
@@ -226,12 +279,16 @@ namespace javac::bc
 
     struct SourceDebugExtensionAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = SOURCE_DEBUG_EXTENSION_ATTRIBUTE_NAME;
+
         explicit SourceDebugExtensionAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::SourceDebugExtension) {}
     };
 
     struct LocalVariableTypeTableAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = LOCAL_VARIABLE_TYPE_TABLE_ATTRIBUTE_NAME;
+
         explicit LocalVariableTypeTableAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::LocalVariableTypeTable) {}
 
@@ -242,6 +299,8 @@ namespace javac::bc
 
     struct RuntimeVisibleAnnotationsAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = RUNTIME_VISIBLE_ANNOTATIONS_ATTRIBUTE_NAME;
+
         explicit RuntimeVisibleAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeVisibleAnnotations) {}
 
@@ -252,6 +311,8 @@ namespace javac::bc
 
     struct RuntimeInvisibleAnnotationsAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = RUNTIME_INVISIBLE_ANNOTATIONS_ATTRIBUTE_NAME;
+
         explicit RuntimeInvisibleAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeInvisibleAnnotations) {}
 
@@ -262,6 +323,8 @@ namespace javac::bc
 
     struct RuntimeVisibleParameterAnnotationsAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = RUNTIME_VISIBLE_PARAMETER_ANNOTATIONS_ATTRIBUTE_NAME;
+
         explicit RuntimeVisibleParameterAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeVisibleParameterAnnotations) {}
 
@@ -272,6 +335,8 @@ namespace javac::bc
 
     struct RuntimeInvisibleParameterAnnotationsAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = RUNTIME_INVISIBLE_PARAMETER_ANNOTATIONS_ATTRIBUTE_NAME;
+
         explicit RuntimeInvisibleParameterAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeInvisibleParameterAnnotations) {}
 
@@ -282,12 +347,16 @@ namespace javac::bc
 
     struct AnnotationDefaultAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = ANNOTATION_DEFAULT_ATTRIBUTE_NAME;
+
         explicit AnnotationDefaultAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::AnnotationDefault) {}
     };
 
     struct StackMapTableAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = STACK_MAP_TABLE_ATTRIBUTE_NAME;
+
         explicit StackMapTableAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::StackMapTable) {}
 
@@ -298,6 +367,8 @@ namespace javac::bc
 
     struct BootstrapMethodsAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = BOOTSTRAP_METHODS_ATTRIBUTE_NAME;
+
         explicit BootstrapMethodsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::BootstrapMethods) {}
 
@@ -308,6 +379,8 @@ namespace javac::bc
 
     struct RuntimeVisibleTypeAnnotationsAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = RUNTIME_VISIBLE_TYPE_ANNOTATIONS_ATTRIBUTE_NAME;
+
         explicit RuntimeVisibleTypeAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeVisibleTypeAnnotations) {}
 
@@ -318,6 +391,8 @@ namespace javac::bc
 
     struct RuntimeInvisibleTypeAnnotationsAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = RUNTIME_INVISIBLE_TYPE_ANNOTATIONS_ATTRIBUTE_NAME;
+
         explicit RuntimeInvisibleTypeAnnotationsAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::RuntimeInvisibleTypeAnnotations) {}
 
@@ -328,6 +403,8 @@ namespace javac::bc
 
     struct MethodParametersAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = METHOD_PARAMETERS_ATTRIBUTE_NAME;
+
         explicit MethodParametersAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::MethodParameters) {}
 
@@ -338,6 +415,8 @@ namespace javac::bc
 
     struct ModuleAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = MODULE_ATTRIBUTE_NAME;
+
         explicit ModuleAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Module) {}
 
@@ -354,6 +433,8 @@ namespace javac::bc
 
     struct ModulePackagesAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = MODULE_PACKAGES_ATTRIBUTE_NAME;
+
         explicit ModulePackagesAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::ModulePackages) {}
 
@@ -364,6 +445,8 @@ namespace javac::bc
 
     struct ModuleMainClassAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = MODULE_MAIN_CLASS_ATTRIBUTE_NAME;
+
         explicit ModuleMainClassAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::ModuleMainClass) {}
 
@@ -374,6 +457,8 @@ namespace javac::bc
 
     struct NestHostAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = NEST_HOST_ATTRIBUTE_NAME;
+
         explicit NestHostAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::NestHost) {}
 
@@ -384,6 +469,8 @@ namespace javac::bc
 
     struct NestMembersAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = NEST_MEMBERS_ATTRIBUTE_NAME;
+
         explicit NestMembersAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::NestMembers) {}
 
@@ -394,6 +481,8 @@ namespace javac::bc
 
     struct RecordAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = RECORD_ATTRIBUTE_NAME;
+
         explicit RecordAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::Record) {}
 
@@ -404,6 +493,8 @@ namespace javac::bc
 
     struct PermittedSubclassesAttr : AttrBase
     {
+        static constexpr ustr_view attributeName = PERMITTED_SUBCLASSES_ATTRIBUTE_NAME;
+
         explicit PermittedSubclassesAttr(const AttributeInfo& attribute)
             : AttrBase(attribute, AttributeType::PermittedSubclasses) {}
 

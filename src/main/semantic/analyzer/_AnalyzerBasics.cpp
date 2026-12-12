@@ -96,9 +96,10 @@ namespace javac::semantic
             SemanticErrorKind kind, SourceUnitId sourceUnitId,
             opt<SourceRange> range,
             const std::vector<SymbolId>& involvedSymbols,
-            const std::vector<TypeId>& involvedTypes)
+            const std::vector<TypeId>& involvedTypes,
+            opt<ustr> missingClassName)
     {
-        result.errors.emplace_back(kind, sourceUnitId, range, involvedSymbols, involvedTypes);
+        result.errors.emplace_back(kind, sourceUnitId, range, involvedSymbols, involvedTypes, smove(missingClassName));
     }
 
     SourceUnitId SemanticAnalyzer::addSourceUnit(SourceUnit unit)
