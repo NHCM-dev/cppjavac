@@ -5,11 +5,137 @@
 #include "JavaDef.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
+#include <type_traits>
 #include <utility>
 
 namespace javac
 {
+    template <typename Target>
+    static Target floatingToInteger(jdouble value)
+    {
+        // The positive bound is exclusive and exactly representable for both int and long.
+        constexpr auto lowerBound = static_cast<jdouble>(std::numeric_limits<Target>::min());
+        if (std::isnan(value)) return 0;
+        if (value <= lowerBound) return std::numeric_limits<Target>::min();
+        if (value >= -lowerBound) return std::numeric_limits<Target>::max();
+        return static_cast<Target>(value);
+    }
+
+    template <typename Target, typename Source>
+    static Target castNumericConstant(Source value)
+    {
+        if constexpr (std::is_floating_point_v<Source> && std::is_integral_v<Target>)
+        {
+            if constexpr (std::is_same_v<Target, jlong>)
+            {
+                return floatingToInteger<jlong>(value);
+            }
+            // JLS 5.1.3 converts through int before narrowing to byte, short, or char.
+            return static_cast<Target>(floatingToInteger<jint>(value));
+        }
+        else if constexpr (std::is_same_v<Source, jdouble> && std::is_same_v<Target, jfloat>)
+        {
+            constexpr auto maxFloat = std::numeric_limits<jfloat>::max();
+            // Halfway between the largest float and the next value at float precision.
+            constexpr jdouble overflowThreshold = 0x1.ffffffp127;
+            const auto magnitude = std::abs(value);
+            if (magnitude >= overflowThreshold)
+                return std::signbit(value) ? -std::numeric_limits<jfloat>::infinity()
+                                           : std::numeric_limits<jfloat>::infinity();
+            if (magnitude > maxFloat)
+                return std::signbit(value) ? -maxFloat : maxFloat;
+        }
+        return static_cast<Target>(value);
+    }
+
+    bool isPrimitiveType(const ConstantValue& value, PrimitiveType type)
+    {
+        switch (type)
+        {
+            case PrimitiveType::Boolean: return std::holds_alternative<jboolean>(value);
+            case PrimitiveType::Byte:    return std::holds_alternative<jbyte>(value);
+            case PrimitiveType::Short:   return std::holds_alternative<jshort>(value);
+            case PrimitiveType::Char:    return std::holds_alternative<jchar>(value);
+            case PrimitiveType::Int:     return std::holds_alternative<jint>(value);
+            case PrimitiveType::Long:    return std::holds_alternative<jlong>(value);
+            case PrimitiveType::Float:   return std::holds_alternative<jfloat>(value);
+            case PrimitiveType::Double:  return std::holds_alternative<jdouble>(value);
+        }
+        return false;
+    }
+
+    opt<ConstantValue> castConstantValue(const ConstantValue& value, PrimitiveType target)
+    {
+        return std::visit([target](const auto& source) -> opt<ConstantValue> {
+            using Source = std::remove_cvref_t<decltype(source)>;
+            if constexpr (std::is_same_v<Source, jboolean>)
+            {
+                if (target == PrimitiveType::Boolean) return source;
+            }
+            else if constexpr (std::is_arithmetic_v<Source>)
+            {
+                switch (target)
+                {
+                case PrimitiveType::Byte: return castNumericConstant<jbyte>(source);
+                case PrimitiveType::Short: return castNumericConstant<jshort>(source);
+                case PrimitiveType::Char: return castNumericConstant<jchar>(source);
+                case PrimitiveType::Int: return castNumericConstant<jint>(source);
+                case PrimitiveType::Long: return castNumericConstant<jlong>(source);
+                case PrimitiveType::Float: return castNumericConstant<jfloat>(source);
+                case PrimitiveType::Double: return castNumericConstant<jdouble>(source);
+                case PrimitiveType::Boolean: break;
+                }
+            }
+            return std::nullopt;
+        }, value);
+    }
+
+    opt<ConstantValue> implicitPrimitiveConvert(const ConstantValue& value, PrimitiveType target)
+    {
+        if (isPrimitiveType(value, target))
+        {
+            return value;
+        }
+
+        using enum PrimitiveType;
+        const bool smallIntegral = isPrimitiveType(value, Byte) || isPrimitiveType(value, Short)
+            || isPrimitiveType(value, Char) || isPrimitiveType(value, Int);
+
+        // JLS 5.2 permits narrowing these integral constants when the value fits.
+        if (target == Byte || target == Short || target == Char)
+        {
+            if (!smallIntegral) return std::nullopt;
+
+            const jint number = std::get<jint>(*castConstantValue(value, Int));
+            const jint min = target == Byte ? std::numeric_limits<jbyte>::min()
+                : target == Short ? std::numeric_limits<jshort>::min() : 0;
+            const jint max = target == Byte ? std::numeric_limits<jbyte>::max()
+                : target == Short ? std::numeric_limits<jshort>::max() : std::numeric_limits<jchar>::max();
+            if (number < min || number > max) return std::nullopt;
+            return castConstantValue(value, target);
+        }
+
+        const bool integral = smallIntegral || isPrimitiveType(value, Long);
+        switch (target)
+        {
+            case Int:
+            case Long:
+                if (smallIntegral) return castConstantValue(value, target);
+                break;
+            case Float:
+                if (integral) return castConstantValue(value, target);
+                break;
+            case Double:
+                if (integral || isPrimitiveType(value, Float)) return castConstantValue(value, target);
+                break;
+            default:
+                break;
+        }
+        return std::nullopt;
+    }
+
     opt<LangLevel> parseLangLevel(int level)
     {
         // Only Java 8 is currently supported by the compiler.

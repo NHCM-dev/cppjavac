@@ -8,12 +8,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
-#include "Optional.h"
 #include "UnicodeString.h"
+#include "main/core/DataDef.h"
 
 namespace javac
 {
@@ -73,6 +75,19 @@ namespace javac
         Float,
         Double,
     };
+
+    // The value of a Java constant expression.
+    using ConstantValue = std::variant<jboolean, jbyte, jshort, jchar, jint, jlong, jfloat, jdouble, ustr>;
+
+    [[nodiscard]] bool isPrimitiveType(const ConstantValue& value, PrimitiveType type);
+
+    // Returns nullopt if the value cannot be cast to the target primitive type.
+    [[nodiscard]]
+    opt<ConstantValue> castConstantValue(const ConstantValue& value, PrimitiveType target);
+
+    // Applies Java assignment conversion to a constant with a primitive target.
+    [[nodiscard]]
+    opt<ConstantValue> implicitPrimitiveConvert(const ConstantValue& value, PrimitiveType target);
 
     enum class FlagType : std::uint8_t
     {

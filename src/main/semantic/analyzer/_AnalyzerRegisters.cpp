@@ -3,6 +3,7 @@
 //
 
 #include "SemanticAnalyzer.h"
+#include "main/util/DataUtil.h"
 
 namespace javac::semantic
 {
@@ -104,7 +105,7 @@ namespace javac::semantic
     SymbolId SemanticAnalyzer::addExecutable(const ast::Decl& declaration, SourceUnitId unitId,
         SymbolId owner, const ustr& name, ExecutableKind kind, std::span<const ast::ModifierFlag> writtenModifiers)
     {
-        const auto& type = queryAsTypeSymbol(owner);
+        const TypeSymbol& type = queryAsTypeSymbol(owner);
         SymbolRecord symbol{
             .name = name,
             .owner = owner,
@@ -166,10 +167,10 @@ namespace javac::semantic
         std::span<const uptr<ast::ParameterDecl>> parameters,
         const opt<ast::ReceiverParameter>& receiver, std::span<const ast::TypeNode> thrownTypes)
     {
-        const auto& origin = std::get<SourceDeclaration>(querySymbol(id).origin);
+        const SourceDeclaration& origin = std::get<SourceDeclaration>(querySymbol(id).origin);
         const ScopeId scopeId = result.introducedScopes.at(origin.node);
-        auto& scope = queryScope(scopeId);
-        auto& executable = queryAsExecutableSymbol(id);
+        ScopeRecord& scope = queryScope(scopeId);
+        ExecutableSymbol& executable = queryAsExecutableSymbol(id);
 
         for (const auto& parameter : typeParameters)
         {

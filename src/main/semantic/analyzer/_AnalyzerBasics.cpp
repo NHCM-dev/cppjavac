@@ -379,4 +379,14 @@ namespace javac::semantic
     {
         return result.declarations;
     }
+
+    const ExpressionInfo* SemanticAnalyzer::findConstantExpr(const ast::Expr& expr) const
+    {
+        const auto it = result.expressions.find(&expr);
+        if (it == result.expressions.end() || !it->second.constantValue)
+        {
+            return nullptr;
+        }
+        return &it->second;
+    }
 }

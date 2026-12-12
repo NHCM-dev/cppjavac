@@ -6,6 +6,8 @@
 
 #include <algorithm>
 
+#include "main/util/DataUtil.h"
+
 namespace javac::semantic
 {
     SymbolId SemanticAnalyzer::resolveTypeSymbol(ustr_view canonicalName, SourceUnitId)
@@ -382,5 +384,33 @@ namespace javac::semantic
             symbol = candidates.front();
         }
         return recordType(TypeId::Invalid);
+    }
+
+    opt<TypeId> SemanticAnalyzer::constantValueType(const ast::TypeNode& typeNode, SourceUnitId sourceUnit, ScopeId scopeId)
+    {
+        if (typeNode.objectType == ast::ObjectType::Primitive)
+        {
+            return typePrimitive(typeNode.primitiveType.value());
+        }
+        TypeId typeId = resolveType(typeNode, sourceUnit, scopeId);
+        return isType(typeId, STRING) ? makeOpt(typeId) : std::nullopt;
+    }
+
+    bool SemanticAnalyzer::isType(TypeId typeId, ustr_view binaryName)
+    {
+        if (typeId == TypeId::Invalid)
+        {
+            return false;
+        }
+        TypeRecord& typeRecord = queryType(typeId);
+        if (const auto* type = std::get_if<DeclaredType>(&typeRecord))
+        {
+            TypeSymbol& typeSymbol = queryAsTypeSymbol(type->declaration);
+            if (typeSymbol.binaryName == binaryName)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -5,6 +5,7 @@
 #ifndef CPPJAVAC_SEMANTICANALYZER_H
 #define CPPJAVAC_SEMANTICANALYZER_H
 
+#include <map>
 #include <span>
 #include <unordered_set>
 
@@ -12,12 +13,14 @@
 #include "main/ast/parser/Parser.h"
 #include "main/semantic/ClasspathReader.h"
 #include "main/semantic/semanticdefs/SemanticResult.h"
+#include "main/util/DataUtil.h"
 
 namespace javac::semantic
 {
     inline constexpr ustr_view OBJECT = u"java.lang.Object";
     inline constexpr ustr_view ENUM = u"java.lang.Enum";
     inline constexpr ustr_view RECORD = u"java.lang.Record";
+    inline constexpr ustr_view STRING = u"java/lang/String";
 
     class SemanticAnalyzer
     {
@@ -115,6 +118,7 @@ namespace javac::semantic
         std::unordered_map<ustr, SymbolId>& packages();
         std::unordered_map<const ast::ASTNode*, SymbolId>& declarations();
 
+        const ExpressionInfo* findConstantExpr(const ast::Expr& expr) const;
         // ======
 
 
@@ -128,18 +132,30 @@ namespace javac::semantic
         void readTypeHeaders(SourceUnitId unitId);
         void resolveTypeHeader(const ast::TypeDecl& declaration, SourceUnitId unitId);
 
-        enum class HierarchyVisit
-        {
-            Visiting,
-            Done
-        };
-        void scanTypeHierarchy(SourceUnitId sourceUnitId, std::unordered_map<SymbolId, HierarchyVisit>& visits);
+
+        void scanTypeHierarchy(SourceUnitId sourceUnitId, std::unordered_map<SymbolId, DfsState>& visits);
         void checkSealedHierarchy();
-        void dfsCyclicInheritance(SymbolId symbolId, std::unordered_map<SymbolId, HierarchyVisit>& visits,
+        void dfsCyclicInheritance(SymbolId symbolId, std::unordered_map<SymbolId, DfsState>& visits,
             SourceUnitId unitId, opt<SourceRange> range);
 
         void readFields(SourceUnitId unitId);
         void readMethods(SourceUnitId unitId);
+        void readConstantFields(SourceUnitId unitId);
+        //void analyzeInitializer(const ast::InitializerDecl* declaration, SourceUnitId unitId);
+
+
+
+
+
+
+        opt<ConstantValue> evalConstantValue(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId);
+        //void analyzeMethod(const ast::MethodDecl* declaration, SourceUnitId unitId);
+        //void analyzeConstructor(const ast::ConstructorDecl* declaration, SourceUnitId unitId);
+
+
+
+
+
 
 
         SymbolId loadExternalType(ustr_view internalName);
@@ -148,7 +164,8 @@ namespace javac::semantic
         bool isTypeAccessible(SymbolId id, SourceUnitId unitId, ScopeId scope);
         std::vector<SymbolId> findSimpleTypeSymbols(const ustr& name, SourceUnitId unitId, ScopeId scope);
         TypeId resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId, ScopeId scopeId);
-
+        opt<TypeId> constantValueType(const ast::TypeNode& typeNode, SourceUnitId sourceUnit, ScopeId scopeId);
+        bool isType(TypeId typeId, ustr_view binaryName);
 
 
 
@@ -167,6 +184,11 @@ namespace javac::semantic
             std::span<const ast::TypeNode> thrownTypes);
         opt<ustr> erasedParameterType(TypeId id);
         void checkDuplicateExecutable(SymbolId id, std::span<const SymbolId> candidates);
+
+
+
+
+
 
 
 

@@ -8,6 +8,7 @@
 
 #include "ParserException.h"
 #include "ParserUtil.h"
+#include "main/util/DataUtil.h"
 
 namespace javac::ast
 {

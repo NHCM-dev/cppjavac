@@ -89,8 +89,7 @@ namespace javac::semantic
         std::vector<TypeId> thrownTypes;
     };
 
-    // The value of a Java constant expression.
-    using ConstantValue = std::variant<jboolean, jbyte, jshort, jchar, jint, jlong, jfloat, jdouble, ustr>;
+    using javac::ConstantValue;
 } // javac::semantic
 
 #endif //CPPJAVAC_TYPESDEF_H

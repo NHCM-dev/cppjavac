@@ -4,6 +4,7 @@
 
 #ifndef CPPJAVAC_CONSTANTPOOLDEF_H
 #define CPPJAVAC_CONSTANTPOOLDEF_H
+#include "main/core/def/JavaDef.h"
 
 namespace javac::bc
 {

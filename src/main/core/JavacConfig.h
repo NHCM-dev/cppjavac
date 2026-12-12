@@ -7,6 +7,8 @@
 
 #include "DataDef.h"
 #include "def/Extension.h"
+#include "def/JavaDef.h"
+#include "def/TextEncoding.h"
 
 namespace javac
 {

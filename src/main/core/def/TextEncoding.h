@@ -7,7 +7,7 @@
 
 #include <cstdint>
 
-#include "Optional.h"
+#include "main/core/DataDef.h"
 #include "main/util/DataUtil.h"
 
 enum class TextEncoding : uint8_t

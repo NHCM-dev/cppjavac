@@ -4,10 +4,12 @@
 
 #ifndef CPPJAVAC_EXCEPTIONUTIL_H
 #define CPPJAVAC_EXCEPTIONUTIL_H
+
 #include <optional>
 #include <string_view>
 
 #include "main/core/DataDef.h"
+#include "main/core/def/UnicodeString.h"
 
 namespace jcutils
 {

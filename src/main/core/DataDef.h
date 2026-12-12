@@ -11,10 +11,11 @@
 #include <string_view>
 #include <utility>
 
-#include "def/Optional.h"
-#include "def/TextEncoding.h"
-#include "def/JavaDef.h"
-#include "def/UnicodeString.h"
+enum class DfsState : bool
+{
+    Visiting,
+    Done
+};
 
 namespace fs = std::filesystem;
 
@@ -39,6 +40,15 @@ template<typename T, typename... Args>
 constexpr auto makeUniq(Args&&... args)
 {
     return std::make_unique<T>(std::forward<Args>(args)...);
+}
+
+template<typename T>
+using opt = std::optional<T>;
+
+template<typename... Args>
+constexpr auto makeOpt(Args&&... args)
+{
+    return std::make_optional(std::forward<Args>(args)...);
 }
 
 /**
