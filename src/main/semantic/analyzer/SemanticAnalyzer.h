@@ -5,6 +5,8 @@
 #ifndef CPPJAVAC_SEMANTICANALYZER_H
 #define CPPJAVAC_SEMANTICANALYZER_H
 
+#include <unordered_set>
+
 #include "main/ast/astdefs/Declarations.h"
 #include "main/ast/parser/Parser.h"
 #include "main/semantic/ClasspathReader.h"
@@ -21,6 +23,9 @@ namespace javac::semantic
         const std::map<Path, ast::ParserResult>& parserResults;
         ClasspathReader classpathReader;
         std::unordered_map<ustr, SymbolId> sourceTypesByBinaryName;
+        // JVM internal name to an external symbol in the current analysis.
+        std::unordered_map<ustr, SymbolId> externalTypes;
+        std::unordered_set<SymbolId> startedTypeHeaders;
 
         SemanticResult result = {};
 
@@ -133,9 +138,14 @@ namespace javac::semantic
         void dfsCyclicInheritance(SymbolId symbolId, std::unordered_map<SymbolId, HierarchyVisit>& visits,
             SourceUnitId unitId, opt<SourceRange> range);
 
+        void readFields(SourceUnitId unitId);
+
+
+
         SymbolId loadExternalType(ustr_view internalName);
         const LocatedClassFile* readClassFile(ustr_view internalName);
         SymbolId resolveTypeSymbol(ustr_view canonicalName, SourceUnitId unitId);
+        bool isTypeAccessible(SymbolId id, SourceUnitId unitId, ScopeId scope);
         std::vector<SymbolId> findSimpleTypeSymbols(const ustr& name, SourceUnitId unitId, ScopeId scope);
         TypeId resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId, ScopeId scopeId);
 

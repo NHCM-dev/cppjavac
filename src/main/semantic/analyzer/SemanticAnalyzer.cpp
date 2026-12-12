@@ -83,6 +83,33 @@ namespace javac::semantic
             {
                 case ast::ImportType::Type:
                     target = resolveTypeSymbol(importDecl.name, sourceUnitId);
+                    if (target == SymbolId::Invalid)
+                    {
+                        noticeError(SemanticErrorKind::UnresolvedName, sourceUnitId, importDecl.range);
+                    }
+                    else if (!isTypeAccessible(target, sourceUnitId, ScopeId::Invalid))
+                    {
+                        noticeError(SemanticErrorKind::InaccessibleSymbol, sourceUnitId, importDecl.range, {target});
+                        target = SymbolId::Invalid;
+                    }
+                    else
+                    {
+                        for (const auto& declaration : sourceUnit.tree->decls)
+                        {
+                            const auto* type = dynamic_cast<const ast::TypeDecl*>(declaration.get());
+                            if (type && type->name == querySymbol(target).name)
+                            {
+                                const auto declared = result.declarations.at(type);
+                                if (declared != target)
+                                {
+                                    noticeError(SemanticErrorKind::DuplicateDeclaration, sourceUnitId,
+                                        importDecl.range, {declared, target});
+                                    target = SymbolId::Invalid;
+                                }
+                                break;
+                            }
+                        }
+                    }
                     break;
                 case ast::ImportType::TypeOnDemand:
                     target = findPackage(importDecl.name);
@@ -123,6 +150,10 @@ namespace javac::semantic
     void SemanticAnalyzer::resolveTypeHeader(const ast::TypeDecl& declaration, SourceUnitId unitId)
     {
         const SymbolId symbolId = result.declarations.at(&declaration);
+        if (!startedTypeHeaders.insert(symbolId).second)
+        {
+            return;
+        }
         TypeSymbol& type = queryAsTypeSymbol(symbolId);
         const ScopeId scope = type.memberScope;
 
@@ -137,6 +168,14 @@ namespace javac::semantic
             const auto* declared = std::get_if<DeclaredType>(&queryType(id));
             if (declared)
             {
+                for (const auto argument : declared->arguments)
+                {
+                    if (std::holds_alternative<WildcardType>(queryType(argument)))
+                    {
+                        noticeError(SemanticErrorKind::InvalidTypeArgument, unitId, node.range, {symbolId}, {id});
+                        return TypeId::Invalid;
+                    }
+                }
                 const auto kind = queryAsTypeSymbol(declared->declaration).kind;
                 const bool isInterface = kind == TypeDeclarationKind::Interface
                     || kind == TypeDeclarationKind::Annotation;
@@ -315,6 +354,12 @@ namespace javac::semantic
                         {symbolId, declared->declaration}, {parent});
                 }
                 dfsCyclicInheritance(declared->declaration, visits, unitId, range);
+                for (auto qualifier = declared->enclosingType; qualifier != TypeId::Invalid;)
+                {
+                    const auto& enclosing = std::get<DeclaredType>(queryType(qualifier));
+                    dfsCyclicInheritance(enclosing.declaration, visits, unitId, range);
+                    qualifier = enclosing.enclosingType;
+                }
             }
         };
 
@@ -479,10 +524,24 @@ namespace javac::semantic
         }
     }
 
+    void SemanticAnalyzer::readFields(SourceUnitId unitId)
+    {
+        const SourceUnit& unit = querySourceUnit(unitId);
+        for (const auto& declaration : unit.tree->decls)
+        {
+            if (const auto* varDecl = dynamic_cast<ast::VariableDecl*>(declaration.get()))
+            {
+                
+            }
+        }
+    }
+
     SemanticResult SemanticAnalyzer::analyze()
     {
         result = {};
         sourceTypesByBinaryName.clear();
+        externalTypes.clear();
+        startedTypeHeaders.clear();
         voidTypeId = booleanTypeId = charTypeId = byteTypeId = shortTypeId = TypeId::Invalid;
         intTypeId = longTypeId = floatTypeId = doubleTypeId = TypeId::Invalid;
 
@@ -507,6 +566,8 @@ namespace javac::semantic
             scanTypeHierarchy(unitId, visits);
         }
         checkSealedHierarchy();
+
+
 
         return result;
     }

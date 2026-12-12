@@ -36,6 +36,55 @@ namespace javac::semantic
         }
     }
 
+    bool SemanticAnalyzer::isTypeAccessible(SymbolId id, SourceUnitId unitId, ScopeId scope)
+    {
+        const auto topLevel = [&](SymbolId type)
+        {
+            while (std::holds_alternative<TypeSymbol>(querySymbol(querySymbol(type).owner).data))
+            {
+                type = querySymbol(type).owner;
+            }
+            return type;
+        };
+        const SymbolId top = topLevel(id);
+        const bool samePackage = querySymbol(top).owner == querySourceUnit(unitId).package;
+        bool sameTopLevel = false;
+        while (scope != ScopeId::Invalid)
+        {
+            const auto& record = queryScope(scope);
+            if (record.kind == ScopeKind::Type && topLevel(record.owner) == top)
+            {
+                sameTopLevel = true;
+                break;
+            }
+            scope = queryScope(scope).parent;
+        }
+
+        auto current = id;
+        while (true)
+        {
+            const auto& symbol = querySymbol(current);
+            if (jcutils::contains(symbol.modifiers, FlagType::Private))
+            {
+                if (!sameTopLevel)
+                    return false;
+            }
+            else if (!samePackage && !jcutils::contains(symbol.modifiers, FlagType::Public))
+            {
+                const auto* owner = std::get_if<TypeSymbol>(&querySymbol(symbol.owner).data);
+                if (!owner || (owner->kind != TypeDeclarationKind::Interface
+                    && owner->kind != TypeDeclarationKind::Annotation))
+                {
+                    return false;
+                }
+            }
+            if (current == top)
+                return true;
+
+            current = querySymbol(current).owner;
+        }
+    }
+
     std::vector<SymbolId> SemanticAnalyzer::findSimpleTypeSymbols(
         const ustr& name, SourceUnitId unitId, ScopeId scopeId)
     {
@@ -108,42 +157,10 @@ namespace javac::semantic
 
         const auto addOnDemandMatch = [&](SymbolId id)
         {
-            if (id == SymbolId::Invalid)
+            if (id != SymbolId::Invalid && isTypeAccessible(id, unitId, ScopeId::Invalid))
             {
-                return;
+                addMatch(id);
             }
-
-            const bool samePackage = [&]
-            {
-                SymbolId owner = querySymbol(id).owner;
-                while (std::holds_alternative<TypeSymbol>(querySymbol(owner).data))
-                {
-                    owner = querySymbol(owner).owner;
-                }
-                return owner == unit.package;
-            }();
-
-            for (SymbolId current = id; current != SymbolId::Invalid;)
-            {
-                const auto& symbol = querySymbol(current);
-                if (!std::holds_alternative<TypeSymbol>(symbol.data))
-                {
-                    break;
-                }
-
-                const auto* ownerType = std::get_if<TypeSymbol>(&querySymbol(symbol.owner).data);
-                const bool implicitlyPublic = ownerType &&
-                    (ownerType->kind == TypeDeclarationKind::Interface
-                        || ownerType->kind == TypeDeclarationKind::Annotation);
-                if (jcutils::contains(symbol.modifiers, FlagType::Private)
-                    || (!samePackage && !implicitlyPublic
-                        && !jcutils::contains(symbol.modifiers, FlagType::Public)))
-                {
-                    return;
-                }
-                current = symbol.owner;
-            }
-            addMatch(id);
         };
 
         for (const auto& declaration : unit.tree->importDecls)
@@ -254,6 +271,17 @@ namespace javac::semantic
         {
             const auto& part = parts[partIndex];
             const auto& type = queryAsTypeSymbol(symbol);
+            if (!isTypeAccessible(symbol, unitId, scopeId))
+            {
+                noticeError(SemanticErrorKind::InaccessibleSymbol, unitId, part.range, {symbol});
+                return recordType(TypeId::Invalid);
+            }
+            if (!part.typeArguments.empty() && std::holds_alternative<SourceDeclaration>(querySymbol(symbol).origin)
+                && part.typeArguments.size() != type.typeParameters.size())
+            {
+                noticeError(SemanticErrorKind::InvalidTypeArgument, unitId, part.range, {symbol});
+                return recordType(TypeId::Invalid);
+            }
             DeclaredType declared{
                 .declaration = symbol,
                 .enclosingType = enclosingType,
@@ -293,27 +321,60 @@ namespace javac::semantic
             }
 
             candidates.clear();
-            const auto& names = queryScope(type.memberScope).types;
-            const auto member = names.find(parts[partIndex + 1].name);
-            if (member != names.end())
+            std::unordered_set<SymbolId> visited;
+            const auto findMember = [&](auto&& self, SymbolId owner) -> void
             {
-                for (const auto& entry : member->second)
+                if (!visited.insert(owner).second)
                 {
-                    if (std::holds_alternative<TypeSymbol>(querySymbol(entry.symbol).data))
+                    return;
+                }
+                TypeSymbol& ownerType = queryAsTypeSymbol(owner);
+                const ustr& name = parts[partIndex + 1].name;
+                ScopeNames& names = queryScope(ownerType.memberScope).types;
+                size_t before = candidates.size();
+                if (const auto entry = names.find(name); entry != names.end())
+                {
+                    for (const auto& candidate : entry->second)
                     {
-                        candidates.push_back(entry.symbol);
+                        if (std::holds_alternative<TypeSymbol>(querySymbol(candidate.symbol).data))
+                        {
+                            candidates.push_back(candidate.symbol);
+                        }
                     }
                 }
-            }
-            if (candidates.empty())
-            {
-                const SymbolId member = resolveTypeSymbol(
-                    type.canonicalName + u'.' + parts[partIndex + 1].name, unitId);
-                if (member != SymbolId::Invalid && querySymbol(member).owner == symbol)
+                if (candidates.size() != before)
                 {
-                    candidates.push_back(member);
+                    return;
                 }
-            }
+                const SymbolId direct = resolveTypeSymbol(ownerType.canonicalName + u'.' + name, unitId);
+                if (direct != SymbolId::Invalid && querySymbol(direct).owner == owner)
+                {
+                    candidates.push_back(direct);
+                    return;
+                }
+
+                if (const auto* source = std::get_if<SourceDeclaration>(&querySymbol(owner).origin))
+                {
+                    if (const auto* declaration = dynamic_cast<const ast::TypeDecl*>(source->node))
+                    {
+                        resolveTypeHeader(*declaration, source->unit);
+                    }
+                }
+                const auto visitParent = [&](TypeId parent)
+                {
+                    if (parent != TypeId::Invalid)
+                    {
+                        const auto& parentType = std::get<DeclaredType>(queryType(parent));
+                        self(self, parentType.declaration);
+                    }
+                };
+                visitParent(ownerType.superclass);
+                for (const TypeId interface : ownerType.interfaces)
+                {
+                    visitParent(interface);
+                }
+            };
+            findMember(findMember, symbol);
             if (!checkCandidates(candidates))
             {
                 return recordType(TypeId::Invalid);

@@ -267,13 +267,13 @@ namespace javac::semantic
 
     SymbolId SemanticAnalyzer::findExternalType(ustr_view internalName) const
     {
-        const auto entry = result.externalTypes.find(ustr(internalName));
-        return entry == result.externalTypes.end() ? SymbolId::Invalid : entry->second;
+        const auto entry = externalTypes.find(ustr(internalName));
+        return entry == externalTypes.end() ? SymbolId::Invalid : entry->second;
     }
 
     SymbolId SemanticAnalyzer::addExternalType(ustr_view internalName, SymbolId id)
     {
-        return result.externalTypes.try_emplace(ustr(internalName), id).first->second;
+        return externalTypes.try_emplace(ustr(internalName), id).first->second;
     }
 
     TypeDeclarationKind SemanticAnalyzer::typeDeclarationKind(const ast::TypeDecl& declaration)
