@@ -12,6 +12,11 @@ Current development status of cppjavac
 - [x] lexer (tokenizer)
 - [x] parser (Abstract-Syntax-Tree parsing)
 - [ ] Semantic Analysis (Symbol table, Flow Analysis)
+    - [x] Classpath Resolution
+    - [x] Type Resolution
+    - [ ] Method Overload Resolution
+    - [ ] Access Control
+    - [ ] Definite Assignment Analysis
 - [ ] Lowering / Desugaring
 - [ ] Optimizer (optional)
 - [ ] Code Generation (Assembler)
