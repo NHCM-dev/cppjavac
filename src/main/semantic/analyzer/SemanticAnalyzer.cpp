@@ -599,60 +599,13 @@ namespace javac::semantic
         const SourceUnit& unit = querySourceUnit(unitId);
         const auto readMembers = [&](auto&& self, const ast::TypeDecl& declaration) -> void
         {
-            const SymbolId owner = result.declarations.at(&declaration);
-            const ScopeId memberScope = queryAsTypeSymbol(owner).memberScope;
             for (const auto& member : declaration.members)
             {
                 if (const auto* field = dynamic_cast<const ast::FieldDecl*>(member.get()))
                 {
                     for (const auto& declarator : field->declarators)
                     {
-                        if (!declarator.dimensions.empty() || declarator.initializer == nullptr)
-                        {
-                            continue;
-                        }
-
-                        const SymbolId symbolId = result.declarations.at(&declarator);
-                        const std::vector<FlagType>& modifiers = querySymbol(symbolId).modifiers;
-                        if (!jcutils::contains(modifiers, FlagType::Final))
-                        {
-                            continue;
-                        }
-
-                        const TypeId fieldType = queryAsVariableSymbol(symbolId).type;
-                        if (fieldType == TypeId::Invalid)
-                        {
-                            continue;
-                        }
-
-                        const PrimitiveType* primitive = std::get_if<PrimitiveType>(&queryType(fieldType));
-                        const opt<PrimitiveType> target = primitive ? opt{*primitive} : std::nullopt;
-
-                        if (!target && !isType(fieldType, STRING))
-                        {
-                            continue;
-                        }
-
-                        opt<ConstantValue> constantValue = evalConstantValue(declarator.initializer.get(), unitId, memberScope);
-                        if (!constantValue)
-                        {
-                            continue;
-                        }
-                        if (target)
-                        {
-                            opt<ConstantValue> newVal = implicitPrimitiveConvert(*constantValue, *target);
-                            if (!newVal)
-                            {
-                                continue;
-                            }
-                            constantValue = std::move(newVal);
-                        }
-                        else if (!std::holds_alternative<ustr>(*constantValue))
-                        {
-                            continue;
-                        }
-
-                        queryAsVariableSymbol(symbolId).constantValue = std::move(constantValue);
+                        evalConstantVariable(result.declarations.at(&declarator));
                     }
 
                     continue;
@@ -679,6 +632,7 @@ namespace javac::semantic
         sourceTypesByBinaryName.clear();
         externalTypes.clear();
         startedTypeHeaders.clear();
+        constantVariableVisits.clear();
         voidTypeId = booleanTypeId = charTypeId = byteTypeId = shortTypeId = TypeId::Invalid;
         intTypeId = longTypeId = floatTypeId = doubleTypeId = TypeId::Invalid;
 

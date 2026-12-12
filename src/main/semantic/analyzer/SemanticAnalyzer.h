@@ -31,6 +31,8 @@ namespace javac::semantic
         std::unordered_map<ustr, SymbolId> externalTypes;
         std::unordered_set<SymbolId> startedTypeHeaders;
 
+        std::unordered_map<SymbolId, DfsState> constantVariableVisits;
+
         SemanticResult result = {};
 
         uint32_t sourceUnitIdCounter = 0;
@@ -148,7 +150,15 @@ namespace javac::semantic
 
 
 
+        opt<ConstantValue> evalConstantVariable(SymbolId symbolId);
         opt<ConstantValue> evalConstantValue(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId);
+        SymbolId resolveName(const ast::NameExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId);
+        SymbolId resolveMember(const ast::MemberAccessExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId, bool requireTypeReceiver = false);
+        SymbolId resolveMethod(const ast::CallExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId);
+        TypeId resolveExpressionType(const ast::Expr& input, SourceUnitId sourceUnitId, ScopeId scopeId);
+        std::pair<TypeId, bool> resolveMemberReceiver(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId, bool requireTypeReceiver = false);
+        bool sameInvocationType(TypeId left, TypeId right);
+        SymbolId lookupField(TypeId receiverType, const ustr& name, SourceUnitId sourceUnitId, ScopeId scopeId, bool requireStatic);
         //void analyzeMethod(const ast::MethodDecl* declaration, SourceUnitId unitId);
         //void analyzeConstructor(const ast::ConstructorDecl* declaration, SourceUnitId unitId);
 
