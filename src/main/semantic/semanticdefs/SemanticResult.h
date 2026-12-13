@@ -72,13 +72,48 @@ namespace javac::semantic
         InvalidOperand,
         InvalidReturn,
         InvalidTypeArgument,
+        TypeArgumentOutsideBound,
         NoApplicableOverload,
         AmbiguousOverload,
         DuplicateSuperinterface,
         MissingSupertype,
         InvalidPermittedSubtype,
-        InvalidSealedModifier
+        InvalidSealedModifier,
+        NonStaticMember,
+        StaticInterfaceMethodQualifier,
+        FinalMethodOverride,
+        WeakerMethodAccess,
+        StaticOverrideMismatch,
+        IncompatibleOverrideReturn,
+        ConflictingInheritedMethods,
+        UnimplementedAbstractMethod,
+        InvalidCondition,
+        IllegalForwardReference,
+        AssignmentToFinal,
+        MissingReturn,
+        InvalidJump,
+        InvalidCast,
+        InvalidInstantiation,
+        MissingEnclosingInstance,
+        InvalidEnclosingQualifier,
+        InvalidInitializer,
+        UnreachableStatement,
+        InvalidSwitchSelector,
+        InvalidCaseLabel,
+        DuplicateCaseLabel,
+        InvalidThrownType,
+        UnhandledCheckedException,
+        InvalidLambda,
+        UninitializedLocal,
+        InvalidMethodReference,
+        ReassignedBlankFinal,
+        InvalidLambdaCapture,
+        InvalidClassCapture,
+        RecursiveConstructor,
+        InvalidIntersectionBound
     };
+
+    struct SemanticResult;
 
     struct SemanticError
     {
@@ -88,6 +123,9 @@ namespace javac::semantic
         std::vector<SymbolId> involvedSymbols;
         std::vector<TypeId> involvedTypes;
         opt<ustr> missingClassName;
+        ustr name;
+
+        [[nodiscard]] std::string message(const SemanticResult& result) const;
     };
 
     // The tables and AST bindings of one compilation.

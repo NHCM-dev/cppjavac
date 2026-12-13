@@ -10,12 +10,14 @@
 #include "lexer/LexerDef.h"
 #include "ast/parser/Parser.h"
 #include "ast/astdefs/Declarations.h"
+#include "semantic/semanticdefs/SemanticResult.h"
 #include "util/DataUtil.h"
 
 namespace javac
 {
     inline constexpr std::string_view LEXER = "lexer";
     inline constexpr std::string_view PARSER = "parser";
+    inline constexpr std::string_view SEMANTIC = "semantic";
     inline constexpr std::string_view VERBOSE = "verbose";
 
     struct CompileRtData
@@ -27,6 +29,7 @@ namespace javac
 
         std::map<Path, lex::TokenStream> tokenStreams = {};
         std::map<Path, ast::ParserResult> parserResults = {};
+        semantic::SemanticResult semanticResult;
 
         std::map<Path, ustr> sourceCodes = {};
 
@@ -80,9 +83,12 @@ namespace javac
         bool lexExperimental();
 
         bool parse();
-        bool reportParsingErrorExperimental(const Path& file, ustr_view source,
-            const ast::ParserResult& parserResult);
+        bool reportParsingErrorExperimental(const Path& file, ustr_view source, const ast::ParserResult& parserResult);
         bool parseExperimental();
+
+        bool analyze();
+        bool reportSemanticErrors(const semantic::SemanticResult& result);
+
         bool classFileExperimental();
 
         bool transformToUtf16();

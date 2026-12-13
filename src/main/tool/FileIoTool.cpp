@@ -5,6 +5,7 @@
 #include "FileIoTool.h"
 
 #include <fstream>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <span>
@@ -13,6 +14,26 @@
 
 namespace
 {
+    struct ArchiveInput
+    {
+        std::ifstream stream;
+        std::streamoff start;
+    };
+
+    std::size_t readArchive(void* opaque, mz_uint64 offset, void* buffer, std::size_t count)
+    {
+        ArchiveInput& input = *static_cast<ArchiveInput*>(opaque);
+        if (offset > static_cast<mz_uint64>(std::numeric_limits<std::streamoff>::max() - input.start)
+            || count > static_cast<std::size_t>(std::numeric_limits<std::streamsize>::max()))
+        {
+            return 0;
+        }
+        input.stream.clear();
+        input.stream.seekg(input.start + static_cast<std::streamoff>(offset));
+        input.stream.read(static_cast<char*>(buffer), static_cast<std::streamsize>(count));
+        return static_cast<std::size_t>(input.stream.gcount());
+    }
+
     template<typename Append>
     void readFile(const Path& path, Append append)
     {
@@ -57,11 +78,20 @@ std::vector<std::byte> FileIOTool::readBytes(const Path& path)
     return result;
 }
 
-opt<ByteArray> FileIOTool::readZipEntry(const Path& path, const std::string& entryName)
+opt<ByteArray> FileIOTool::readZipEntry(const Path& path, const std::string& entryName, std::size_t offset)
 {
-    const ByteArray archive = readBytes(path);
+    ArchiveInput input{std::ifstream(path.fsPath(), std::ios::binary | std::ios::ate), 0};
+    const std::streamoff size = input.stream.tellg();
+    if (size < 0 || offset >= static_cast<std::uintmax_t>(size))
+    {
+        throw std::runtime_error("Cannot read ZIP: " + path.string());
+    }
+    input.start = static_cast<std::streamoff>(offset);
+
     mz_zip_archive zip{};
-    if (!mz_zip_reader_init_mem(&zip, archive.data(), archive.size(), 0))
+    zip.m_pRead = readArchive;
+    zip.m_pIO_opaque = &input;
+    if (!mz_zip_reader_init(&zip, static_cast<mz_uint64>(size - input.start), 0))
     {
         throw std::runtime_error("Cannot read ZIP: " + path.string());
     }

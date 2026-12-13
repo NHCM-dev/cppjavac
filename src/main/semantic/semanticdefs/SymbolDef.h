@@ -77,6 +77,14 @@ namespace javac::semantic
         std::vector<ModuleServiceProvider> provides;
     };
 
+    enum class MemberVisibility : std::uint8_t
+    {
+        Private,
+        Package,
+        Protected,
+        Public
+    };
+
     enum class TypeDeclarationKind : std::uint8_t
     {
         Class,

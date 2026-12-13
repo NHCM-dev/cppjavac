@@ -42,7 +42,7 @@ namespace javac::semantic
             return;
         }
 
-        const TypeSymbol& type = queryAsTypeSymbol(owner);
+        TypeSymbol& type = queryAsTypeSymbol(owner);
         ustr internalName = type.binaryName;
         std::ranges::replace(internalName, u'.', u'/');
         const LocatedClassFile* located = readClassFile(internalName);
@@ -53,6 +53,7 @@ namespace javac::semantic
 
         const bc::ClassFile& file = located->file;
         ScopeRecord& scope = queryScope(type.memberScope);
+        const std::unordered_map<ustr, SymbolId> classVariables = signatureVariables(owner);
         for (const bc::FieldInfo& field : file.fields)
         {
             if (bc::hasFlag(field.accessFlags, bc::FieldAccessFlag::SYNTHETIC))
@@ -68,10 +69,19 @@ namespace javac::semantic
             }
 
             const opt<bc::FieldDescriptor> parsed = bc::parseFieldDescriptor(*descriptor);
-            const TypeId fieldType = parsed ? resolveDescriptorType(*parsed) : TypeId::Invalid;
+            TypeId fieldType = parsed ? resolveDescriptorType(*parsed) : TypeId::Invalid;
             if (fieldType == TypeId::Invalid)
             {
                 continue;
+            }
+            if (const opt<ustr_view> text = file.getSignature(field.attributes))
+            {
+                if (const opt<bc::SignatureType> signature = bc::parseFieldSignature(*text))
+                {
+                    const TypeId generic = resolveSignatureType(*signature, classVariables);
+                    if (generic != TypeId::Invalid)
+                        fieldType = generic;
+                }
             }
 
             const SymbolId id = addSymbol(SymbolRecord{
@@ -80,7 +90,9 @@ namespace javac::semantic
                 .origin = *origin,
                 .modifiers = field.getModifiers(),
                 .data = VariableSymbol{
-                    .kind = VariableKind::Field,
+                    .kind = bc::hasFlag(field.accessFlags, bc::FieldAccessFlag::ENUM)
+                                ? VariableKind::EnumConstant
+                                : VariableKind::Field,
                     .type = fieldType,
                     .constantValue = field.getConstantValue(file, *parsed)
                 }
@@ -98,7 +110,8 @@ namespace javac::semantic
 
             const opt<ustr_view> name = method.getName(file);
             const opt<ustr_view> descriptor = method.getDescriptor(file);
-            if (!name || name->starts_with(u'<') || !descriptor)
+            const bool constructor = name == u"<init>";
+            if (!name || (!constructor && name->starts_with(u'<')) || !descriptor)
             {
                 continue;
             }
@@ -114,6 +127,15 @@ namespace javac::semantic
             {
                 parameters.push_back(resolveDescriptorType(parameter));
             }
+            if (constructor && !parameters.empty() && requiresEnclosingInstance(owner))
+            {
+                if (const DeclaredType* enclosing = std::get_if<DeclaredType>(&queryType(parameters.front()));
+                    enclosing && enclosing->declaration == querySymbol(owner).owner)
+                {
+                    // The class-file descriptor contains the enclosing instance as a leading parameter.
+                    parameters.erase(parameters.begin());
+                }
+            }
 
             const TypeId returnType = parsed->returnType ? resolveDescriptorType(*parsed->returnType) : typeVoid();
             if (returnType == TypeId::Invalid || jcutils::contains(parameters, TypeId::Invalid))
@@ -122,18 +144,64 @@ namespace javac::semantic
             }
 
             const SymbolId id = addSymbol(SymbolRecord{
-                .name = ustr(*name),
+                .name = constructor ? querySymbol(owner).name : ustr(*name),
                 .owner = owner,
                 .origin = *origin,
                 .modifiers = method.getModifiers(),
                 .data = ExecutableSymbol{
-                    .kind = ExecutableKind::Method,
+                    .kind = constructor ? ExecutableKind::Constructor : ExecutableKind::Method,
                     .returnType = returnType,
                     .isVarargs = bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::VARARGS)
                 }
             });
 
             ExecutableSymbol& executable = queryAsExecutableSymbol(id);
+            for (ustr_view name : method.getExceptionNames(file))
+            {
+                const SymbolId thrown = loadExternalType(name);
+                if (thrown != SymbolId::Invalid)
+                {
+                    executable.thrownTypes.push_back(addType(DeclaredType{.declaration = thrown}));
+                }
+            }
+            if (const opt<ustr_view> text = file.getSignature(method.attributes))
+            {
+                const opt<bc::GenericSignature> signature = bc::parseMethodSignature(*text);
+                if (signature && signature->types.size() == parameters.size())
+                {
+                    std::unordered_map<ustr, SymbolId> variables = classVariables;
+                    std::vector<SymbolId> formals = registerSignatureParameters(signature->parameters, id, variables);
+                    for (std::size_t i = 0; i < formals.size(); ++i)
+                    {
+                        for (const bc::SignatureType& bound : signature->parameters[i].bounds)
+                        {
+                            const TypeId resolved = resolveSignatureType(bound, variables);
+                            if (resolved != TypeId::Invalid)
+                                queryAsTypeParameterSymbol(formals[i]).upperBounds.push_back(resolved);
+                        }
+                    }
+                    std::vector<TypeId> genericParameters;
+                    for (const bc::SignatureType& parameter : signature->types)
+                    {
+                        genericParameters.push_back(resolveSignatureType(parameter, variables));
+                    }
+                    const TypeId genericReturn = resolveSignatureType(*signature->returnType, variables);
+                    if (genericReturn != TypeId::Invalid && !jcutils::contains(genericParameters, TypeId::Invalid))
+                    {
+                        parameters = smove(genericParameters);
+                        executable.returnType = genericReturn;
+                        executable.typeParameters = smove(formals);
+                        if (!signature->thrownTypes.empty())
+                            executable.thrownTypes.clear();
+                        for (const bc::SignatureType& thrown : signature->thrownTypes)
+                        {
+                            const TypeId resolved = resolveSignatureType(thrown, variables);
+                            if (resolved != TypeId::Invalid)
+                                executable.thrownTypes.push_back(resolved);
+                        }
+                    }
+                }
+            }
             for (TypeId parameter : parameters)
             {
                 const SymbolId parameterId = addSymbol(SymbolRecord{
@@ -143,7 +211,13 @@ namespace javac::semantic
                 });
                 executable.parameters.push_back(parameterId);
             }
-            scope.methods[ustr(*name)].push_back({id});
+            if (constructor)
+            {
+                type.constructors.push_back(id);
+            } else
+            {
+                scope.methods[ustr(*name)].push_back({id});
+            }
         }
     }
 
@@ -237,10 +311,11 @@ namespace javac::semantic
             .file = located->path,
             .permittedBinaryNames = classFile.getPermittedSubclassBinaryNames()
         };
-        if (origin.file.extension() == ".jar")
+        if (origin.file.extension() == ".jar" || origin.file.extension() == ".jmod")
         {
             const auto entry = fs::path(ustr(internalName) + u".class").generic_u8string();
-            origin.archiveEntry = std::string(entry.begin(), entry.end());
+            origin.archiveEntry = (origin.file.extension() == ".jmod" ? "classes/" : "")
+                + std::string(entry.begin(), entry.end());
         }
 
         SymbolRecord symbol{
@@ -310,6 +385,7 @@ namespace javac::semantic
                 registered.interfaces.push_back(interfaceType);
             }
         }
+        readClassSignature(id, classFile);
         return id;
     }
 }

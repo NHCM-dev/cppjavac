@@ -11,89 +11,109 @@
 
 namespace javac::bc
 {
-    namespace
+    opt<ustr_view> ClassFile::getSignature(std::span<const AttributeInfo> entries) const
     {
-        constexpr std::pair<PrimitiveType, char16_t> primitiveDescriptors[] = {
-            {PrimitiveType::Boolean, u'Z'},
-            {PrimitiveType::Byte, u'B'},
-            {PrimitiveType::Short, u'S'},
-            {PrimitiveType::Char, u'C'},
-            {PrimitiveType::Int, u'I'},
-            {PrimitiveType::Long, u'J'},
-            {PrimitiveType::Float, u'F'},
-            {PrimitiveType::Double, u'D'}
+        const AttributeInfo* attribute = findAttribute<SignatureAttr>(entries);
+        if (!attribute || attribute->bytes().size() != sizeof(uint16_t))
+        {
+            return std::nullopt;
+        }
+        return utf8At(SignatureAttr(*attribute).signatureIndex());
+    }
+
+    std::string_view classFileErrorMessage(BCExceptionType type)
+    {
+        switch (type)
+        {
+            case BCExceptionType::OutOfRange: return "unexpected end of class file";
+            case BCExceptionType::MagicNumberMismatch: return "invalid class file magic number";
+            case BCExceptionType::InvalidConstantPoolTag: return "invalid constant pool tag";
+            case BCExceptionType::InvalidConstantPoolCount: return "invalid constant pool count";
+            case BCExceptionType::InvalidModifiedUtf8: return "invalid Modified UTF-8";
+        }
+        return "invalid class file";
+    }
+
+    static constexpr std::pair<PrimitiveType, char16_t> primitiveDescriptors[] = {
+        {PrimitiveType::Boolean, u'Z'},
+        {PrimitiveType::Byte, u'B'},
+        {PrimitiveType::Short, u'S'},
+        {PrimitiveType::Char, u'C'},
+        {PrimitiveType::Int, u'I'},
+        {PrimitiveType::Long, u'J'},
+        {PrimitiveType::Float, u'F'},
+        {PrimitiveType::Double, u'D'}
+    };
+
+    template<typename Flag, std::size_t Size>
+    static std::vector<Flag> collectFlags(uint16_t flags, const Flag (&knownFlags)[Size])
+    {
+        std::vector<Flag> result;
+        for (const auto flag : knownFlags)
+        {
+            if (hasFlag(flags, flag))
+            {
+                result.push_back(flag);
+            }
+        }
+        return result;
+    }
+
+    template<typename AccessFlag>
+    static std::vector<FlagType> memberModifiers(uint16_t bits)
+    {
+        constexpr std::pair<AccessFlag, FlagType> flags[] = {
+            {AccessFlag::PUBLIC, FlagType::Public},
+            {AccessFlag::PRIVATE, FlagType::Private},
+            {AccessFlag::PROTECTED, FlagType::Protected},
+            {AccessFlag::STATIC, FlagType::Static},
+            {AccessFlag::FINAL, FlagType::Final}
         };
 
-        template<typename Flag, std::size_t Size>
-        std::vector<Flag> collectFlags(uint16_t flags, const Flag (&knownFlags)[Size])
+        std::vector<FlagType> modifiers;
+        for (const auto& [access, modifier] : flags)
         {
-            std::vector<Flag> result;
-            for (const auto flag : knownFlags)
+            if (hasFlag(bits, access))
             {
-                if (hasFlag(flags, flag))
-                {
-                    result.push_back(flag);
-                }
+                modifiers.push_back(modifier);
             }
-            return result;
         }
+        return modifiers;
+    }
 
-        template<typename AccessFlag>
-        std::vector<FlagType> memberModifiers(uint16_t bits)
+    static opt<FieldDescriptor> readFieldDescriptor(ustr_view& descriptor)
+    {
+        FieldDescriptor type;
+        while (descriptor.starts_with(u'['))
         {
-            constexpr std::pair<AccessFlag, FlagType> flags[] = {
-                {AccessFlag::PUBLIC, FlagType::Public},
-                {AccessFlag::PRIVATE, FlagType::Private},
-                {AccessFlag::PROTECTED, FlagType::Protected},
-                {AccessFlag::STATIC, FlagType::Static},
-                {AccessFlag::FINAL, FlagType::Final}
-            };
-
-            std::vector<FlagType> modifiers;
-            for (const auto& [access, modifier] : flags)
-            {
-                if (hasFlag(bits, access))
-                {
-                    modifiers.push_back(modifier);
-                }
-            }
-            return modifiers;
-        }
-
-        opt<FieldDescriptor> readFieldDescriptor(ustr_view& descriptor)
-        {
-            FieldDescriptor type;
-            while (descriptor.starts_with(u'['))
-            {
-                ++type.dimensions;
-                descriptor.remove_prefix(1);
-            }
-
-            if (descriptor.empty())
-            {
-                return std::nullopt;
-            }
-
-            const char16_t code = descriptor.front();
+            ++type.dimensions;
             descriptor.remove_prefix(1);
-            for (const auto& [primitive, tag] : primitiveDescriptors)
-            {
-                if (tag == code)
-                {
-                    type.elementType = primitive;
-                    return type;
-                }
-            }
-
-            const std::size_t end = descriptor.find(u';');
-            if (code != u'L' || end == ustr_view::npos || !isValidJvmInternalClassName(descriptor.substr(0, end)))
-            {
-                return std::nullopt;
-            }
-            type.elementType = descriptor.substr(0, end);
-            descriptor.remove_prefix(end + 1);
-            return type;
         }
+
+        if (descriptor.empty())
+        {
+            return std::nullopt;
+        }
+
+        const char16_t code = descriptor.front();
+        descriptor.remove_prefix(1);
+        for (const auto& [primitive, tag] : primitiveDescriptors)
+        {
+            if (tag == code)
+            {
+                type.elementType = primitive;
+                return type;
+            }
+        }
+
+        const std::size_t end = descriptor.find(u';');
+        if (code != u'L' || end == ustr_view::npos || !isValidJvmInternalClassName(descriptor.substr(0, end)))
+        {
+            return std::nullopt;
+        }
+        type.elementType = descriptor.substr(0, end);
+        descriptor.remove_prefix(end + 1);
+        return type;
     }
 
     char16_t primitiveDescriptorCode(PrimitiveType type)
@@ -278,6 +298,30 @@ namespace javac::bc
             modifiers.push_back(FlagType::Abstract);
         }
         return modifiers;
+    }
+
+    std::vector<ustr_view> MethodInfo::getExceptionNames(const ClassFile& classFile) const
+    {
+        const AttributeInfo* attribute = classFile.findAttribute<ExceptionsAttr>(attributes);
+        if (!attribute || attribute->bytes().size() < sizeof(uint16_t))
+        {
+            return {};
+        }
+        const ExceptionsAttr exceptions(*attribute);
+        const std::size_t count = exceptions.exceptionCount();
+        if (attribute->bytes().size() != sizeof(uint16_t) * (count + 1))
+        {
+            return {};
+        }
+        std::vector<ustr_view> names;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (const opt<ustr_view> name = classFile.classNameAt(exceptions.exceptionIndexAt(i)))
+            {
+                names.push_back(*name);
+            }
+        }
+        return names;
     }
 
     bool hasFlag(uint16_t flags, InnerClassAccessFlag flag)

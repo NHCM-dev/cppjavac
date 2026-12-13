@@ -8,6 +8,50 @@
 
 namespace javac::semantic
 {
+    template<typename T>
+    static bool compareConstants(T left, T right, ast::CompareOp op)
+    {
+        switch (op)
+        {
+            case ast::CompareOp::Equal:
+                return left == right;
+            case ast::CompareOp::NotEqual:
+                return left != right;
+            case ast::CompareOp::Less:
+                return left < right;
+            case ast::CompareOp::LessEqual:
+                return left <= right;
+            case ast::CompareOp::Greater:
+                return left > right;
+            case ast::CompareOp::GreaterEqual:
+                return left >= right;
+        }
+        return false;
+    }
+
+    static opt<ustr> constantString(const ConstantValue& value)
+    {
+        return std::visit([](const auto& item) -> opt<ustr>
+        {
+            using T = std::remove_cvref_t<decltype(item)>;
+            if constexpr (std::is_same_v<T, ustr>)
+            {
+                return item;
+            } else if constexpr (std::is_same_v<T, jchar>)
+            {
+                return ustr(1, item);
+            } else if constexpr (std::is_same_v<T, jboolean>)
+            {
+                return ustr(item ? u"true" : u"false");
+            } else if constexpr (std::is_integral_v<T>)
+            {
+                const std::string digits = std::to_string(item);
+                return ustr(digits.begin(), digits.end());
+            }
+            return std::nullopt;
+        }, value);
+    }
+
     opt<ConstantValue> SemanticAnalyzer::evalConstantVariable(SymbolId symbolId)
     {
         if (symbolId == SymbolId::Invalid)
@@ -17,9 +61,13 @@ namespace javac::semantic
 
         const SymbolRecord& symbol = querySymbol(symbolId);
         const VariableSymbol* variable = std::get_if<VariableSymbol>(&symbol.data);
-        if (!variable || variable->kind != VariableKind::Field || !jcutils::contains(symbol.modifiers, FlagType::Final))
+        if (!variable || !jcutils::contains(symbol.modifiers, FlagType::Final))
         {
             return std::nullopt;
+        }
+        if (variable->kind != VariableKind::Field)
+        {
+            return variable->constantValue;
         }
 
         if (const auto visit = constantVariableVisits.find(symbolId); visit != constantVariableVisits.end())
@@ -197,10 +245,37 @@ namespace javac::semantic
                 return ConstantValue{logical->op == ast::LogicalOp::And ? *lhs && *rhs : *lhs || *rhs};
             }
 
-            const auto* arithmetic = dynamic_cast<const ast::ArithmeticExpr*>(expr);
-            if (!arithmetic)
+            const ast::ArithmeticExpr* arithmetic = dynamic_cast<const ast::ArithmeticExpr*>(expr);
+            const ast::CompareExpr* compare = dynamic_cast<const ast::CompareExpr*>(expr);
+            const ast::BitwiseExpr* bitwise = dynamic_cast<const ast::BitwiseExpr*>(expr);
+            const ast::ShiftExpr* shift = dynamic_cast<const ast::ShiftExpr*>(expr);
+            if (arithmetic && arithmetic->op == ast::ArithmeticOp::Add
+                && (std::holds_alternative<ustr>(*left) || std::holds_alternative<ustr>(*right)))
             {
-                return std::nullopt;
+                const opt<ustr> a = constantString(*left);
+                const opt<ustr> b = constantString(*right);
+                return a && b ? opt<ConstantValue>{*a + *b} : std::nullopt;
+            }
+            if (compare && (compare->op == ast::CompareOp::Equal || compare->op == ast::CompareOp::NotEqual)
+                && left->index() == right->index()
+                && (std::holds_alternative<ustr>(*left) || std::holds_alternative<jboolean>(*left)))
+            {
+                const bool equal = *left == *right;
+                return ConstantValue{compare->op == ast::CompareOp::Equal ? equal : !equal};
+            }
+            if (bitwise && std::holds_alternative<jboolean>(*left) && std::holds_alternative<jboolean>(*right))
+            {
+                const jboolean a = std::get<jboolean>(*left);
+                const jboolean b = std::get<jboolean>(*right);
+                switch (bitwise->op)
+                {
+                    case ast::BitwiseOp::And:
+                        return ConstantValue{a && b};
+                    case ast::BitwiseOp::Or:
+                        return ConstantValue{a || b};
+                    case ast::BitwiseOp::Xor:
+                        return ConstantValue{a != b};
+                }
             }
 
             const auto hasType = [&]<typename T>(T)
@@ -209,7 +284,14 @@ namespace javac::semantic
             };
 
             PrimitiveType target = PrimitiveType::Int;
-            if (hasType(jdouble{}))
+            if (shift)
+            {
+                if (hasType(jdouble{}) || hasType(jfloat{}))
+                {
+                    return std::nullopt;
+                }
+                target = std::holds_alternative<jlong>(*left) ? PrimitiveType::Long : PrimitiveType::Int;
+            } else if (hasType(jdouble{}))
             {
                 target = PrimitiveType::Double;
             } else if (hasType(jfloat{}))
@@ -236,12 +318,44 @@ namespace javac::semantic
                         || std::is_same_v<T, jdouble>)
                     {
                         const T b = std::get<T>(*rhs);
+                        if (compare)
+                        {
+                            return ConstantValue{compareConstants(a, b, compare->op)};
+                        }
 
                         if constexpr (std::is_integral_v<T>)
                         {
                             using U = std::make_unsigned_t<T>;
                             const U x = static_cast<U>(a);
                             const U y = static_cast<U>(b);
+                            if (shift)
+                            {
+                                constexpr unsigned mask = std::numeric_limits<U>::digits - 1;
+                                const unsigned distance = static_cast<unsigned>(y & mask);
+                                switch (shift->op)
+                                {
+                                    case ast::ShiftOp::Left:
+                                        return ConstantValue{static_cast<T>(x << distance)};
+                                    case ast::ShiftOp::Right:
+                                        return ConstantValue{static_cast<T>(a >> distance)};
+                                    case ast::ShiftOp::UnsignedRight:
+                                        return ConstantValue{static_cast<T>(x >> distance)};
+                                }
+                            }
+                            if (bitwise)
+                            {
+                                switch (bitwise->op)
+                                {
+                                    case ast::BitwiseOp::And:
+                                        return ConstantValue{static_cast<T>(x & y)};
+                                    case ast::BitwiseOp::Or:
+                                        return ConstantValue{static_cast<T>(x | y)};
+                                    case ast::BitwiseOp::Xor:
+                                        return ConstantValue{static_cast<T>(x ^ y)};
+                                }
+                            }
+                            if (!arithmetic)
+                                return std::nullopt;
 
                             switch (arithmetic->op)
                             {
@@ -274,6 +388,8 @@ namespace javac::semantic
                             }
                         } else
                         {
+                            if (!arithmetic)
+                                return std::nullopt;
                             switch (arithmetic->op)
                             {
                                 case ast::ArithmeticOp::Add:

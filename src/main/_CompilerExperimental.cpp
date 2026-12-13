@@ -19,18 +19,6 @@ namespace javac
     {
         constexpr std::string_view CLASS_FILE = "class-file";
 
-        std::string classFileError(bc::BCExceptionType type)
-        {
-            switch (type)
-            {
-                case bc::BCExceptionType::OutOfRange: return "unexpected end of class file";
-                case bc::BCExceptionType::MagicNumberMismatch: return "invalid class file magic number";
-                case bc::BCExceptionType::InvalidConstantPoolTag: return "invalid constant pool tag";
-                case bc::BCExceptionType::InvalidConstantPoolCount: return "invalid constant pool count";
-                case bc::BCExceptionType::InvalidModifiedUtf8: return "invalid Modified UTF-8";
-            }
-            return "invalid class file";
-        }
     }
 
     bool Compiler::classFileExperimental()
@@ -60,7 +48,7 @@ namespace javac
             catch (const bc::bytecode_exception& error)
             {
                 noticeError(displayPath + ": byte " + std::to_string(error.offset) + ": "
-                    + classFileError(error.type), CLASS_FILE);
+                    + std::string(bc::classFileErrorMessage(error.type)), CLASS_FILE);
                 hasError = true;
             }
             catch (const std::ios_base::failure& error)

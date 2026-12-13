@@ -32,6 +32,8 @@ namespace javac::bc
         InvalidModifiedUtf8,
     };
 
+    [[nodiscard]] std::string_view classFileErrorMessage(BCExceptionType type);
+
     enum class ClassAccessFlag : uint16_t
     {
         PUBLIC     = 0x0001,
@@ -151,6 +153,7 @@ namespace javac::bc
         [[nodiscard]] opt<ustr_view> getName(const ClassFile& classFile) const;
         [[nodiscard]] opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
         [[nodiscard]] std::vector<FlagType> getModifiers() const;
+        [[nodiscard]] std::vector<ustr_view> getExceptionNames(const ClassFile& classFile) const;
         [[nodiscard]] std::vector<MethodAccessFlag> getFlags() const
         {
             return getMethodFlags(accessFlags);
@@ -215,6 +218,7 @@ namespace javac::bc
         [[nodiscard]] const FieldInfo* findField(ustr_view name, ustr_view descriptor) const;
         [[nodiscard]] const MethodInfo* findMethod(ustr_view name, ustr_view descriptor) const;
         [[nodiscard]] const AttributeInfo* findAttribute(ustr_view name) const noexcept;
+        [[nodiscard]] opt<ustr_view> getSignature(std::span<const AttributeInfo> entries) const;
         [[nodiscard]] const AttributeInfo* findAttribute(
             std::span<const AttributeInfo> entries, ustr_view name) const noexcept;
 

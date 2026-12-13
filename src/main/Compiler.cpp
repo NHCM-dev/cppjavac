@@ -6,11 +6,14 @@
 
 #include <stdexcept>
 #include <utility>
+#include <algorithm>
+#include <tuple>
 
 #include "cppjavac.h"
 #include "core/JavacConfig.h"
 #include "lexer/Lexer.h"
 #include "ast/parser/Parser.h"
+#include "semantic/analyzer/SemanticAnalyzer.h"
 #include "tool/EncodingTool.h"
 #include "tool/FileIoTool.h"
 #include "util/ExceptionUtil.h"
@@ -27,13 +30,109 @@ namespace javac
 
     bool Compiler::compile()
     {
-        jcutils::printErrorCustom("Compile is not implemented");
+        if (!inspect())
+        {
+            return false;
+        }
+        if (compilerConfig.noOutput)
+        {
+            return true;
+        }
+
+        noticeError("Semantic analysis succeeded, but class file generation is not implemented");
         return false;
     }
+
     bool Compiler::inspect()
     {
-        jcutils::printErrorCustom("Inspect is not implemented");
-        return false;
+        return lex() && parse() && analyze();
+    }
+
+    bool Compiler::analyze()
+    {
+        if (verbose())
+        {
+            jcutils::printDebugCustom("Analyzing " + std::to_string(compileRtData->parserResults.size())
+                + " source file(s)", SEMANTIC);
+        }
+
+        try
+        {
+            semantic::SemanticAnalyzer analyzer(compileRtData->parserResults, compilerConfig.classPaths);
+            compileRtData->semanticResult = analyzer.analyze();
+        }
+        catch (const std::runtime_error& error)
+        {
+            noticeError(error.what(), SEMANTIC);
+            return false;
+        }
+
+        return !reportSemanticErrors(compileRtData->semanticResult);
+    }
+
+    bool Compiler::reportSemanticErrors(const semantic::SemanticResult& result)
+    {
+        std::vector<const semantic::SemanticError*> errors;
+        errors.reserve(result.errors.size());
+        for (const semantic::SemanticError& error : result.errors)
+        {
+            errors.push_back(&error);
+        }
+        std::ranges::stable_sort(errors, {}, [](const semantic::SemanticError* error)
+        {
+            return std::tuple{error->unit, error->range ? error->range->begin.offsetInFile : 0};
+        });
+
+        for (const semantic::SemanticError* error : errors)
+        {
+            const std::string message = error->message(result);
+            const auto unit = result.sourceUnits.find(error->unit);
+            if (unit == result.sourceUnits.end())
+            {
+                noticeError(message, SEMANTIC);
+                continue;
+            }
+
+            const Path& file = unit->second.file;
+            jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error->range,
+                compileRtData->sourceCodes.at(file));
+            compileRtData->errors.push_back(message);
+
+            using enum semantic::SemanticErrorKind;
+            if (error->kind != DuplicateDeclaration && error->kind != AmbiguousName
+                && error->kind != AmbiguousOverload && error->kind != NoApplicableOverload)
+            {
+                continue;
+            }
+            const std::string_view note = error->kind == DuplicateDeclaration
+                ? "conflicting declaration is here" : "candidate declared here";
+            for (semantic::SymbolId id : error->involvedSymbols)
+            {
+                const auto symbol = result.symbols.find(id);
+                if (symbol == result.symbols.end())
+                {
+                    continue;
+                }
+                const auto* declaration = std::get_if<semantic::SourceDeclaration>(&symbol->second.origin);
+                if (!declaration || !declaration->node || !declaration->node->range)
+                {
+                    continue;
+                }
+                if (declaration->unit == error->unit && error->range
+                    && declaration->node->range->begin.offsetInFile == error->range->begin.offsetInFile)
+                {
+                    continue;
+                }
+                const auto related = result.sourceUnits.find(declaration->unit);
+                if (related != result.sourceUnits.end())
+                {
+                    const Path& declarationFile = related->second.file;
+                    jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Note, declarationFile, note,
+                        declaration->node->range, compileRtData->sourceCodes.at(declarationFile));
+                }
+            }
+        }
+        return !errors.empty();
     }
 
     bool Compiler::lex()

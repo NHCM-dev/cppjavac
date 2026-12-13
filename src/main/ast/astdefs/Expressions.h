@@ -172,6 +172,15 @@ namespace javac::ast
         uptr<Expr> expression; // Wrapped expression.
     };
 
+    inline const Expr* unparenthesizedExpr(const Expr* input)
+    {
+        while (const ParenExpr* paren = dynamic_cast<const ParenExpr*>(input))
+        {
+            input = paren->expression.get();
+        }
+        return input;
+    }
+
     // this or a qualified Outer.this.
     struct ThisExpr : Expr
     {

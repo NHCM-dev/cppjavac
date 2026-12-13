@@ -6,7 +6,6 @@
 #define CPPJAVAC_SCOPEDEF_H
 
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -24,7 +23,9 @@ namespace javac::semantic
         Type,
         Executable,
         Initializer,
+        ConstructorArguments,
         Block,
+        Loop,
         For,
         Switch,
         TryResources,
@@ -49,6 +50,8 @@ namespace javac::semantic
         ScopeId parent = ScopeId::Invalid;
         SymbolId owner = SymbolId::Invalid; // The associated declaration, when the scope has one.
         bool staticContext = false;
+        std::vector<TypeId> caughtExceptions;
+        bool suppressesExceptions = false;
         ScopeNames types;
         ScopeNames variables;
         ScopeNames methods;

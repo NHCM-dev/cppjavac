@@ -184,6 +184,9 @@ namespace javac::bc
 
         [[nodiscard]]
         uint16_t exceptionCount() const { return readAsU2(); }
+
+        [[nodiscard]]
+        uint16_t exceptionIndexAt(std::size_t index) const { return readAsU2(sizeof(uint16_t) * (index + 1)); }
     };
 
     struct SourceFileAttr : AttrBase

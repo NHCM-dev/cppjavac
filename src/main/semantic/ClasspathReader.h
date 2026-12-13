@@ -22,6 +22,9 @@ namespace javac::semantic
     {
         std::vector<Path> classpaths;
         std::unordered_map<ustr, uptr<LocatedClassFile>> classFiles;
+
+        static opt<Path> runtimeArchive(const Path& home);
+        static opt<Path> findRuntimeArchive();
     public:
 
         ClasspathReader(const std::vector<Path>& classpaths);

@@ -107,9 +107,10 @@ namespace javac::semantic
         opt<SourceRange> range,
         const std::vector<SymbolId>& involvedSymbols,
         const std::vector<TypeId>& involvedTypes,
-        opt<ustr> missingClassName)
+        opt<ustr> missingClassName, ustr_view name)
     {
-        result.errors.emplace_back(kind, sourceUnitId, range, involvedSymbols, involvedTypes, smove(missingClassName));
+        result.errors.emplace_back(kind, sourceUnitId, range, involvedSymbols, involvedTypes, smove(missingClassName),
+                                   ustr(name));
     }
 
     SourceUnitId SemanticAnalyzer::addSourceUnit(SourceUnit unit)

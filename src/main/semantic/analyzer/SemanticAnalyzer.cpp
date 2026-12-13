@@ -13,14 +13,15 @@ namespace javac::semantic
     SemanticAnalyzer::SemanticAnalyzer(
         const std::map<Path, ast::ParserResult>& parserResults,
         const std::vector<Path>& classPaths
-        )
+    )
     : parserResults(parserResults), classpathReader(classPaths)
     {
         for (const auto& entry : parserResults)
         {
             if (!entry.second.errors.empty())
             {
-                throw std::invalid_argument("Compilation unit of file \"" + entry.first.string() + "\" contains invalid AST tree");
+                throw std::invalid_argument(
+                    "Compilation unit of file \"" + entry.first.string() + "\" contains invalid AST tree");
             }
         }
     }
@@ -57,9 +58,9 @@ namespace javac::semantic
         }
 
         unit.package = getOrAddPackage(packageName, SourceDeclaration{
-            .unit = sourceUnitId,
-            .node = declaration ? &*declaration : nullptr
-        });
+                                           .unit = sourceUnitId,
+                                           .node = declaration ? &*declaration : nullptr
+                                       });
     }
 
     void SemanticAnalyzer::readTopLevelTypes(SourceUnitId unitId)
@@ -86,14 +87,13 @@ namespace javac::semantic
                     target = resolveTypeSymbol(importDecl.name, sourceUnitId);
                     if (target == SymbolId::Invalid)
                     {
-                        noticeError(SemanticErrorKind::UnresolvedName, sourceUnitId, importDecl.range);
-                    }
-                    else if (!isTypeAccessible(target, sourceUnitId, ScopeId::Invalid))
+                        noticeError(SemanticErrorKind::UnresolvedName, sourceUnitId, importDecl.range, {}, {},
+                                    std::nullopt, importDecl.name);
+                    } else if (!isTypeAccessible(target, sourceUnitId, ScopeId::Invalid))
                     {
                         noticeError(SemanticErrorKind::InaccessibleSymbol, sourceUnitId, importDecl.range, {target});
                         target = SymbolId::Invalid;
-                    }
-                    else
+                    } else
                     {
                         for (const auto& declaration : sourceUnit.tree->decls)
                         {
@@ -104,7 +104,7 @@ namespace javac::semantic
                                 if (declared != target)
                                 {
                                     noticeError(SemanticErrorKind::DuplicateDeclaration, sourceUnitId,
-                                        importDecl.range, {declared, target});
+                                                importDecl.range, {declared, target});
                                     target = SymbolId::Invalid;
                                 }
                                 break;
@@ -122,7 +122,6 @@ namespace javac::semantic
                 case ast::ImportType::Static:
                 case ast::ImportType::StaticOnDemand:
                 case ast::ImportType::Module:
-                    //TODO: implement these
                     break;
             }
 
@@ -144,6 +143,61 @@ namespace javac::semantic
             if (const auto* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
             {
                 resolveTypeHeader(*type, unitId);
+            }
+        }
+    }
+
+    void SemanticAnalyzer::validateStaticImports(SourceUnitId unitId)
+    {
+        for (const ast::ImportDecl& declaration : querySourceUnit(unitId).tree->importDecls)
+        {
+            using enum ast::ImportType;
+            if (declaration.importType != Static && declaration.importType != StaticOnDemand)
+            {
+                continue;
+            }
+            ustr_view ownerName = declaration.name;
+            ustr memberName;
+            if (declaration.importType == Static)
+            {
+                const std::size_t separator = ownerName.rfind(u'.');
+                if (separator != ustr_view::npos)
+                {
+                    memberName = ownerName.substr(separator + 1);
+                    ownerName = ownerName.substr(0, separator);
+                }
+            }
+
+            const SymbolId owner = resolveTypeSymbol(ownerName, unitId);
+            if (owner == SymbolId::Invalid || std::holds_alternative<PackageSymbol>(querySymbol(owner).data)
+                || ownerName.find(u'.') == ustr_view::npos)
+            {
+                noticeError(SemanticErrorKind::UnresolvedName, unitId, declaration.range, {}, {},
+                            std::nullopt, ownerName);
+                continue;
+            }
+            if (!isTypeAccessible(owner, unitId, ScopeId::Invalid))
+            {
+                noticeError(SemanticErrorKind::InaccessibleSymbol, unitId, declaration.range, {owner});
+                continue;
+            }
+            if (declaration.importType == StaticOnDemand)
+            {
+                continue;
+            }
+
+            const auto visibleStatic = [&](SymbolId member)
+            {
+                return member != SymbolId::Invalid && jcutils::contains(querySymbol(member).modifiers, FlagType::Static)
+                    && isTypeAccessible(member, unitId, ScopeId::Invalid);
+            };
+            const SymbolId nested = resolveTypeSymbol(declaration.name, unitId);
+            if (!visibleStatic(nested)
+                && !std::ranges::any_of(findMembers(owner, memberName, MemberKind::Field), visibleStatic)
+                && !std::ranges::any_of(findMembers(owner, memberName, MemberKind::Method), visibleStatic))
+            {
+                noticeError(SemanticErrorKind::UnresolvedName, unitId, declaration.range, {}, {},
+                            std::nullopt, declaration.name);
             }
         }
     }
@@ -204,11 +258,10 @@ namespace javac::semantic
                     if (seen.insert(parent).second)
                     {
                         type.interfaces.push_back(id);
-                    }
-                    else
+                    } else
                     {
                         noticeError(SemanticErrorKind::DuplicateSuperinterface, unitId, node.range,
-                            {symbolId, parent}, {id});
+                                    {symbolId, parent}, {id});
                     }
                 }
             }
@@ -245,14 +298,12 @@ namespace javac::semantic
                     if (jcutils::contains(type.permittedSubtypes, declared->declaration))
                     {
                         noticeError(SemanticErrorKind::InvalidPermittedSubtype, unitId, node.range,
-                            {symbolId, declared->declaration}, {id});
-                    }
-                    else
+                                    {symbolId, declared->declaration}, {id});
+                    } else
                     {
                         type.permittedSubtypes.push_back(declared->declaration);
                     }
-                }
-                else
+                } else
                 {
                     noticeError(SemanticErrorKind::InvalidSupertype, unitId, node.range, {symbolId}, {id});
                 }
@@ -265,22 +316,38 @@ namespace javac::semantic
             if (classNode->superClass)
             {
                 type.superclass = resolveSupertype(*classNode->superClass, false);
+            } else if (type.canonicalName != JAVA_LANG_OBJECT)
+            {
+                const SymbolId object = resolveTypeSymbol(JAVA_LANG_OBJECT, unitId);
+                if (object != SymbolId::Invalid)
+                {
+                    type.superclass = addType(DeclaredType{.declaration = object});
+                }
             }
             addInterfaces(classNode->interfaces);
             addPermitted(classNode->permittedTypes);
-        }
-        else if (const auto* interfaceNode = dynamic_cast<const ast::InterfaceDecl*>(&declaration))
+        } else if (const auto* interfaceNode = dynamic_cast<const ast::InterfaceDecl*>(&declaration))
         {
             resolveBounds(interfaceNode->typeParameters);
             addInterfaces(interfaceNode->superInterfaces);
             addPermitted(interfaceNode->permittedTypes);
-        }
-        else if (const auto* enumNode = dynamic_cast<const ast::EnumDecl*>(&declaration))
+        } else if (const auto* enumNode = dynamic_cast<const ast::EnumDecl*>(&declaration))
         {
+            const SymbolId enumBase = resolveTypeSymbol(JAVA_LANG_ENUM, unitId);
+            if (enumBase != SymbolId::Invalid)
+            {
+                type.superclass = addType(DeclaredType{
+                    .declaration = enumBase, .arguments = {addType(DeclaredType{.declaration = symbolId})}
+                });
+            }
             addInterfaces(enumNode->interfaces);
-        }
-        else if (const auto* recordNode = dynamic_cast<const ast::RecordDecl*>(&declaration))
+        } else if (const auto* recordNode = dynamic_cast<const ast::RecordDecl*>(&declaration))
         {
+            const SymbolId recordBase = resolveTypeSymbol(JAVA_LANG_RECORD, unitId);
+            if (recordBase != SymbolId::Invalid)
+            {
+                type.superclass = addType(DeclaredType{.declaration = recordBase});
+            }
             resolveBounds(recordNode->typeParameters);
             addInterfaces(recordNode->interfaces);
         }
@@ -353,7 +420,7 @@ namespace javac::semantic
                 if (external && jcutils::contains(parentSymbol.modifiers, FlagType::Final))
                 {
                     noticeError(SemanticErrorKind::InvalidSupertype, unitId, range,
-                        {symbolId, declared->declaration}, {parent});
+                                {symbolId, declared->declaration}, {parent});
                 }
                 dfsCyclicInheritance(declared->declaration, visits, unitId, range);
                 for (auto qualifier = declared->enclosingType; qualifier != TypeId::Invalid;)
@@ -447,7 +514,7 @@ namespace javac::semantic
                     if (type->permittedSubtypes.empty())
                     {
                         noticeError(SemanticErrorKind::InvalidPermittedSubtype, source->unit,
-                            source->node->range, {id});
+                                    source->node->range, {id});
                     }
                 }
 
@@ -455,23 +522,28 @@ namespace javac::semantic
                 for (const SymbolId child : type->permittedSubtypes)
                 {
                     const auto* childSource = std::get_if<SourceDeclaration>(&querySymbol(child).origin);
-                    const bool sameLocation = module == SymbolId::Invalid
-                        ? packageOf(id) == packageOf(child)
-                        : childSource && querySourceUnit(childSource->unit).module == module;
+                    bool sameLocation;
+                    if (module == SymbolId::Invalid)
+                    {
+                        sameLocation = packageOf(id) == packageOf(child);
+                    }
+                    else
+                    {
+                        sameLocation = childSource && querySourceUnit(childSource->unit).module == module;
+                    }
                     if (!sameLocation || children == directChildren.end()
                         || !jcutils::contains(children->second, child))
                     {
                         noticeError(SemanticErrorKind::InvalidPermittedSubtype, source->unit,
-                            source->node->range, {id, child});
+                                    source->node->range, {id, child});
                     }
                 }
-            }
-            else if (!external || !external->permittedBinaryNames)
+            } else if (!external || !external->permittedBinaryNames)
             {
                 if (source && !type->permittedSubtypes.empty())
                 {
                     noticeError(SemanticErrorKind::InvalidPermittedSubtype, source->unit,
-                        source->node->range, {id});
+                                source->node->range, {id});
                 }
                 continue;
             }
@@ -491,13 +563,19 @@ namespace javac::semantic
                 }
 
                 const auto& childType = queryAsTypeSymbol(child);
-                const bool permitted = external
-                    ? jcutils::contains(*external->permittedBinaryNames, childType.binaryName)
-                    : jcutils::contains(type->permittedSubtypes, child);
+                bool permitted;
+                if (external)
+                {
+                    permitted = jcutils::contains(*external->permittedBinaryNames, childType.binaryName);
+                }
+                else
+                {
+                    permitted = jcutils::contains(type->permittedSubtypes, child);
+                }
                 if (!permitted)
                 {
                     noticeError(SemanticErrorKind::InvalidPermittedSubtype, childSource->unit,
-                        childSource->node->range, {child, id});
+                                childSource->node->range, {child, id});
                 }
             }
         }
@@ -528,68 +606,92 @@ namespace javac::semantic
 
     void SemanticAnalyzer::readFields(SourceUnitId unitId)
     {
-        const SourceUnit& unit = querySourceUnit(unitId);
-        const auto readMembers = [&](auto&& self, const ast::TypeDecl& declaration) -> void
+        for (const uptr<ast::Decl>& declaration : querySourceUnit(unitId).tree->decls)
         {
-            const SymbolId owner = result.declarations.at(&declaration);
-            for (const auto& member : declaration.members)
+            if (const ast::TypeDecl* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
             {
-                if (const auto* field = dynamic_cast<const ast::FieldDecl*>(member.get()))
-                {
-                    registerField(field, unitId, owner);
-                }
-                else if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
-                {
-                    self(self, *nested);
-                }
+                readTypeFields(*type, type->members, result.declarations.at(type), unitId);
             }
-        };
+        }
+    }
 
-        for (const auto& declaration : unit.tree->decls)
+    void SemanticAnalyzer::readTypeFields(const ast::ASTNode& declaration,
+        std::span<const uptr<ast::Decl>> members, SymbolId owner, SourceUnitId unitId)
+    {
+        if (const auto* enumeration = dynamic_cast<const ast::EnumDecl*>(&declaration))
         {
-            if (const auto* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
+            TypeSymbol& type = queryAsTypeSymbol(owner);
+            ScopeNames& names = queryScope(type.memberScope).variables;
+            const TypeId enumType = addType(DeclaredType{.declaration = owner});
+            for (const ast::EnumConstantDecl& constant : enumeration->constants)
             {
-                readMembers(readMembers, *type);
+                const SymbolId id = addDeclaration(names, constant, SymbolRecord{
+                    .name = constant.name,
+                    .owner = owner,
+                    .origin = SourceDeclaration{
+                        .unit = unitId,
+                        .node = &constant
+                    },
+                    .modifiers = {
+                        FlagType::Public,
+                        FlagType::Static,
+                        FlagType::Final
+                    },
+                    .data = VariableSymbol{
+                        .kind = VariableKind::EnumConstant,
+                        .type = enumType
+                    }
+                });
+                type.enumConstants.push_back(id);
+                checkDuplicateDeclaration(names.at(constant.name), unitId, constant.range);
+            }
+        }
+        for (const auto& member : members)
+        {
+            if (const auto* field = dynamic_cast<const ast::FieldDecl*>(member.get()))
+            {
+                registerField(field, unitId, owner);
+            } else if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
+            {
+                readTypeFields(*nested, nested->members, result.declarations.at(nested), unitId);
             }
         }
     }
 
     void SemanticAnalyzer::readMethods(SourceUnitId unitId)
     {
-        const SourceUnit& unit = querySourceUnit(unitId);
-        const auto readMembers = [&](auto&& self, const ast::TypeDecl& declaration) -> void
+        for (const uptr<ast::Decl>& declaration : querySourceUnit(unitId).tree->decls)
         {
-            const SymbolId owner = result.declarations.at(&declaration);
-            for (const auto& member : declaration.members)
+            if (const ast::TypeDecl* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
             {
-                if (const auto* method = dynamic_cast<const ast::MethodDecl*>(member.get()))
-                {
-                    registerMethod(method, unitId, owner);
-                    continue;
-                }
-                if (const auto* constructor = dynamic_cast<const ast::ConstructorDecl*>(member.get()))
-                {
-                    registerMethod(constructor, unitId, owner);
-                    continue;
-                }
-                if (const auto* initializer = dynamic_cast<const ast::InitializerDecl*>(member.get()))
-                {
-                    registerMethod(initializer, unitId, owner);
-                    continue;
-                }
-
-                if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
-                {
-                    self(self, *nested);
-                }
+                readTypeMethods(type->members, result.declarations.at(type), unitId);
             }
-        };
+        }
+    }
 
-        for (const auto& declaration : unit.tree->decls)
+    void SemanticAnalyzer::readTypeMethods(std::span<const uptr<ast::Decl>> members, SymbolId owner, SourceUnitId unitId)
+    {
+        for (const auto& member : members)
         {
-            if (const auto* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
+            if (const auto* method = dynamic_cast<const ast::MethodDecl*>(member.get()))
             {
-                readMembers(readMembers, *type);
+                registerMethod(method, unitId, owner);
+                continue;
+            }
+            if (const auto* constructor = dynamic_cast<const ast::ConstructorDecl*>(member.get()))
+            {
+                registerMethod(constructor, unitId, owner);
+                continue;
+            }
+            if (const auto* initializer = dynamic_cast<const ast::InitializerDecl*>(member.get()))
+            {
+                registerMethod(initializer, unitId, owner);
+                continue;
+            }
+
+            if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
+            {
+                readTypeMethods(nested->members, result.declarations.at(nested), unitId);
             }
         }
     }
@@ -634,6 +736,8 @@ namespace javac::semantic
         startedTypeHeaders.clear();
         loadedExternalMembers.clear();
         constantVariableVisits.clear();
+        anonymousClassErrors.clear();
+        writtenTypeArguments.clear();
         voidTypeId = booleanTypeId = charTypeId = byteTypeId = shortTypeId = TypeId::Invalid;
         intTypeId = longTypeId = floatTypeId = doubleTypeId = TypeId::Invalid;
 
@@ -667,6 +771,10 @@ namespace javac::semantic
         {
             readMethods(unitId);
         }
+        for (const auto& [unitId, unit] : result.sourceUnits)
+        {
+            validateStaticImports(unitId);
+        }
 
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
@@ -675,7 +783,9 @@ namespace javac::semantic
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             analyzeBodies(unitId);
+            checkDefiniteAssignment(unitId);
         }
+        checkWrittenTypeArguments();
 
         return result;
     }
