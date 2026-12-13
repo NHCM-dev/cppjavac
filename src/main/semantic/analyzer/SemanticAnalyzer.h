@@ -6,6 +6,7 @@
 #define CPPJAVAC_SEMANTICANALYZER_H
 
 #include <map>
+#include <set>
 #include <span>
 #include <unordered_set>
 
@@ -22,11 +23,20 @@ namespace javac::semantic
     {
         const std::map<Path, ast::ParserResult>& parserResults;
         ClasspathReader classpathReader;
-        std::unordered_map<ustr, SymbolId> sourceTypesByBinaryName;
+        std::unordered_multimap<ustr, SymbolId> sourceTypesByBinaryName;
         // JVM internal name to an external symbol in the current analysis.
-        std::unordered_map<ustr, SymbolId> externalTypes;
+        std::map<std::pair<Path, ustr>, SymbolId> externalTypes;
         std::unordered_set<SymbolId> startedTypeHeaders;
         std::unordered_set<SymbolId> loadedExternalMembers;
+        std::unordered_map<ustr, SymbolId> namedModules;
+        std::unordered_set<SymbolId> resolvedModules;
+        std::map<Path, SymbolId> moduleArchives;
+        std::map<std::pair<SymbolId, ustr>, SymbolId> modulePackages;
+        std::unordered_map<const ast::Expr*, std::vector<std::pair<TypeId, TypeId>>> expressionCaptures;
+        bool probingLambdaBody = false;
+        ScopeId exceptionProbeScope = ScopeId::Invalid;
+        std::vector<TypeId>* exceptionProbeTypes = nullptr;
+        std::set<std::pair<TypeId, TypeId>> activeCaptureConversions;
 
         std::unordered_map<SymbolId, DfsState> constantVariableVisits;
         std::unordered_map<const ast::NewExpr*, std::vector<SemanticError>> anonymousClassErrors;
@@ -37,6 +47,16 @@ namespace javac::semantic
             TypeId type;
         };
         std::vector<WrittenTypeArguments> writtenTypeArguments;
+        struct CatchRethrow
+        {
+            std::vector<TypeId> types;
+            std::vector<std::pair<const ast::Expr*, ScopeId>> sites;
+            bool reassigned = false;
+        };
+        std::unordered_map<SymbolId, CatchRethrow> catchRethrows;
+        std::unordered_map<const ast::Statement*, opt<bool>> statementCompletion;
+        std::unordered_set<const ast::Statement*> reachableBreaks;
+        std::unordered_set<const ast::Statement*> reachableContinues;
 
         SemanticResult result = {};
 
@@ -96,7 +116,20 @@ namespace javac::semantic
         // Returns Invalid if this package has not been registered.
         [[nodiscard]] SymbolId findPackage(const ustr& name) const;
         ScopeRecord& packageScope(SymbolId packageId);
-        SymbolId getOrAddPackage(const ustr& name, SymbolOrigin origin = {});
+        SymbolId getOrAddPackage(const ustr& name, SymbolOrigin origin = {}, SymbolId module = SymbolId::Invalid);
+        SymbolId getOrAddModule(const ustr& name, SymbolOrigin origin = {});
+        SymbolId loadRuntimeModule(const ustr& name);
+        void readModules();
+        void readModuleDirectives();
+        void checkModuleServices();
+        bool isServiceProvider(SymbolId provider, SymbolId service, SourceUnitId unit);
+        void checkSplitPackages();
+        bool readsModule(SymbolId from, SymbolId target);
+        opt<SemanticErrorKind> moduleAccessError(SymbolId package, SourceUnitId unitId);
+        SymbolId declaringPackage(SymbolId symbol);
+        Path moduleArchiveFor(ustr_view internalName, SymbolId module);
+        SymbolId findVisiblePackage(const ustr& name, SourceUnitId unit);
+        void reportInaccessibleType(SymbolId type, SourceUnitId unitId, opt<SourceRange> range);
         // ======
 
 
@@ -208,8 +241,11 @@ namespace javac::semantic
             bool requireStatic, bool superAccess = false, const ast::MemberAccessExpr* use = nullptr);
         TypeId receiverFieldType(TypeId receiver, SymbolId field);
         bool canAssign(const ast::Expr& input, TypeId source, TypeId target, SourceUnitId sourceUnitId, ScopeId scopeId);
+        bool canCastReference(TypeId source, TypeId target);
+        bool isReifiable(TypeId type);
         TypeId analyzeInitializer(const ast::Expr* input, TypeId target, SourceUnitId sourceUnitId, ScopeId scopeId);
-        TypeId analyzeLambda(const ast::LambdaExpr& input, TypeId target, SourceUnitId sourceUnitId, ScopeId scopeId);
+        TypeId analyzeLambda(const ast::LambdaExpr& input, TypeId target, SourceUnitId sourceUnitId, ScopeId scopeId,
+            std::vector<TypeId>* escaping = nullptr);
         void analyzeCondition(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId);
         std::vector<SymbolId> findMembers(SymbolId owner, const ustr& name, MemberKind memberKind);
         std::vector<SymbolId> findReceiverMembers(TypeId receiver, const ustr& name, MemberKind memberKind);
@@ -231,6 +267,47 @@ namespace javac::semantic
             VariableArity
         };
 
+        enum class InferenceRelation
+        {
+            Equal,
+            LowerBound,
+            UpperBound,
+            Capture
+        };
+
+        struct InferenceConstraint
+        {
+            SymbolId variable;
+            TypeId type;
+            InferenceRelation relation;
+            bool explicitLambdaParameter = false;
+            const ast::Expr* captureSite = nullptr;
+            std::size_t captureIndex = 0;
+            TypeId captureFallback = TypeId::Invalid;
+            bool provisionalExceptionInput = false;
+        };
+
+        enum class PolyConstraintKind
+        {
+            Compatibility,
+            CheckedExceptions
+        };
+
+        struct DeferredPolyConstraint
+        {
+            std::vector<SymbolId> inputs;
+            std::vector<SymbolId> outputs;
+            std::vector<SymbolId> provisionalInputs;
+            PolyConstraintKind kind;
+        };
+
+        struct DeferredPolyConstraints
+        {
+            std::span<const InferenceConstraint> resolvedInputs;
+            std::vector<DeferredPolyConstraint> pending;
+            bool applicability = false;
+        };
+
         enum class ReferenceShape
         {
             None,
@@ -242,6 +319,11 @@ namespace javac::semantic
         {
             InvocationInfo invocation;
             bool defaultedTypeArguments = false;
+            bool retainBounds = false;
+            bool applicabilityOnly = false;
+            TypeId openReturn = TypeId::Invalid;
+            std::vector<SymbolId> variables;
+            std::vector<InferenceConstraint> bounds;
         };
 
         struct ExpressionProbe
@@ -249,50 +331,102 @@ namespace javac::semantic
             TypeId type = TypeId::Invalid;
             opt<PrimitiveType> primitive;
             bool defaultedTypeArguments = false;
+            bool targetIndependent = false;
         };
 
         SymbolId resolveMethod(const ast::CallExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
             TypeId expected = TypeId::Invalid, InvocationProbe* probe = nullptr);
         InvocationProbe probeInvocation(const ast::CallExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
-            TypeId expected = TypeId::Invalid);
+            TypeId expected = TypeId::Invalid, bool retainBounds = false, bool applicabilityOnly = false);
         ExpressionProbe probeExpression(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId,
-            TypeId expected = TypeId::Invalid, bool loose = false);
+            TypeId expected = TypeId::Invalid, bool loose = false, bool applicabilityOnly = false);
         opt<PrimitiveType> conditionalPrimitive(TypeId type);
         TypeId standaloneConditionalType(const ast::ConditionalExpr& input, const ExpressionProbe& left,
             const ExpressionProbe& right, SourceUnitId sourceUnitId, ScopeId scopeId);
         TypeId analyzeConditional(const ast::ConditionalExpr& input, TypeId expected, SourceUnitId sourceUnitId,
-            ScopeId scopeId);
+            ScopeId scopeId, bool projected = false);
+        bool canProjectInvocationArgument(const ast::Expr* input, TypeId target, SourceUnitId unit, ScopeId scope,
+            bool loose, std::span<const TypeId> explicitTypes);
+        TypeId analyzeProjectedInvocationArgument(const ast::Expr* input, TypeId target, SourceUnitId unit, ScopeId scope);
         opt<ExecutableSignature> functionalSignature(TypeId target);
+        TypeId lambdaTargetType(const ast::LambdaExpr& lambda, TypeId target, SourceUnitId unit, ScopeId scope);
+        TypeId writtenLambdaParameterType(const ast::ParameterDecl& parameter, SourceUnitId unit, ScopeId scope);
         TypeId analyzeMethodReference(const ast::MethodRefExpr& input, TypeId target, SourceUnitId sourceUnitId,
-            ScopeId scopeId, bool reportErrors = true, InvocationInfo* binding = nullptr);
+            ScopeId scopeId, bool reportErrors = true, InvocationInfo* binding = nullptr, bool inferResult = false,
+            InvocationProbe* inference = nullptr, bool checkExceptions = true);
         std::pair<TypeId, bool> resolveReferenceQualifier(const ast::MethodRefExpr& input, SourceUnitId sourceUnitId,
             ScopeId scopeId, bool reportErrors);
         ReferenceShape referenceShape(const ast::MethodRefExpr& input, std::size_t arity, SourceUnitId sourceUnitId,
-            ScopeId scopeId);
+            ScopeId scopeId, ExecutableSignature* exactSignature = nullptr);
         static const ast::Expr* polyArgument(const ast::Expr* input);
-        static opt<bool> completesNormally(const ast::Statement& statement);
+        opt<bool> completesNormally(const ast::Statement& statement) const;
         bool isPotentiallyCompatible(const ast::Expr& input, TypeId target, SourceUnitId sourceUnitId, ScopeId scopeId);
         bool isMoreSpecificPolyTarget(const ast::Expr& input, TypeId left, TypeId right,
             SourceUnitId sourceUnitId, ScopeId scopeId);
         TypeId lambdaResultHint(const ast::LambdaExpr& input, const ExecutableSignature& signature, SourceUnitId unit,
             ScopeId scopeId = ScopeId::Invalid);
+        TypeId lambdaExpressionHint(const ast::LambdaExpr& input, const ast::Expr* value,
+            const ExecutableSignature& signature, SourceUnitId unit, ScopeId scopeId);
         void ensureConstructors(SymbolId owner);
-        void resolveConstructor(const ast::ASTNode& input, TypeId receiver,
+        TypeId resolveConstructor(const ast::ASTNode& input, TypeId receiver,
             std::span<const ast::TypeNode> typeArguments, std::span<const uptr<ast::Expr>> arguments,
-            SourceUnitId sourceUnitId, ScopeId scopeId, bool superAccess = false);
+            SourceUnitId sourceUnitId, ScopeId scopeId, bool superAccess = false, TypeId expected = TypeId::Invalid,
+            bool inferReceiver = false, InvocationProbe* probe = nullptr);
+        static bool usesDiamond(const ast::NewExpr& expression);
+        TypeId inferDiamondInterface(TypeId type, TypeId expected);
+        TypeId analyzeCreation(const ast::NewExpr& expression, SourceUnitId sourceUnitId, ScopeId scopeId,
+            TypeId expected, InvocationProbe* probe = nullptr);
         SymbolId resolveInvocation(const ast::ASTNode& input, const ast::Expr* callee, ustr_view name,
             std::span<const ast::TypeNode> typeArguments, std::span<const uptr<ast::Expr>> arguments,
             std::vector<SymbolId> candidates, TypeId receiver, SourceUnitId sourceUnitId, ScopeId scopeId,
             bool requireStatic, bool qualified, bool superAccess, const std::vector<TypeId>* suppliedArguments = nullptr,
-            InvocationProbe* probe = nullptr, TypeId expectedReturn = TypeId::Invalid);
+            InvocationProbe* probe = nullptr, TypeId expectedReturn = TypeId::Invalid, bool inferReceiver = false);
         bool hidesMethod(SymbolId method, SymbolId inherited);
         std::unordered_map<SymbolId, TypeId> inheritedMethodBindings(SymbolId method, SymbolId inherited);
         bool sameInvocationType(TypeId left, TypeId right);
         bool canInvokeWith(TypeId argument, TypeId parameter, bool loose);
         TypeId commonReferenceType(TypeId left, TypeId right);
+        TypeId commonReferenceType(TypeId left, TypeId right, std::vector<std::pair<TypeId, TypeId>>& pending);
+        TypeId mergeCommonParameterization(TypeId left, TypeId right, std::vector<std::pair<TypeId, TypeId>>& pending);
+        TypeId captureConversion(const ast::Expr& expression, TypeId type);
 
         void inferInvocationTypes(const ExecutableSymbol& method, TypeId formal, TypeId actual,
-            std::unordered_map<SymbolId, TypeId>& bindings, bool targetConstraint = false);
+            std::unordered_map<SymbolId, TypeId>& bindings);
+        void collectInferenceConstraints(const ExecutableSymbol& method, TypeId formal, TypeId actual,
+            InferenceRelation relation, std::vector<InferenceConstraint>& constraints);
+        bool solveInferenceConstraints(const ExecutableSymbol& method, std::span<const InferenceConstraint> constraints,
+            std::unordered_map<SymbolId, TypeId>& bindings, bool useCaptureDefaults = false);
+        bool resolveInferenceBounds(const ExecutableSymbol& method, std::span<const InferenceConstraint> bounds,
+            std::unordered_map<SymbolId, TypeId>& bindings, bool& changed);
+        bool completeInferenceBindings(const ExecutableSymbol& method, std::unordered_map<SymbolId, TypeId>& bindings,
+            bool& defaulted);
+        bool mentionsInferenceVariable(TypeId type, std::span<const SymbolId> variables);
+        void collectSharedGenericUpperBounds(const ExecutableSymbol& method, TypeId first, TypeId second,
+            std::vector<InferenceConstraint>& bounds);
+        void incorporateInferenceConstraints(const ExecutableSymbol& method, std::vector<InferenceConstraint>& bounds);
+        void resolveInferenceCaptures(const ExecutableSymbol& method, std::span<const InferenceConstraint> captures,
+            const std::unordered_map<SymbolId, TypeId>& bindings, std::vector<InferenceConstraint>& bounds,
+            bool useDefaults);
+        bool matchesCaptureUpperBound(TypeId argument, TypeId expected);
+        bool matchesInvocationCaptureProjection(TypeId argument, TypeId expected, std::span<const TypeId> explicitTypes);
+        void importInvocationBounds(ExecutableSymbol& method, const InvocationProbe& invocation, TypeId target,
+            std::vector<InferenceConstraint>& bounds, const ast::Expr* captureSite = nullptr);
+        void collectFunctionalThrows(const ExecutableSymbol& method, const ExecutableSignature& function,
+            const ExecutableSignature& contextual, std::span<const TypeId> thrown, SourceUnitId unit,
+            std::vector<InferenceConstraint>& bounds);
+        bool deferPolyConstraint(const ExecutableSymbol& method, const ExecutableSignature& function,
+            DeferredPolyConstraints& deferred, PolyConstraintKind kind, bool parameterInputs = true,
+            bool returnInputs = false);
+        std::vector<TypeId> probeLambdaExceptions(const ast::LambdaExpr& lambda, TypeId target, SourceUnitId unit,
+            ScopeId scope);
+        bool resolveDeferredInferenceInputs(const ExecutableSymbol& method, std::span<const InferenceConstraint> bounds,
+            std::span<const DeferredPolyConstraint> deferred, std::unordered_map<SymbolId, TypeId>& bindings,
+            std::vector<InferenceConstraint>& resolved, bool& defaulted);
+        ScopeId lambdaInferenceScope(const ast::LambdaExpr& lambda, const ExecutableSignature& function,
+            ScopeId scope);
+        void collectPolyConstraints(ExecutableSymbol& method, const ast::Expr* expression, TypeId formal,
+            SourceUnitId unit, ScopeId scope, const std::unordered_map<SymbolId, TypeId>& bindings,
+            std::vector<InferenceConstraint>& constraints, DeferredPolyConstraints& deferred);
         TypeId substituteType(TypeId type, const std::unordered_map<SymbolId, TypeId>& bindings);
         TypeId projectReceiver(TypeId receiver, SymbolId owner);
         std::unordered_map<SymbolId, TypeId> receiverBindings(TypeId receiver);
@@ -310,6 +444,7 @@ namespace javac::semantic
         void checkDefiniteAssignment(SourceUnitId unitId);
         void analyzeStatement(const ast::Statement* input, SourceUnitId sourceUnitId, ScopeId scopeId);
         void analyzeLocal(const ast::VariableDecl& declaration, SourceUnitId sourceUnitId, ScopeId scopeId);
+        TypeId enhancedForElement(TypeId iterable, SourceUnitId sourceUnitId);
 
         TypeId analyzeExpression(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId,
             TypeId expected = TypeId::Invalid, bool assignmentTarget = false);
@@ -320,7 +455,11 @@ namespace javac::semantic
         bool isStaticContext(const ScopeRecord& scope);
         bool hasEnclosingInstance(SymbolId owner, ScopeId scope);
         bool requiresEnclosingInstance(SymbolId type);
+        opt<bool> constantCondition(const ast::Expr* expression) const;
+        bool isUncheckedException(TypeId type, SourceUnitId sourceUnitId);
         void checkThrownException(TypeId type, const ast::ASTNode& site, SourceUnitId sourceUnitId, ScopeId scope);
+        void checkResourceClose(TypeId type, const ast::TryResource& resource, SourceUnitId sourceUnitId, ScopeId scope);
+        void analyzeTryStatement(const ast::TryStatement& statement, SourceUnitId sourceUnitId, ScopeId scope);
         // ======
 
 
@@ -337,18 +476,17 @@ namespace javac::semantic
 
 
         // === External class files ===
-        const LocatedClassFile* readClassFile(ustr_view internalName);
-        SymbolId loadExternalType(ustr_view internalName);
+        SymbolId loadExternalType(ustr_view internalName, SourceUnitId unit = SourceUnitId::Invalid,
+            const Path& preferred = {});
         void loadExternalMembers(SymbolId owner);
-        TypeId resolveDescriptorType(const bc::FieldDescriptor& descriptor);
-        TypeId resolveSignatureType(const bc::SignatureType& type, const std::unordered_map<ustr, SymbolId>& variables);
+        TypeId resolveDescriptorType(const bc::FieldDescriptor& descriptor, const Path& preferred = {});
+        TypeId resolveSignatureType(const bc::SignatureType& type, const std::unordered_map<ustr, SymbolId>& variables,
+            const Path& preferred = {});
         std::unordered_map<ustr, SymbolId> signatureVariables(SymbolId owner);
         std::vector<SymbolId> registerSignatureParameters(const std::vector<bc::SignatureParameter>& parameters,
             SymbolId owner, std::unordered_map<ustr, SymbolId>& variables);
         void readClassSignature(SymbolId owner, const bc::ClassFile& file);
 
-        SymbolId findExternalType(ustr_view internalName) const;
-        SymbolId addExternalType(ustr_view internalName, SymbolId id);
         // ======
 
 
@@ -357,7 +495,8 @@ namespace javac::semantic
     public:
         SemanticAnalyzer(
             const std::map<Path, ast::ParserResult>& results,
-            const std::vector<Path>& classPaths = {}
+            const std::vector<Path>& classPaths = {}, const std::vector<Path>& modulePaths = {},
+            LangLevel sourceLevel = LangLevel::Eight
             );
 
         SemanticResult analyze();

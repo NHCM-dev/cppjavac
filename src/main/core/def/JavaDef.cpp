@@ -237,10 +237,12 @@ namespace javac
 
     opt<LangLevel> parseLangLevel(int level)
     {
-        // Only Java 8 is currently supported by the compiler.
-        if (level == static_cast<int>(LangLevel::Eight))
+        for (LangLevel supported : {LangLevel::Eight, LangLevel::Nine})
         {
-            return LangLevel::Eight;
+            if (level == static_cast<int>(supported))
+            {
+                return supported;
+            }
         }
         return std::nullopt;
     }

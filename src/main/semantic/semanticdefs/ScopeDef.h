@@ -14,6 +14,11 @@
 #include "TypesDef.h"
 #include "main/core/DataDef.h"
 
+namespace javac::ast
+{
+    struct Statement;
+}
+
 namespace javac::semantic
 {
     enum class ScopeKind : std::uint8_t
@@ -51,7 +56,9 @@ namespace javac::semantic
         SymbolId owner = SymbolId::Invalid; // The associated declaration, when the scope has one.
         bool staticContext = false;
         std::vector<TypeId> caughtExceptions;
+        std::vector<TypeId> thrownExceptions;
         bool suppressesExceptions = false;
+        const ast::Statement* jumpTarget = nullptr;
         ScopeNames types;
         ScopeNames variables;
         ScopeNames methods;

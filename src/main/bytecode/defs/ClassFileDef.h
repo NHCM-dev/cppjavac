@@ -162,6 +162,33 @@ namespace javac::bc
 
     struct ClassFile
     {
+        enum class ModuleRequirementFlag : uint16_t
+        {
+            Transitive = 0x0020,
+            StaticPhase = 0x0040
+        };
+
+        struct ModuleRequirement
+        {
+            ustr_view name;
+            bool isTransitive;
+            bool isStatic;
+        };
+
+        struct ModuleExport
+        {
+            ustr_view package;
+            std::vector<ustr_view> targets;
+        };
+
+        struct ModuleDescriptor
+        {
+            ustr_view name;
+            std::vector<ModuleRequirement> requirements;
+            std::vector<ModuleExport> exports;
+            std::vector<ustr_view> packages;
+        };
+
         struct NameAndType
         {
             ustr_view name;
@@ -200,6 +227,7 @@ namespace javac::bc
         [[nodiscard]] bool isAnnotation() const;
         [[nodiscard]] bool isEnum() const;
         [[nodiscard]] bool isModule() const;
+        [[nodiscard]] opt<ModuleDescriptor> getModuleDescriptor() const;
         [[nodiscard]] bool isRecord() const noexcept;
 
         // Names use JVM internal spelling. Views borrow from the constant pool.

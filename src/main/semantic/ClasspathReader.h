@@ -4,6 +4,7 @@
 
 #ifndef CPPJAVAC_CLASSPATHREADER_H
 #define CPPJAVAC_CLASSPATHREADER_H
+#include <map>
 #include <unordered_map>
 
 #include "main/bytecode/defs/ClassFileDef.h"
@@ -16,21 +17,34 @@ namespace javac::semantic
     {
         Path path;
         bc::ClassFile file;
+        Path container;
     };
 
     class ClasspathReader
     {
         std::vector<Path> classpaths;
-        std::unordered_map<ustr, uptr<LocatedClassFile>> classFiles;
+        std::map<ustr, Path> moduleArchives;
+        std::map<Path, std::string> manifests;
+        std::map<ustr, Path> automaticModules;
+        unsigned release;
+        opt<Path> runtime;
+        std::map<std::pair<Path, ustr>, uptr<LocatedClassFile>> classFiles;
 
         static opt<Path> runtimeArchive(const Path& home);
         static opt<Path> findRuntimeArchive();
     public:
 
-        ClasspathReader(const std::vector<Path>& classpaths);
+        ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths = {}, unsigned release = 8);
+        const std::map<ustr, Path>& automaticModulePaths() const { return automaticModules; }
+        opt<Path> addRuntimeModule(ustr_view name);
+        opt<Path> addModule(ustr_view name);
+        opt<bc::ClassFile> readModule(const Path& archive);
+        std::vector<ustr> readModulePackages(const Path& archive);
+        opt<ByteArray> readJarEntry(const Path& archive, const std::string& entry);
+        std::string manifestAttribute(const Path& archive, std::string_view name);
 
         // Returns nullptr if the class is not found. Will use internal cached table for cached class files
-        const LocatedClassFile* readClass(ustr_view internalName);
+        const LocatedClassFile* readClass(ustr_view internalName, const Path& preferred = {});
     };
 } // javac
 

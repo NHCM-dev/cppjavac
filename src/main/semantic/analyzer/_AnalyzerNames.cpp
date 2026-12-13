@@ -326,9 +326,11 @@ namespace javac::semantic
                         }
                         else
                         {
-                            const TypeId actual = queryAsExecutableSymbol(entry.symbol).returnType;
-                            const TypeId expected = substituteType(queryAsExecutableSymbol(id).returnType,
-                                                                  inheritedMethodBindings(entry.symbol, id));
+                            const ExecutableSymbol& override = queryAsExecutableSymbol(entry.symbol);
+                            const ExecutableSymbol& overridden = queryAsExecutableSymbol(id);
+                            const auto bindings = inheritedMethodBindings(entry.symbol, id);
+                            const TypeId actual = override.returnType;
+                            const TypeId expected = substituteType(overridden.returnType, bindings);
                             if (actual != TypeId::Invalid && expected != TypeId::Invalid
                                 && !sameInvocationType(actual, expected)
                                 && (std::holds_alternative<PrimitiveType>(queryType(actual))
@@ -336,6 +338,43 @@ namespace javac::semantic
                             {
                                 noticeError(SemanticErrorKind::IncompatibleOverrideReturn, unitId, source.node->range,
                                             {entry.symbol, id}, {actual, expected});
+                            }
+                            for (TypeId thrown : override.thrownTypes)
+                            {
+                                if (isUncheckedException(thrown, unitId))
+                                {
+                                    continue;
+                                }
+                                const auto covers = [&](TypeId inheritedType)
+                                {
+                                    TypeId allowed = substituteType(inheritedType, bindings);
+                                    if (canInvokeWith(thrown, allowed, false))
+                                    {
+                                        return true;
+                                    }
+                                    // Java permits an unchecked override if the erased method bound covers the exception.
+                                    const TypeVariable* variable = std::get_if<TypeVariable>(&queryType(inheritedType));
+                                    if (!variable || !jcutils::contains(overridden.typeParameters, variable->declaration))
+                                    {
+                                        return false;
+                                    }
+                                    std::unordered_set<TypeId> visited;
+                                    while (const TypeVariable* bound = std::get_if<TypeVariable>(&queryType(allowed)))
+                                    {
+                                        const auto& bounds = queryAsTypeParameterSymbol(bound->declaration).upperBounds;
+                                        if (bounds.empty() || !visited.insert(allowed).second)
+                                        {
+                                            return false;
+                                        }
+                                        allowed = substituteType(bounds.front(), bindings);
+                                    }
+                                    return canInvokeWith(thrown, allowed, false);
+                                };
+                                if (!std::ranges::any_of(overridden.thrownTypes, covers))
+                                {
+                                    noticeError(SemanticErrorKind::IncompatibleOverrideThrows, unitId, source.node->range,
+                                                {entry.symbol, id}, {thrown});
+                                }
                             }
                         }
                     }
@@ -634,7 +673,7 @@ namespace javac::semantic
                     {
                         return {TypeId::Invalid, false};
                     }
-                    receiverType = receiverFieldType(receiverType, field);
+                    receiverType = captureConversion(*member, receiverFieldType(receiverType, field));
                     result.references.insert_or_assign(member, field);
                     result.expressions[member].type = receiverType;
                     typeQualified = false;
@@ -649,16 +688,9 @@ namespace javac::semantic
 
         if (receiverType == TypeId::Invalid && !requireTypeReceiver)
         {
-            ustr name;
-            for (const ast::TypeNamePart& part : prefix.nameParts)
-            {
-                if (!name.empty())
-                {
-                    name += u'.';
-                }
-                name += part.name;
-            }
-            noticeError(SemanticErrorKind::UnresolvedName, sourceUnitId, input->range, {}, {}, std::nullopt, name);
+            resolveType(prefix, sourceUnitId, scopeId);
+            result.writtenTypes.erase(&prefix);
+            result.references.erase(&prefix);
         }
         return {receiverType, typeQualified};
     }
@@ -698,6 +730,10 @@ namespace javac::semantic
                 {
                     self(self, bound);
                 }
+            }
+            else if (const CapturedType* capture = std::get_if<CapturedType>(&record))
+            {
+                self(self, capture->upperBound);
             }
             else if (kind == MemberKind::Method && std::holds_alternative<ArrayType>(record))
             {

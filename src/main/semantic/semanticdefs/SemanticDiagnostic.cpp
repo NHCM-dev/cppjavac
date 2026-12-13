@@ -149,6 +149,23 @@ namespace javac::semantic
                     return "? super " + typeText(result, type->bound);
             }
         }
+        if (const CapturedType* type = std::get_if<CapturedType>(&record))
+        {
+            return "capture of " + typeText(result, type->wildcard);
+        }
+        if (const IntersectionType* type = std::get_if<IntersectionType>(&record))
+        {
+            std::string text;
+            for (TypeId bound : type->bounds)
+            {
+                if (!text.empty())
+                {
+                    text += " & ";
+                }
+                text += typeText(result, bound);
+            }
+            return text;
+        }
         return "<unknown>";
     }
 
@@ -203,6 +220,28 @@ namespace javac::semantic
                 return formatDiagnostic("reference to {} is ambiguous{}", {subject, candidates()});
             case InaccessibleSymbol:
                 return formatDiagnostic("{} is not accessible here", {subject});
+            case UnreadableModule:
+                return formatDiagnostic("package {} is not visible because the current module does not read module {}",
+                                        {symbol(0), symbol(1)});
+            case UnexportedPackage:
+                return formatDiagnostic("package {} is not exported by module {} to the current module", {symbol(0), symbol(1)});
+            case MissingModule:
+                return formatDiagnostic("module {} could not be found", {subject});
+            case MissingModulePackage:
+                return formatDiagnostic("package {} is empty or does not belong to this module", {subject});
+            case DuplicateModuleDirective:
+                return formatDiagnostic("duplicate module directive or target {}", {subject});
+            case InvalidModuleDirective:
+                return formatDiagnostic("{} is not allowed in this module declaration", {subject});
+            case InvalidServiceType:
+                return formatDiagnostic("{} cannot be used as a module service type", {subject});
+            case InvalidServiceProvider:
+                return formatDiagnostic("{} is not a valid provider for service {}", {symbol(0), symbol(1)});
+            case CyclicModuleDependency:
+                return formatDiagnostic("cyclic module dependency involving {}", {subject});
+            case SplitModulePackage:
+                return formatDiagnostic("module {} sees package {} in both {} and {}",
+                                        {symbol(0), symbol(1), symbol(2), symbol(3)});
             case InvalidSupertype:
                 return formatDiagnostic("{} cannot be a supertype of {}", {type(0), symbol(0)});
             case CyclicInheritance:
@@ -252,6 +291,9 @@ namespace javac::semantic
             case IncompatibleOverrideReturn:
                 return formatDiagnostic("{} returns {}, which is incompatible with {} returned by inherited method {}",
                                         {symbol(0), type(0), type(1), symbol(1)});
+            case IncompatibleOverrideThrows:
+                return formatDiagnostic("{} declares checked exception {}, which is not permitted by inherited method {}",
+                                        {symbol(0), type(0), symbol(1)});
             case ConflictingInheritedMethods:
                 return formatDiagnostic("{} inherits conflicting methods {} and {}", {symbol(0), symbol(1), symbol(2)});
             case UnimplementedAbstractMethod:
@@ -276,6 +318,8 @@ namespace javac::semantic
                 return formatDiagnostic("{} cannot be instantiated with an enclosing instance", {type(0)});
             case InvalidInitializer:
                 return formatDiagnostic("array initializer cannot initialize a variable of type {}", {type(0)});
+            case InitializerCannotComplete:
+                return "initializer must be able to complete normally";
             case UnreachableStatement:
                 return "unreachable statement";
             case InvalidSwitchSelector:
@@ -289,6 +333,14 @@ namespace javac::semantic
             case UnhandledCheckedException:
                 return formatDiagnostic("unhandled checked exception {}; catch it or declare it in a throws clause",
                                         {type(0)});
+            case InvalidResourceType:
+                return formatDiagnostic("resource type {} does not implement java.lang.AutoCloseable", {type(0)});
+            case UnreachableCatch:
+                return formatDiagnostic("exception {} is never thrown by the corresponding try statement", {type(0)});
+            case ShadowedCatch:
+                return formatDiagnostic("exception {} has already been caught by {}", {type(0), type(1)});
+            case RelatedCatchAlternatives:
+                return formatDiagnostic("multi-catch alternatives {} and {} cannot be subtypes of one another", {type(0), type(1)});
             case InvalidLambda:
                 return formatDiagnostic("lambda does not match functional interface {}", {type(0)});
             case UninitializedLocal:

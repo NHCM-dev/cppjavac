@@ -11,10 +11,15 @@ namespace javac::semantic
             || dynamic_cast<const ast::CallExpr*>(input) || dynamic_cast<const ast::NewExpr*>(input);
     }
 
-    static std::pair<bool, bool> lambdaReturns(const ast::Statement* input)
+    static std::pair<bool, bool> lambdaReturns(const ast::Statement* input,
+                                                std::vector<const ast::Expr*>* results = nullptr)
     {
         if (const auto* statement = dynamic_cast<const ast::ReturnStatement*>(input))
         {
+            if (results && statement->value)
+            {
+                results->push_back(statement->value.get());
+            }
             return {statement->value != nullptr, statement->value == nullptr};
         }
         const auto join = [](std::pair<bool, bool> left, std::pair<bool, bool> right)
@@ -26,44 +31,61 @@ namespace javac::semantic
             std::pair<bool, bool> returns{};
             for (const auto& statement : block->statements)
             {
-                returns = join(returns, lambdaReturns(statement.get()));
+                returns = join(returns, lambdaReturns(statement.get(), results));
             }
             return returns;
         }
         if (const auto* branch = dynamic_cast<const ast::IfStatement*>(input))
         {
-            return join(lambdaReturns(branch->thenBranch.get()), lambdaReturns(branch->elseBranch.get()));
+            return join(lambdaReturns(branch->thenBranch.get(), results), lambdaReturns(branch->elseBranch.get(), results));
         }
         if (const auto* loop = dynamic_cast<const ast::WhileStatement*>(input))
         {
-            return lambdaReturns(loop->body.get());
+            return lambdaReturns(loop->body.get(), results);
+        }
+        if (const ast::DoWhileStatement* loop = dynamic_cast<const ast::DoWhileStatement*>(input))
+        {
+            return lambdaReturns(loop->body.get(), results);
+        }
+        if (const ast::SwitchStatement* selection = dynamic_cast<const ast::SwitchStatement*>(input))
+        {
+            std::pair<bool, bool> returns{};
+            for (const ast::SwitchCase& group : selection->cases)
+            {
+                for (const uptr<ast::Statement>& child : group.statements)
+                {
+                    returns = join(returns, lambdaReturns(child.get(), results));
+                }
+                returns = join(returns, lambdaReturns(group.ruleStatement.get(), results));
+            }
+            return returns;
         }
         if (const auto* loop = dynamic_cast<const ast::ForStatement*>(input))
         {
-            return lambdaReturns(loop->body.get());
+            return lambdaReturns(loop->body.get(), results);
         }
         if (const auto* loop = dynamic_cast<const ast::DoWhileStatement*>(input))
         {
-            return lambdaReturns(loop->body.get());
+            return lambdaReturns(loop->body.get(), results);
         }
         if (const auto* loop = dynamic_cast<const ast::EnhancedForStatement*>(input))
         {
-            return lambdaReturns(loop->body.get());
+            return lambdaReturns(loop->body.get(), results);
         }
         if (const auto* labeled = dynamic_cast<const ast::LabeledStatement*>(input))
         {
-            return lambdaReturns(labeled->statement.get());
+            return lambdaReturns(labeled->statement.get(), results);
         }
         if (const auto* synchronized = dynamic_cast<const ast::SynchronizedStatement*>(input))
         {
-            return lambdaReturns(synchronized->body.get());
+            return lambdaReturns(synchronized->body.get(), results);
         }
         if (const auto* attempt = dynamic_cast<const ast::TryStatement*>(input))
         {
-            auto returns = join(lambdaReturns(attempt->tryBlock.get()), lambdaReturns(attempt->finallyBlock.get()));
+            auto returns = join(lambdaReturns(attempt->tryBlock.get(), results), lambdaReturns(attempt->finallyBlock.get(), results));
             for (const auto& item : attempt->catches)
             {
-                returns = join(returns, lambdaReturns(item.body.get()));
+                returns = join(returns, lambdaReturns(item.body.get(), results));
             }
             return returns;
         }
@@ -97,6 +119,295 @@ namespace javac::semantic
     static bool isPrimitiveConditional(opt<PrimitiveType> left, opt<PrimitiveType> right)
     {
         return left && right && (*left == PrimitiveType::Boolean) == (*right == PrimitiveType::Boolean);
+    }
+
+    ScopeId SemanticAnalyzer::lambdaInferenceScope(const ast::LambdaExpr& lambda,
+        const ExecutableSignature& function, ScopeId scope)
+    {
+        if (lambda.parameters.empty())
+        {
+            return scope;
+        }
+        ScopeRecord context{.kind = ScopeKind::Lambda, .parent = scope, .owner = queryScope(scope).owner};
+        for (std::size_t i = 0; i < lambda.parameters.size(); ++i)
+        {
+            const ast::ParameterDecl& parameter = *lambda.parameters[i];
+            const SymbolId symbol = addSymbol(SymbolRecord{
+                .name = parameter.name,
+                .owner = context.owner,
+                .data = VariableSymbol{.kind = VariableKind::LambdaParameter, .type = function.parameterTypes[i]}
+            });
+            context.variables[parameter.name].push_back({.symbol = symbol});
+        }
+        return addScope(smove(context));
+    }
+
+    void SemanticAnalyzer::collectPolyConstraints(ExecutableSymbol& method, const ast::Expr* expression,
+        TypeId formal, SourceUnitId unit, ScopeId scope, const std::unordered_map<SymbolId, TypeId>& bindings,
+        std::vector<InferenceConstraint>& constraints, DeferredPolyConstraints& deferred)
+    {
+        expression = ast::unparenthesizedExpr(expression);
+        if (const ast::ConditionalExpr* conditional = dynamic_cast<const ast::ConditionalExpr*>(expression))
+        {
+            const std::size_t before = constraints.size();
+            collectPolyConstraints(method, conditional->whenTrue.get(), formal, unit, scope, bindings, constraints,
+                                   deferred);
+            const std::size_t afterTrue = constraints.size();
+            collectPolyConstraints(method, conditional->whenFalse.get(), formal, unit, scope, bindings, constraints,
+                                   deferred);
+            const std::size_t afterFalse = constraints.size();
+            const auto addStandaloneArm = [&](const ast::Expr* arm)
+            {
+                const ExpressionProbe value = probeExpression(arm, unit, scope);
+                if (!value.defaultedTypeArguments)
+                {
+                    collectInferenceConstraints(method, formal, value.type, InferenceRelation::LowerBound, constraints);
+                }
+            };
+            if (afterTrue == before && afterFalse > afterTrue)
+            {
+                addStandaloneArm(conditional->whenTrue.get());
+            }
+            else if (afterTrue > before && afterFalse == afterTrue)
+            {
+                addStandaloneArm(conditional->whenFalse.get());
+            }
+            return;
+        }
+        const ast::LambdaExpr* lambda = dynamic_cast<const ast::LambdaExpr*>(expression);
+        const ast::MethodRefExpr* reference = dynamic_cast<const ast::MethodRefExpr*>(expression);
+        if (!lambda && !reference)
+        {
+            if (const ast::CallExpr* call = dynamic_cast<const ast::CallExpr*>(expression);
+                call && call->typeArguments.empty() && mentionsInferenceVariable(formal, method.typeParameters))
+            {
+                InvocationProbe invocation = probeInvocation(*call, unit, scope, TypeId::Invalid, true,
+                                                             deferred.applicability);
+                const TypeId target = substituteType(formal, bindings);
+                if (invocation.openReturn == TypeId::Invalid && !mentionsInferenceVariable(target, method.typeParameters))
+                {
+                    invocation = probeInvocation(*call, unit, scope, target, true, deferred.applicability);
+                }
+                if (invocation.openReturn != TypeId::Invalid)
+                {
+                    importInvocationBounds(method, invocation, formal, constraints, call);
+                    return;
+                }
+            }
+            const ast::NewExpr* creation = dynamic_cast<const ast::NewExpr*>(expression);
+            if (dynamic_cast<const ast::CallExpr*>(expression) || (creation && usesDiamond(*creation)))
+            {
+                const ExpressionProbe value = probeExpression(expression, unit, scope);
+                if (!value.defaultedTypeArguments && !value.targetIndependent)
+                {
+                    std::vector<InferenceConstraint> nested;
+                    collectInferenceConstraints(method, formal, value.type, InferenceRelation::LowerBound, nested);
+                    // An inner poly call can be retargeted after the enclosing bounds are solved.
+                    for (InferenceConstraint& bound : nested)
+                    {
+                        if (bound.relation == InferenceRelation::Equal)
+                        {
+                            bound.relation = InferenceRelation::LowerBound;
+                        }
+                    }
+                    constraints.insert(constraints.end(), nested.begin(), nested.end());
+                }
+            }
+            return;
+        }
+        const opt<ExecutableSignature> function = functionalSignature(formal);
+        TypeId target = substituteType(formal, bindings);
+        if (lambda)
+        {
+            target = lambdaTargetType(*lambda, target, unit, scope);
+        }
+        const opt<ExecutableSignature> contextual = functionalSignature(target);
+        if (!function || !contextual)
+        {
+            return;
+        }
+        using enum PolyConstraintKind;
+        const bool inferExceptions = !deferred.applicability
+            && std::ranges::any_of(function->thrownTypes, [&](TypeId thrown)
+            {
+                return mentionsInferenceVariable(thrown, method.typeParameters);
+            });
+        if (reference)
+        {
+            ExecutableSignature exact;
+            const ReferenceShape shape = referenceShape(*reference, contextual->parameterTypes.size(), unit, scope,
+                                                       &exact);
+            if (shape == ReferenceShape::Exact && exact.returnType != TypeId::Invalid)
+            {
+                for (std::size_t i = 0; i < exact.parameterTypes.size(); ++i)
+                {
+                    collectInferenceConstraints(method, function->parameterTypes[i], exact.parameterTypes[i],
+                                                InferenceRelation::UpperBound, constraints);
+                }
+                collectInferenceConstraints(method, function->returnType, exact.returnType,
+                                            InferenceRelation::LowerBound, constraints);
+                if (inferExceptions)
+                {
+                    collectFunctionalThrows(method, *function, *contextual, exact.thrownTypes, unit, constraints);
+                }
+                return;
+            }
+            if (deferred.applicability && shape == ReferenceShape::Inexact)
+            {
+                return;
+            }
+            if (shape == ReferenceShape::None)
+            {
+                return;
+            }
+            const bool inexact = shape == ReferenceShape::Inexact;
+            if (inferExceptions && !deferPolyConstraint(method, *function, deferred, CheckedExceptions, inexact, inexact))
+            {
+                InvocationInfo exceptionInvocation;
+                if (analyzeMethodReference(*reference, target, unit, scope, false, &exceptionInvocation,
+                                           false, nullptr, false) != TypeId::Invalid)
+                {
+                    collectFunctionalThrows(method, *function, *contextual, exceptionInvocation.signature.thrownTypes,
+                                            unit, constraints);
+                }
+            }
+            if (inexact && deferPolyConstraint(method, *function, deferred, Compatibility))
+            {
+                return;
+            }
+            InvocationInfo invocation;
+            InvocationProbe inference;
+            bool resolved = false;
+            if (shape == ReferenceShape::Inexact
+                && !mentionsInferenceVariable(contextual->returnType, method.typeParameters))
+            {
+                resolved = analyzeMethodReference(*reference, target, unit, scope, false, &invocation, false,
+                                                  &inference, false) != TypeId::Invalid;
+            }
+            if (!resolved)
+            {
+                resolved = analyzeMethodReference(*reference, target, unit, scope, false, &invocation, true,
+                                                  &inference) != TypeId::Invalid;
+            }
+            if (resolved)
+            {
+                if (inference.openReturn != TypeId::Invalid
+                    && (!inference.defaultedTypeArguments
+                        || !std::holds_alternative<TypeVariable>(queryType(function->returnType))))
+                {
+                    importInvocationBounds(method, inference, function->returnType, constraints);
+                }
+                else
+                {
+                    collectInferenceConstraints(method, function->returnType, invocation.signature.returnType,
+                                                InferenceRelation::LowerBound, constraints);
+                }
+            }
+        }
+        else
+        {
+            if (lambda->parameters.size() != function->parameterTypes.size() || scope == ScopeId::Invalid)
+            {
+                return;
+            }
+            ExecutableSignature bodySignature = *contextual;
+            bool implicitParameters = false;
+            for (std::size_t i = 0; i < lambda->parameters.size(); ++i)
+            {
+                const ast::ParameterDecl& parameter = *lambda->parameters[i];
+                if (!parameter.type || parameter.type->objectType == ast::ObjectType::Inferred)
+                {
+                    implicitParameters = true;
+                    continue;
+                }
+                const TypeId written = writtenLambdaParameterType(parameter, unit, scope);
+                if (written != TypeId::Invalid)
+                {
+                    bodySignature.parameterTypes[i] = written;
+                }
+                const std::size_t first = constraints.size();
+                collectInferenceConstraints(method, function->parameterTypes[i], written, InferenceRelation::Equal,
+                                            constraints);
+                for (std::size_t j = first; j < constraints.size(); ++j)
+                {
+                    constraints[j].explicitLambdaParameter = constraints[j].relation == InferenceRelation::Equal;
+                }
+            }
+            if (inferExceptions && !deferPolyConstraint(method, *function, deferred, CheckedExceptions,
+                                                        implicitParameters, true))
+            {
+                const std::vector<TypeId> thrown = probeLambdaExceptions(*lambda, target, unit, scope);
+                collectFunctionalThrows(method, *function, *contextual, thrown, unit, constraints);
+            }
+            if (implicitParameters && (deferred.applicability
+                || deferPolyConstraint(method, *function, deferred, Compatibility)))
+            {
+                return;
+            }
+            std::vector<const ast::Expr*> results;
+            if (lambda->exprBody)
+            {
+                results.push_back(lambda->exprBody.get());
+            }
+            else
+            {
+                lambdaReturns(lambda->blockBody.get(), &results);
+            }
+            const ScopeId body = lambdaInferenceScope(*lambda, bodySignature, scope);
+            const bool previousProbe = probingLambdaBody;
+            probingLambdaBody = true;
+            for (const ast::Expr* value : results)
+            {
+                const std::size_t before = constraints.size();
+                collectPolyConstraints(method, value, function->returnType, unit, body, bindings, constraints, deferred);
+                if (constraints.size() != before)
+                {
+                    continue;
+                }
+                const ExpressionProbe probe = probeExpression(value, unit, body);
+                TypeId hint = TypeId::Invalid;
+                if (!probe.defaultedTypeArguments)
+                {
+                    hint = probe.type;
+                }
+                if (hint == TypeId::Invalid)
+                {
+                    hint = lambdaExpressionHint(*lambda, value, bodySignature, unit, scope);
+                }
+                collectInferenceConstraints(method, function->returnType, hint, InferenceRelation::LowerBound, constraints);
+            }
+            probingLambdaBody = previousProbe;
+        }
+    }
+
+    std::vector<TypeId> SemanticAnalyzer::probeLambdaExceptions(const ast::LambdaExpr& lambda, TypeId target,
+        SourceUnitId unit, ScopeId scope)
+    {
+        // The ordinary body analyzer computes escaping exceptions, including catches, rethrows and resource closing.
+        auto state = std::make_tuple(result.declarations, result.references, result.introducedScopes,
+            result.lookupContexts, result.writtenTypes, result.expressions, result.invocations, catchRethrows,
+            statementCompletion, reachableBreaks, reachableContinues, anonymousClassErrors);
+        const std::size_t errorCount = result.errors.size();
+        const std::size_t writtenCount = writtenTypeArguments.size();
+        const SymbolId lastSymbol{symbolIdCounter};
+        const bool previousProbe = probingLambdaBody;
+        probingLambdaBody = false;
+
+        std::vector<TypeId> thrown;
+        analyzeLambda(lambda, target, unit, scope, &thrown);
+
+        probingLambdaBody = previousProbe;
+        result.errors.resize(errorCount);
+        writtenTypeArguments.resize(writtenCount);
+        std::erase_if(result.classes, [&](const auto& entry)
+        {
+            return entry.second > lastSymbol && std::holds_alternative<SourceDeclaration>(querySymbol(entry.second).origin);
+        });
+        std::erase_if(sourceTypesByBinaryName, [&](const auto& entry) { return entry.second > lastSymbol; });
+        std::tie(result.declarations, result.references, result.introducedScopes, result.lookupContexts,
+                 result.writtenTypes, result.expressions, result.invocations, catchRethrows, statementCompletion,
+                 reachableBreaks, reachableContinues, anonymousClassErrors) = smove(state);
+        return thrown;
     }
 
     TypeId SemanticAnalyzer::standaloneConditionalType(const ast::ConditionalExpr& input,
@@ -168,20 +479,36 @@ namespace javac::semantic
     }
 
     SemanticAnalyzer::ExpressionProbe SemanticAnalyzer::probeExpression(const ast::Expr* input,
-        SourceUnitId sourceUnitId, ScopeId scopeId, TypeId expected, bool loose)
+        SourceUnitId sourceUnitId, ScopeId scopeId, TypeId expected, bool loose, bool applicabilityOnly)
     {
         input = ast::unparenthesizedExpr(input);
+        if (const ast::NewExpr* creation = dynamic_cast<const ast::NewExpr*>(input);
+            creation && usesDiamond(*creation))
+        {
+            const std::size_t errorCount = result.errors.size();
+            InvocationProbe probe{.applicabilityOnly = applicabilityOnly};
+            const TypeId type = analyzeCreation(*creation, sourceUnitId, scopeId, expected, &probe);
+            if (result.errors.size() != errorCount)
+            {
+                result.errors.resize(errorCount);
+                return {};
+            }
+            return {.type = type, .defaultedTypeArguments = probe.defaultedTypeArguments};
+        }
         if (const ast::CallExpr* call = dynamic_cast<const ast::CallExpr*>(input))
         {
-            const InvocationProbe probe = probeInvocation(*call, sourceUnitId, scopeId, expected);
+            const InvocationProbe probe = probeInvocation(*call, sourceUnitId, scopeId, expected, false,
+                                                           applicabilityOnly);
             ExpressionProbe expression{
-                .type = probe.invocation.signature.returnType,
+                .type = captureConversion(*call, probe.invocation.signature.returnType),
                 .defaultedTypeArguments = probe.defaultedTypeArguments
             };
             if (const SymbolId* method = std::get_if<SymbolId>(&probe.invocation.target);
                 method && *method != SymbolId::Invalid)
             {
-                expression.primitive = conditionalPrimitive(queryAsExecutableSymbol(*method).returnType);
+                const ExecutableSymbol& executable = queryAsExecutableSymbol(*method);
+                expression.primitive = conditionalPrimitive(executable.returnType);
+                expression.targetIndependent = executable.typeParameters.empty() || !call->typeArguments.empty();
             }
             return expression;
         }
@@ -199,9 +526,9 @@ namespace javac::semantic
             if (expected != TypeId::Invalid && !primitive)
             {
                 const ExpressionProbe whenTrue = probeExpression(conditional->whenTrue.get(), sourceUnitId, scopeId,
-                                                                  expected, loose);
+                                                                  expected, loose, applicabilityOnly);
                 const ExpressionProbe whenFalse = probeExpression(conditional->whenFalse.get(), sourceUnitId, scopeId,
-                                                                   expected, loose);
+                                                                   expected, loose, applicabilityOnly);
                 if (whenTrue.type != typeVoid() && whenFalse.type != typeVoid()
                     && canInvokeWith(whenTrue.type, expected, loose) && canInvokeWith(whenFalse.type, expected, loose))
                 {
@@ -213,7 +540,8 @@ namespace javac::semantic
             const TypeId type = standaloneConditionalType(*conditional, left, right, sourceUnitId, scopeId);
             ExpressionProbe expression{
                 .type = type,
-                .defaultedTypeArguments = left.defaultedTypeArguments || right.defaultedTypeArguments
+                .defaultedTypeArguments = left.defaultedTypeArguments || right.defaultedTypeArguments,
+                .targetIndependent = primitive
             };
             if (primitive)
             {
@@ -240,8 +568,55 @@ namespace javac::semantic
         return {.type = type, .primitive = conditionalPrimitive(type)};
     }
 
+    bool SemanticAnalyzer::canProjectInvocationArgument(const ast::Expr* input, TypeId target, SourceUnitId unit,
+        ScopeId scope, bool loose, std::span<const TypeId> explicitTypes)
+    {
+        if (explicitTypes.empty())
+        {
+            return false;
+        }
+        input = ast::unparenthesizedExpr(input);
+        if (const ast::ConditionalExpr* conditional = dynamic_cast<const ast::ConditionalExpr*>(input))
+        {
+            const ExpressionProbe condition = probeExpression(conditional->condition.get(), unit, scope);
+            if (!canInvokeWith(condition.type, typeBoolean(), true))
+            {
+                return false;
+            }
+            const auto compatibleArm = [&](const ast::Expr* arm)
+            {
+                const ExpressionProbe contextual = probeExpression(arm, unit, scope, target, loose);
+                return canInvokeWith(contextual.type, target, loose)
+                    || canProjectInvocationArgument(arm, target, unit, scope, loose, explicitTypes);
+            };
+            return compatibleArm(conditional->whenTrue.get()) && compatibleArm(conditional->whenFalse.get());
+        }
+        const ast::CallExpr* call = dynamic_cast<const ast::CallExpr*>(input);
+        if (!call || !call->typeArguments.empty())
+        {
+            return false;
+        }
+        const ExpressionProbe standalone = probeExpression(call, unit, scope);
+        return !standalone.targetIndependent && standalone.type != TypeId::Invalid
+            && matchesInvocationCaptureProjection(standalone.type, target, explicitTypes);
+    }
+
+    TypeId SemanticAnalyzer::analyzeProjectedInvocationArgument(const ast::Expr* input, TypeId target, SourceUnitId unit,
+        ScopeId scope)
+    {
+        const ast::Expr* expression = ast::unparenthesizedExpr(input);
+        if (const ast::ConditionalExpr* conditional = dynamic_cast<const ast::ConditionalExpr*>(expression))
+        {
+            const TypeId type = analyzeConditional(*conditional, target, unit, scope, true);
+            result.expressions[expression].type = type;
+            result.expressions[input].type = type;
+            return type;
+        }
+        return analyzeExpression(input, unit, scope, target);
+    }
+
     TypeId SemanticAnalyzer::analyzeConditional(const ast::ConditionalExpr& input, TypeId expected,
-                                                 SourceUnitId sourceUnitId, ScopeId scopeId)
+        SourceUnitId sourceUnitId, ScopeId scopeId, bool projected)
     {
         analyzeCondition(input.condition.get(), sourceUnitId, scopeId);
         ExpressionProbe left = probeExpression(input.whenTrue.get(), sourceUnitId, scopeId);
@@ -249,8 +624,16 @@ namespace javac::semantic
         if (expected != TypeId::Invalid && !isPrimitiveConditional(left.primitive, right.primitive))
         {
             const std::size_t errorsBefore = result.errors.size();
-            const TypeId whenTrue = analyzeInitializer(input.whenTrue.get(), expected, sourceUnitId, scopeId);
-            const TypeId whenFalse = analyzeInitializer(input.whenFalse.get(), expected, sourceUnitId, scopeId);
+            const auto analyzeArm = [&](const ast::Expr* arm)
+            {
+                if (projected)
+                {
+                    return analyzeProjectedInvocationArgument(arm, expected, sourceUnitId, scopeId);
+                }
+                return analyzeInitializer(arm, expected, sourceUnitId, scopeId);
+            };
+            const TypeId whenTrue = analyzeArm(input.whenTrue.get());
+            const TypeId whenFalse = analyzeArm(input.whenFalse.get());
             if (whenTrue != TypeId::Invalid && whenFalse != TypeId::Invalid && result.errors.size() == errorsBefore)
             {
                 return expected;
@@ -266,11 +649,13 @@ namespace javac::semantic
     TypeId SemanticAnalyzer::lambdaResultHint(const ast::LambdaExpr& input,
         const ExecutableSignature& signature, SourceUnitId unit, ScopeId scopeId)
     {
-        const ast::Expr* value = input.exprBody.get();
-        while (const auto* paren = dynamic_cast<const ast::ParenExpr*>(value))
-        {
-            value = paren->expression.get();
-        }
+        return lambdaExpressionHint(input, input.exprBody.get(), signature, unit, scopeId);
+    }
+
+    TypeId SemanticAnalyzer::lambdaExpressionHint(const ast::LambdaExpr& input, const ast::Expr* value,
+        const ExecutableSignature& signature, SourceUnitId unit, ScopeId scopeId)
+    {
+        value = ast::unparenthesizedExpr(value);
         if (const auto* name = dynamic_cast<const ast::NameExpr*>(value))
         {
             for (std::size_t i = 0; i < std::min(input.parameters.size(), signature.parameterTypes.size()); ++i)
@@ -278,6 +663,24 @@ namespace javac::semantic
                 if (input.parameters[i]->name == name->name)
                 {
                     return signature.parameterTypes[i];
+                }
+            }
+        }
+        if (const ast::CallExpr* call = dynamic_cast<const ast::CallExpr*>(value);
+            call && scopeId != ScopeId::Invalid && !input.parameters.empty() && call->arguments.empty())
+        {
+            if (const ast::MemberAccessExpr* member = dynamic_cast<const ast::MemberAccessExpr*>(call->callee.get()))
+            {
+                const TypeId receiver = lambdaExpressionHint(input, member->receiver.get(), signature, unit, scopeId);
+                if (receiver != TypeId::Invalid)
+                {
+                    InvocationProbe probe;
+                    const std::vector<SymbolId> candidates = findReceiverMembers(receiver, member->name, MemberKind::Method);
+                    if (resolveInvocation(*call, member, member->name, call->typeArguments, {}, candidates,
+                                          receiver, unit, scopeId, false, true, false, nullptr, &probe) != SymbolId::Invalid)
+                    {
+                        return probe.invocation.signature.returnType;
+                    }
                 }
             }
         }
@@ -317,10 +720,15 @@ namespace javac::semantic
         {
             return addType(SpecialType::Null);
         }
-        if (const ast::CallExpr* call = dynamic_cast<const ast::CallExpr*>(value);
-            call && scopeId != ScopeId::Invalid && input.parameters.empty())
+        const ast::NewExpr* creation = dynamic_cast<const ast::NewExpr*>(value);
+        const bool canProbe = input.exprBody || (creation && !creation->qualifier && creation->arguments.empty());
+        if (value && canProbe && scopeId != ScopeId::Invalid && input.parameters.empty())
         {
-            return probeInvocation(*call, unit, scopeId).invocation.signature.returnType;
+            const ExpressionProbe hint = probeExpression(value, unit, scopeId);
+            if (!hint.defaultedTypeArguments)
+            {
+                return hint.type;
+            }
         }
         return TypeId::Invalid;
     }
@@ -328,6 +736,11 @@ namespace javac::semantic
     bool SemanticAnalyzer::isPotentiallyCompatible(const ast::Expr& input, TypeId target,
         SourceUnitId sourceUnitId, ScopeId scopeId)
     {
+        const ast::LambdaExpr* lambda = dynamic_cast<const ast::LambdaExpr*>(&input);
+        if (lambda)
+        {
+            target = lambdaTargetType(*lambda, target, sourceUnitId, scopeId);
+        }
         const opt<ExecutableSignature> signature = functionalSignature(target);
         if (!signature)
         {
@@ -339,9 +752,9 @@ namespace javac::semantic
                 referenceShape(*reference, signature->parameterTypes.size(), sourceUnitId, scopeId);
             return shape == ReferenceShape::Inexact
                 || (shape == ReferenceShape::Exact
-                    && analyzeMethodReference(*reference, target, sourceUnitId, scopeId, false) != TypeId::Invalid);
+                    && analyzeMethodReference(*reference, target, sourceUnitId, scopeId, false, nullptr, false,
+                                              nullptr, false) != TypeId::Invalid);
         }
-        const auto* lambda = dynamic_cast<const ast::LambdaExpr*>(&input);
         if (!lambda || lambda->parameters.size() != signature->parameterTypes.size())
         {
             return false;
@@ -351,13 +764,7 @@ namespace javac::semantic
             const ast::ParameterDecl& parameter = *lambda->parameters[i];
             if (parameter.type && parameter.type->objectType != ast::ObjectType::Inferred)
             {
-                TypeId written = resolveType(*parameter.type, sourceUnitId, scopeId, false);
-                for (std::size_t depth = 0;
-                     written != TypeId::Invalid && depth < parameter.dimensions.size() + parameter.varargs.has_value();
-                     ++depth)
-                {
-                    written = addType(ArrayType{.component = written});
-                }
+                const TypeId written = writtenLambdaParameterType(parameter, sourceUnitId, scopeId);
                 if (!sameInvocationType(written, signature->parameterTypes[i]))
                 {
                     return false;
@@ -392,6 +799,10 @@ namespace javac::semantic
     bool SemanticAnalyzer::isMoreSpecificPolyTarget(const ast::Expr& input, TypeId left, TypeId right,
         SourceUnitId sourceUnitId, ScopeId scopeId)
     {
+        if (canInvokeWith(right, left, false))
+        {
+            return false;
+        }
         const auto* lambda = dynamic_cast<const ast::LambdaExpr*>(&input);
         const auto* reference = dynamic_cast<const ast::MethodRefExpr*>(&input);
         if (lambda
@@ -417,7 +828,8 @@ namespace javac::semantic
         InvocationInfo binding;
         if (reference
             && (referenceShape(*reference, a->parameterTypes.size(), sourceUnitId, scopeId) != ReferenceShape::Exact
-                || analyzeMethodReference(*reference, left, sourceUnitId, scopeId, false, &binding) == TypeId::Invalid))
+                || analyzeMethodReference(*reference, left, sourceUnitId, scopeId, false, &binding, false,
+                                          nullptr, false) == TypeId::Invalid))
         {
             return false;
         }
@@ -457,7 +869,7 @@ namespace javac::semantic
     }
 
     SemanticAnalyzer::ReferenceShape SemanticAnalyzer::referenceShape(const ast::MethodRefExpr& input,
-    std::size_t arity, SourceUnitId sourceUnitId, ScopeId scopeId)
+    std::size_t arity, SourceUnitId sourceUnitId, ScopeId scopeId, ExecutableSignature* exactSignature)
     {
         const auto [qualifier, typeName] = resolveReferenceQualifier(input, sourceUnitId, scopeId, false);
         if (qualifier == TypeId::Invalid)
@@ -466,6 +878,10 @@ namespace javac::semantic
         }
         if (!input.methodName && std::holds_alternative<ArrayType>(queryType(qualifier)))
         {
+            if (arity == 1 && exactSignature)
+            {
+                *exactSignature = ExecutableSignature{.parameterTypes = {typeInt()}, .returnType = qualifier};
+            }
             return arity == 1 ? ReferenceShape::Exact : ReferenceShape::None;
         }
 
@@ -508,13 +924,36 @@ namespace javac::semantic
                 return ReferenceShape::Inexact;
             }
             shape = ReferenceShape::Exact;
+            if (exactSignature && method.typeParameters.empty())
+            {
+                const std::unordered_map<SymbolId, TypeId> bindings =
+                    receiverBindings(projectReceiver(qualifier, symbol.owner));
+                exactSignature->returnType = qualifier;
+                if (input.methodName)
+                {
+                    exactSignature->returnType = substituteType(method.returnType, bindings);
+                }
+                if (receiver)
+                {
+                    exactSignature->parameterTypes.push_back(qualifier);
+                }
+                for (SymbolId parameter : method.parameters)
+                {
+                    exactSignature->parameterTypes.push_back(substituteType(queryAsVariableSymbol(parameter).type,
+                                                                            bindings));
+                }
+                for (TypeId thrown : method.thrownTypes)
+                {
+                    exactSignature->thrownTypes.push_back(substituteType(thrown, bindings));
+                }
+            }
         }
         return shape;
     }
 
     TypeId SemanticAnalyzer::analyzeMethodReference(const ast::MethodRefExpr& input, TypeId target,
         SourceUnitId sourceUnitId, ScopeId scopeId, bool reportErrors,
-        InvocationInfo* binding)
+        InvocationInfo* binding, bool inferResult, InvocationProbe* inference, bool checkExceptions)
     {
         const std::size_t errorsBefore = result.errors.size();
         const auto invalid = [&]
@@ -541,10 +980,10 @@ namespace javac::semantic
             return invalid();
         }
 
-        const bool returnIgnored = signature->returnType == typeVoid();
+        const bool returnIgnored = inferResult || signature->returnType == typeVoid();
         const auto accept = [&](InvocationInfo invocation)
         {
-            if (!invocation.signature.thrownTypes.empty())
+            if (checkExceptions && !inferResult && !invocation.signature.thrownTypes.empty())
             {
                 const SymbolId runtime = resolveTypeSymbol(JAVA_LANG_RUNTIME_EXCEPTION, sourceUnitId);
                 const SymbolId error = resolveTypeSymbol(JAVA_LANG_ERROR, sourceUnitId);
@@ -598,9 +1037,9 @@ namespace javac::semantic
 
         const TypeId expected = returnIgnored ? TypeId::Invalid : signature->returnType;
         const auto probe = [&](ustr_view name, const std::vector<TypeId>& parameters, std::vector<SymbolId> candidates,
-                               TypeId receiver) -> opt<InvocationInfo>
+                               TypeId receiver) -> opt<InvocationProbe>
         {
-            InvocationProbe found;
+            InvocationProbe found{.retainBounds = inference != nullptr};
             const bool superAccess = dynamic_cast<const ast::SuperExpr*>(input.exprQualifier.get()) != nullptr;
             if (resolveInvocation(input, nullptr, name, input.typeArguments, {}, smove(candidates), receiver,
                                   sourceUnitId, scopeId, false, true, superAccess, &parameters, &found, expected)
@@ -608,7 +1047,7 @@ namespace javac::semantic
             {
                 return std::nullopt;
             }
-            return smove(found.invocation);
+            return found;
         };
 
         if (!input.methodName)
@@ -636,14 +1075,14 @@ namespace javac::semantic
                 return invalid();
             }
             ensureConstructors(owner);
-            opt<InvocationInfo> selected =
+            opt<InvocationProbe> selected =
                 probe(type.canonicalName, signature->parameterTypes, type.constructors, qualifier);
             if (!selected)
             {
                 return invalid();
             }
-            selected->signature.returnType = qualifier;
-            return accept(smove(*selected));
+            selected->invocation.signature.returnType = qualifier;
+            return accept(smove(selected->invocation));
         }
 
         std::vector<SymbolId> staticMethods;
@@ -661,7 +1100,7 @@ namespace javac::semantic
                 jcutils::contains(querySymbol(method).modifiers, FlagType::Static) ? staticMethods : instanceMethods;
             methods.push_back(method);
         }
-        opt<InvocationInfo> selected;
+        opt<InvocationProbe> selected;
         if (typeName)
         {
             selected = probe(*input.methodName, signature->parameterTypes, smove(staticMethods), qualifier);
@@ -670,7 +1109,7 @@ namespace javac::semantic
             {
                 const std::vector<TypeId> arguments(signature->parameterTypes.begin() + 1,
                                                     signature->parameterTypes.end());
-                opt<InvocationInfo> unbound =
+                opt<InvocationProbe> unbound =
                     probe(*input.methodName, arguments, smove(instanceMethods), signature->parameterTypes.front());
                 if (selected && unbound)
                 {
@@ -686,7 +1125,7 @@ namespace javac::semantic
             selected = probe(*input.methodName, signature->parameterTypes, smove(instanceMethods), qualifier);
         }
         if (!selected
-            || (!returnIgnored && !canInvokeWith(selected->signature.returnType, signature->returnType, true)))
+            || (!returnIgnored && !canInvokeWith(selected->invocation.signature.returnType, signature->returnType, true)))
         {
             if (reportErrors && !selected && !inaccessible.empty())
             {
@@ -695,7 +1134,106 @@ namespace javac::semantic
             }
             return invalid();
         }
-        return accept(smove(*selected));
+        InvocationInfo invocation = smove(selected->invocation);
+        if (inference)
+        {
+            *inference = smove(*selected);
+        }
+        return accept(smove(invocation));
+    }
+
+    TypeId SemanticAnalyzer::writtenLambdaParameterType(const ast::ParameterDecl& parameter,
+        SourceUnitId unit, ScopeId scope)
+    {
+        TypeId written = resolveType(*parameter.type, unit, scope, false);
+        for (std::size_t depth = 0; written != TypeId::Invalid
+             && depth < parameter.dimensions.size() + parameter.varargs.has_value(); ++depth)
+        {
+            written = addType(ArrayType{.component = written});
+        }
+        return written;
+    }
+
+    TypeId SemanticAnalyzer::lambdaTargetType(const ast::LambdaExpr& lambda, TypeId target,
+        SourceUnitId unit, ScopeId scope)
+    {
+        if (target == TypeId::Invalid)
+        {
+            return target;
+        }
+        const DeclaredType* declared = std::get_if<DeclaredType>(&queryType(target));
+        if (!declared || lambda.parameters.empty() || std::ranges::any_of(lambda.parameters,
+            [](const uptr<ast::ParameterDecl>& parameter)
+            {
+                return !parameter->type || parameter->type->objectType == ast::ObjectType::Inferred;
+            }))
+        {
+            return target;
+        }
+        ExecutableSymbol inference;
+        DeclaredType open = *declared;
+        const std::vector<SymbolId>& parameters = queryAsTypeSymbol(declared->declaration).typeParameters;
+        const std::size_t count = std::min(parameters.size(), declared->arguments.size());
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (std::holds_alternative<WildcardType>(queryType(declared->arguments[i])))
+            {
+                inference.typeParameters.push_back(parameters[i]);
+                open.arguments[i] = addType(TypeVariable{.declaration = parameters[i]});
+            }
+        }
+        if (inference.typeParameters.empty())
+        {
+            return target;
+        }
+
+        const opt<ExecutableSignature> signature = functionalSignature(addType(smove(open)));
+        if (!signature || signature->parameterTypes.size() != lambda.parameters.size())
+        {
+            return target;
+        }
+        std::vector<InferenceConstraint> constraints;
+        for (std::size_t i = 0; i < lambda.parameters.size(); ++i)
+        {
+            const TypeId written = writtenLambdaParameterType(*lambda.parameters[i], unit, scope);
+            if (written == TypeId::Invalid || std::holds_alternative<PrimitiveType>(queryType(written)))
+            {
+                continue;
+            }
+            collectInferenceConstraints(inference, signature->parameterTypes[i], written, InferenceRelation::Equal,
+                                        constraints);
+        }
+        std::unordered_map<SymbolId, TypeId> bindings;
+        if (!solveInferenceConstraints(inference, constraints, bindings) || bindings.empty())
+        {
+            return target;
+        }
+
+        DeclaredType ground = *declared;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (const auto binding = bindings.find(parameters[i]); binding != bindings.end())
+            {
+                ground.arguments[i] = binding->second;
+            }
+        }
+        const TypeId grounded = addType(smove(ground));
+        if (!canInvokeWith(grounded, target, false))
+        {
+            return target;
+        }
+        const std::unordered_map<SymbolId, TypeId> groundBindings = receiverBindings(grounded);
+        for (const auto& [parameter, argument] : bindings)
+        {
+            for (TypeId bound : queryAsTypeParameterSymbol(parameter).upperBounds)
+            {
+                if (!canInvokeWith(argument, substituteType(bound, groundBindings), false))
+                {
+                    return target;
+                }
+            }
+        }
+        return grounded;
     }
 
     opt<ExecutableSignature> SemanticAnalyzer::functionalSignature(TypeId target)

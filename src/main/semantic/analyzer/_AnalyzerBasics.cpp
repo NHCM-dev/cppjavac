@@ -153,22 +153,28 @@ namespace javac::semantic
         return queryScope(package.memberScope);
     }
 
-    SymbolId SemanticAnalyzer::getOrAddPackage(const ustr& name, SymbolOrigin origin)
+    SymbolId SemanticAnalyzer::getOrAddPackage(const ustr& name, SymbolOrigin origin, SymbolId module)
     {
-        const SymbolId existing = findPackage(name);
-        if (existing != SymbolId::Invalid)
+        const auto key = std::pair{module, name};
+        if (const auto existing = modulePackages.find(key); existing != modulePackages.end())
         {
-            return existing;
+            return existing->second;
         }
 
         const ScopeId scopeId = addScope(ScopeRecord{.kind = ScopeKind::Package});
         const SymbolId packageId = addSymbol(SymbolRecord{
             .name = name,
+            .owner = module,
             .origin = smove(origin),
             .data = PackageSymbol{.qualifiedName = name, .memberScope = scopeId}
         });
         queryScope(scopeId).owner = packageId;
         packages().emplace(name, packageId);
+        modulePackages.emplace(key, packageId);
+        if (module != SymbolId::Invalid)
+        {
+            queryAsModuleSymbol(module).packages.push_back(packageId);
+        }
         return packageId;
     }
 
@@ -274,22 +280,6 @@ namespace javac::semantic
         return entry == result.classes.end() ? SymbolId::Invalid : entry->second;
     }
 
-    const LocatedClassFile* SemanticAnalyzer::readClassFile(ustr_view internalName)
-    {
-        return classpathReader.readClass(internalName);
-    }
-
-    SymbolId SemanticAnalyzer::findExternalType(ustr_view internalName) const
-    {
-        const auto entry = externalTypes.find(ustr(internalName));
-        return entry == externalTypes.end() ? SymbolId::Invalid : entry->second;
-    }
-
-    SymbolId SemanticAnalyzer::addExternalType(ustr_view internalName, SymbolId id)
-    {
-        return externalTypes.try_emplace(ustr(internalName), id).first->second;
-    }
-
     TypeDeclarationKind SemanticAnalyzer::typeDeclarationKind(const ast::TypeDecl& declaration)
     {
         if (dynamic_cast<const ast::ClassDecl*>(&declaration))
@@ -358,7 +348,7 @@ namespace javac::semantic
         queryScope(typeScope).owner = typeId;
         result.introducedScopes.emplace(&declaration, typeScope);
         result.classes.try_emplace(queryAsTypeSymbol(typeId).canonicalName, typeId);
-        sourceTypesByBinaryName.try_emplace(queryAsTypeSymbol(typeId).binaryName, typeId);
+        sourceTypesByBinaryName.emplace(queryAsTypeSymbol(typeId).binaryName, typeId);
 
         checkDuplicateDeclaration(names.at(declaration.name), unitId, declaration.range);
 

@@ -31,6 +31,7 @@ namespace javac
         std::vector<Path> srcPaths = {};
         Path outputDir = ".";
         std::vector<Path> classPaths = {};
+        std::vector<Path> modulePaths;
         TextEncoding encoding = TextEncoding::UTF8;
         std::set debugs = {DebugInfo::Lines, DebugInfo::Vars, DebugInfo::Source};
         LangLevel sourceLangLevel = LangLevel::Eight;
@@ -119,6 +120,34 @@ namespace javac
                 }
                 Path cp = {*nextArg};
                 classPaths.emplace_back(cp);
+                i++;
+                continue;
+            }
+            if (argIs("--module-path"))
+            {
+                if (!hasNextArg)
+                {
+                    throw std::invalid_argument("No module path given");
+                }
+                #ifdef _WIN32
+                constexpr char separator = ';';
+                #else
+                constexpr char separator = ':';
+                #endif
+                std::string_view paths(*nextArg);
+                while (!paths.empty())
+                {
+                    const std::size_t end = paths.find(separator);
+                    if (end != 0)
+                    {
+                        modulePaths.emplace_back(std::string(paths.substr(0, end)));
+                    }
+                    if (end == std::string_view::npos)
+                    {
+                        break;
+                    }
+                    paths.remove_prefix(end + 1);
+                }
                 i++;
                 continue;
             }
@@ -249,7 +278,7 @@ namespace javac
         }
 
         return new JavacConfig(*action, srcPaths, outputDir, classPaths, encoding, debugs,
-            sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, smove(extensions));
+            sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, smove(extensions), smove(modulePaths));
     }
 
     std::set<DebugInfo> ConfigParser::parseDebugInfo(std::string_view value)

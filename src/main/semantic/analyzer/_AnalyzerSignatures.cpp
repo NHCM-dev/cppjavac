@@ -43,7 +43,8 @@ namespace javac::semantic
     }
 
     TypeId SemanticAnalyzer::resolveSignatureType(const bc::SignatureType& type,
-        const std::unordered_map<ustr, SymbolId>& variables)
+                                                  const std::unordered_map<ustr, SymbolId>& variables,
+                                                  const Path& preferred)
     {
         switch (type.tag)
         {
@@ -58,7 +59,7 @@ namespace javac::semantic
             }
             case u'L':
             {
-                const SymbolId symbol = loadExternalType(type.name);
+                const SymbolId symbol = loadExternalType(type.name, SourceUnitId::Invalid, preferred);
                 if (symbol == SymbolId::Invalid)
                 {
                     return TypeId::Invalid;
@@ -66,11 +67,11 @@ namespace javac::semantic
                 DeclaredType declared{.declaration = symbol};
                 if (type.enclosing)
                 {
-                    declared.enclosingType = resolveSignatureType(*type.enclosing, variables);
+                    declared.enclosingType = resolveSignatureType(*type.enclosing, variables, preferred);
                 }
                 for (const bc::SignatureType& argument : type.arguments)
                 {
-                    const TypeId id = resolveSignatureType(argument, variables);
+                    const TypeId id = resolveSignatureType(argument, variables, preferred);
                     if (id == TypeId::Invalid)
                     {
                         return TypeId::Invalid;
@@ -82,13 +83,13 @@ namespace javac::semantic
             }
             case u'[':
             {
-                const TypeId component = resolveSignatureType(type.arguments.front(), variables);
+                const TypeId component = resolveSignatureType(type.arguments.front(), variables, preferred);
                 return component == TypeId::Invalid ? TypeId::Invalid : addType(ArrayType{.component = component});
             }
             case u'+':
             case u'-':
             {
-                const TypeId bound = resolveSignatureType(type.arguments.front(), variables);
+                const TypeId bound = resolveSignatureType(type.arguments.front(), variables, preferred);
                 if (bound == TypeId::Invalid)
                 {
                     return TypeId::Invalid;
@@ -122,13 +123,14 @@ namespace javac::semantic
         }
 
         std::unordered_map<ustr, SymbolId> variables = signatureVariables(owner);
+        const Path& preferred = std::get<ClassFileDeclaration>(querySymbol(owner).origin).container;
         TypeSymbol& type = queryAsTypeSymbol(owner);
         type.typeParameters = registerSignatureParameters(signature->parameters, owner, variables);
         for (std::size_t i = 0; i < signature->parameters.size(); ++i)
         {
             for (const bc::SignatureType& bound : signature->parameters[i].bounds)
             {
-                const TypeId resolved = resolveSignatureType(bound, variables);
+                const TypeId resolved = resolveSignatureType(bound, variables, preferred);
                 if (resolved != TypeId::Invalid)
                 {
                     queryAsTypeParameterSymbol(type.typeParameters[i]).upperBounds.push_back(resolved);
@@ -138,7 +140,7 @@ namespace javac::semantic
         std::vector<TypeId> supertypes;
         for (const bc::SignatureType& parent : signature->types)
         {
-            const TypeId resolved = resolveSignatureType(parent, variables);
+            const TypeId resolved = resolveSignatureType(parent, variables, preferred);
             if (resolved == TypeId::Invalid)
             {
                 return;

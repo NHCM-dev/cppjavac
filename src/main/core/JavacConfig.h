@@ -33,6 +33,7 @@ namespace javac
 
         // Classpath
         std::vector<Path> classPaths;
+        std::vector<Path> modulePaths;
 
         TextEncoding encoding; // Specify encoding of source files
         std::set<DebugInfo> debugs; // output debug information options
@@ -57,12 +58,14 @@ namespace javac
             bool verbose,
             bool nowarn,
             bool noOutput,
-            std::set<JavacExtension> extensions = {}
+            std::set<JavacExtension> extensions = {},
+            std::vector<Path> modulePaths = {}
         )
         : action(action),
           srcPaths(smove(srcPaths)),
           outputDir(smove(outputDir)),
           classPaths(smove(classPaths)),
+          modulePaths(smove(modulePaths)),
           encoding(encoding),
           debugs(smove(debugs)),
           sourceLangLevel(sourceLangLevel),

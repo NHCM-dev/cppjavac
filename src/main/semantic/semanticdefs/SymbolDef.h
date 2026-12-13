@@ -32,6 +32,7 @@ namespace javac::semantic
     struct ClassFileDeclaration
     {
         Path file; // A class file or its containing archive.
+        Path container; // Classpath or module-path entry used to load the class.
         opt<std::string> archiveEntry;
         std::vector<ustr> missingSupertypeNames; // JVM internal names.
         opt<std::vector<ustr>> permittedBinaryNames;
@@ -69,6 +70,7 @@ namespace javac::semantic
     struct ModuleSymbol
     {
         bool isOpen = false;
+        bool automatic = false;
         std::vector<SymbolId> packages;
         std::vector<ModuleRequirement> requiresModules;
         std::vector<ModulePackageAccess> exports;

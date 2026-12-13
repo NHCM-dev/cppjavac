@@ -34,6 +34,23 @@ namespace
         return static_cast<std::size_t>(input.stream.gcount());
     }
 
+    void openArchive(const Path& path, std::size_t offset, ArchiveInput& input, mz_zip_archive& zip)
+    {
+        input.stream.open(path.fsPath(), std::ios::binary | std::ios::ate);
+        const std::streamoff size = input.stream.tellg();
+        if (size < 0 || offset >= static_cast<std::uintmax_t>(size))
+        {
+            throw std::runtime_error("Cannot read ZIP: " + path.string());
+        }
+        input.start = static_cast<std::streamoff>(offset);
+        zip.m_pRead = readArchive;
+        zip.m_pIO_opaque = &input;
+        if (!mz_zip_reader_init(&zip, static_cast<mz_uint64>(size - input.start), 0))
+        {
+            throw std::runtime_error("Cannot read ZIP: " + path.string());
+        }
+    }
+
     template<typename Append>
     void readFile(const Path& path, Append append)
     {
@@ -80,21 +97,9 @@ std::vector<std::byte> FileIOTool::readBytes(const Path& path)
 
 opt<ByteArray> FileIOTool::readZipEntry(const Path& path, const std::string& entryName, std::size_t offset)
 {
-    ArchiveInput input{std::ifstream(path.fsPath(), std::ios::binary | std::ios::ate), 0};
-    const std::streamoff size = input.stream.tellg();
-    if (size < 0 || offset >= static_cast<std::uintmax_t>(size))
-    {
-        throw std::runtime_error("Cannot read ZIP: " + path.string());
-    }
-    input.start = static_cast<std::streamoff>(offset);
-
+    ArchiveInput input{};
     mz_zip_archive zip{};
-    zip.m_pRead = readArchive;
-    zip.m_pIO_opaque = &input;
-    if (!mz_zip_reader_init(&zip, static_cast<mz_uint64>(size - input.start), 0))
-    {
-        throw std::runtime_error("Cannot read ZIP: " + path.string());
-    }
+    openArchive(path, offset, input, zip);
     const std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> reader(
         &zip, mz_zip_reader_end);
 
@@ -117,6 +122,29 @@ opt<ByteArray> FileIOTool::readZipEntry(const Path& path, const std::string& ent
         throw std::runtime_error("Cannot extract ZIP entry " + entryName + " in " + path.string());
     }
     return bytes;
+}
+
+std::vector<std::string> FileIOTool::listZipEntries(const Path& path)
+{
+    ArchiveInput input{};
+    mz_zip_archive zip{};
+    openArchive(path, 0, input, zip);
+    const std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> reader(&zip, mz_zip_reader_end);
+    std::vector<std::string> entries;
+    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); ++i)
+    {
+        const mz_uint size = mz_zip_reader_get_filename(&zip, i, nullptr, 0);
+        if (size > 1)
+        {
+            std::string name(size, '\0');
+            if (mz_zip_reader_get_filename(&zip, i, name.data(), size) == size)
+            {
+                name.pop_back();
+                entries.push_back(smove(name));
+            }
+        }
+    }
+    return entries;
 }
 
 int FileIOTool::writeFile(const Path& path, const std::vector<std::byte>& bytes)

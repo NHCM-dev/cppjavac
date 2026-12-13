@@ -245,10 +245,10 @@ namespace javac::semantic
                 return ConstantValue{logical->op == ast::LogicalOp::And ? *lhs && *rhs : *lhs || *rhs};
             }
 
-            const ast::ArithmeticExpr* arithmetic = dynamic_cast<const ast::ArithmeticExpr*>(expr);
-            const ast::CompareExpr* compare = dynamic_cast<const ast::CompareExpr*>(expr);
-            const ast::BitwiseExpr* bitwise = dynamic_cast<const ast::BitwiseExpr*>(expr);
-            const ast::ShiftExpr* shift = dynamic_cast<const ast::ShiftExpr*>(expr);
+            const auto* arithmetic = dynamic_cast<const ast::ArithmeticExpr*>(expr);
+            const auto* compare = dynamic_cast<const ast::CompareExpr*>(expr);
+            const auto* bitwise = dynamic_cast<const ast::BitwiseExpr*>(expr);
+            const auto* shift = dynamic_cast<const ast::ShiftExpr*>(expr);
             if (arithmetic && arithmetic->op == ast::ArithmeticOp::Add
                 && (std::holds_alternative<ustr>(*left) || std::holds_alternative<ustr>(*right)))
             {

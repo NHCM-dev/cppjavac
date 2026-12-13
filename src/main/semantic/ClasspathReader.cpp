@@ -4,11 +4,17 @@
 
 #include "ClasspathReader.h"
 
+#include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <stdexcept>
+#include <set>
+#include <regex>
 #include <cstdlib>
 
 #include "main/bytecode/ClassFileReader.h"
 #include "main/tool/FileIoTool.h"
+#include "main/tool/EncodingTool.h"
 
 namespace javac::semantic
 {
@@ -77,18 +83,264 @@ namespace javac::semantic
         return std::nullopt;
     }
 
-    ClasspathReader::ClasspathReader(const std::vector<Path>& classpaths)
-    : classpaths(classpaths)
+    ClasspathReader::ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths,
+                                     unsigned release)
+    : classpaths(classpaths), release(release), runtime(findRuntimeArchive())
     {
-        if (const opt<Path> archive = findRuntimeArchive())
+        if (runtime)
         {
-            this->classpaths.push_back(*archive);
+            this->classpaths.push_back(*runtime);
+        }
+        const auto discover = [&](const Path& candidate)
+        {
+            if (const opt<bc::ClassFile> file = readModule(candidate))
+            {
+                if (const auto descriptor = file->getModuleDescriptor())
+                {
+                    moduleArchives.try_emplace(ustr(descriptor->name), candidate);
+                }
+            }
+            else if (candidate.extension() == ".jar" && fs::is_regular_file(candidate.fsPath()))
+            {
+                std::string name = manifestAttribute(candidate, "automatic-module-name");
+                if (name.empty())
+                {
+                    name = candidate.stem().string();
+                    static const std::regex version(R"(-[0-9]+(\.|$))");
+                    std::smatch match;
+                    if (std::regex_search(name, match, version))
+                    {
+                        name.resize(match.position());
+                    }
+                    static const std::regex separators("[^A-Za-z0-9]+");
+                    name = std::regex_replace(name, separators, ".");
+                    if (name.starts_with('.'))
+                    {
+                        name.erase(0, 1);
+                    }
+                    if (name.ends_with('.'))
+                    {
+                        name.pop_back();
+                    }
+                }
+                static const std::regex qualified(R"([A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*)");
+                if (std::regex_match(name, qualified))
+                {
+                    const ustr module = EncodingTool::utf8ToUtf16(name);
+                    if (moduleArchives.try_emplace(module, candidate).second)
+                    {
+                        automaticModules.emplace(module, candidate);
+                    }
+                }
+            }
+        };
+        for (const Path& path : modulePaths)
+        {
+            if (fs::is_regular_file(path.fsPath()) || fs::is_regular_file((path / Path("module-info.class")).fsPath()))
+            {
+                discover(path);
+            }
+            else if (fs::is_directory(path.fsPath()))
+            {
+                std::vector<Path> candidates;
+                for (const fs::directory_entry& entry : fs::directory_iterator(path.fsPath()))
+                {
+                    candidates.emplace_back(entry.path());
+                }
+                std::ranges::sort(candidates);
+                for (const Path& candidate : candidates)
+                {
+                    discover(candidate);
+                }
+            }
         }
     }
 
-    const LocatedClassFile* ClasspathReader::readClass(ustr_view internalName)
+    opt<Path> ClasspathReader::addModule(ustr_view name)
     {
-        const auto entry = classFiles.find(ustr(internalName));
+        if (const opt<Path> system = addRuntimeModule(name))
+        {
+            return system;
+        }
+        if (const auto archive = moduleArchives.find(ustr(name)); archive != moduleArchives.end())
+        {
+            if (std::ranges::find(classpaths, archive->second) == classpaths.end())
+            {
+                classpaths.push_back(archive->second);
+            }
+            return archive->second;
+        }
+        return std::nullopt;
+    }
+
+    opt<Path> ClasspathReader::addRuntimeModule(ustr_view name)
+    {
+        if (!runtime || runtime->extension() != ".jmod" || name.find_first_of(u"/\\:") != ustr_view::npos)
+        {
+            return std::nullopt;
+        }
+        const Path archive = runtime->parent_path() / Path(fs::path(ustr(name) + u".jmod"));
+        if (!fs::is_regular_file(archive.fsPath()))
+        {
+            return std::nullopt;
+        }
+        if (std::ranges::find(classpaths, archive) == classpaths.end())
+        {
+            classpaths.push_back(archive);
+        }
+        return archive;
+    }
+
+    std::string ClasspathReader::manifestAttribute(const Path& archive, std::string_view name)
+    {
+        const auto [entry, inserted] = manifests.try_emplace(archive);
+        if (inserted)
+        {
+            if (const auto bytes = FileIOTool::readZipEntry(archive, "META-INF/MANIFEST.MF"))
+            {
+                entry->second.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+            }
+        }
+        std::string_view remaining = entry->second;
+        std::string header;
+        std::string value;
+        while (!remaining.empty())
+        {
+            const std::size_t end = remaining.find_first_of("\r\n");
+            const std::string_view line = remaining.substr(0, end);
+            if (end == std::string_view::npos)
+            {
+                remaining = {};
+            }
+            else
+            {
+                const bool crlf = remaining.substr(end).starts_with("\r\n");
+                remaining.remove_prefix(end + (crlf ? 2 : 1));
+            }
+            if (line.starts_with(' '))
+            {
+                value += line.substr(1);
+                continue;
+            }
+            if (header == name)
+            {
+                return value;
+            }
+            if (line.empty())
+            {
+                break;
+            }
+            const std::size_t colon = line.find(": ");
+            if (colon == std::string_view::npos)
+            {
+                continue;
+            }
+            header = line.substr(0, colon);
+            std::ranges::transform(header, header.begin(), [](unsigned char ch) { return std::tolower(ch); });
+            value = line.substr(colon + 2);
+        }
+        return header == name ? value : std::string{};
+    }
+
+    opt<ByteArray> ClasspathReader::readJarEntry(const Path& archive, const std::string& entry)
+    {
+        std::string enabled = manifestAttribute(archive, "multi-release");
+        std::ranges::transform(enabled, enabled.begin(), [](unsigned char ch) { return std::tolower(ch); });
+        if (enabled == "true")
+        {
+            for (unsigned level = release; level >= 9; --level)
+            {
+                if (auto bytes = FileIOTool::readZipEntry(archive, "META-INF/versions/" + std::to_string(level) + "/" + entry))
+                {
+                    return bytes;
+                }
+            }
+        }
+        return FileIOTool::readZipEntry(archive, entry);
+    }
+
+    opt<bc::ClassFile> ClasspathReader::readModule(const Path& archive)
+    {
+        if (fs::is_directory(archive.fsPath()))
+        {
+            const Path descriptor = archive / Path("module-info.class");
+            if (fs::is_regular_file(descriptor.fsPath()))
+            {
+                return bc::ClassFileReader(descriptor).read();
+            }
+            return std::nullopt;
+        }
+        const bool jmod = archive.extension() == ".jmod";
+        if (!jmod && archive.extension() != ".jar")
+        {
+            return std::nullopt;
+        }
+        const opt<ByteArray> bytes = jmod ? FileIOTool::readZipEntry(archive, "classes/module-info.class", 4)
+                                         : readJarEntry(archive, "module-info.class");
+        if (bytes)
+        {
+            return bc::ClassFileReader(*bytes).read();
+        }
+        return std::nullopt;
+    }
+
+    std::vector<ustr> ClasspathReader::readModulePackages(const Path& archive)
+    {
+        std::set<ustr> packages;
+        const auto addClass = [&](ustr_view name)
+        {
+            constexpr ustr_view prefix = u"META-INF/versions/";
+            if (name.starts_with(prefix) && release >= 9)
+            {
+                std::string enabled = manifestAttribute(archive, "multi-release");
+                std::ranges::transform(enabled, enabled.begin(), [](unsigned char ch) { return std::tolower(ch); });
+                if (enabled == "true")
+                {
+                    name.remove_prefix(prefix.size());
+                    const std::size_t delimiter = name.find(u'/');
+                    const std::string version(name.begin(), name.end());
+                    unsigned level = 0;
+                    if (delimiter != ustr_view::npos && name.front() != u'0')
+                    {
+                        const char* end = version.data() + delimiter;
+                        const auto parsed = std::from_chars(version.data(), end, level);
+                        if (parsed.ptr == end && parsed.ec == std::errc{} && level >= 9 && level <= release)
+                        {
+                            name.remove_prefix(delimiter + 1);
+                        }
+                    }
+                }
+            }
+            const std::size_t slash = name.rfind(u'/');
+            if (slash != ustr_view::npos && name.ends_with(u".class") && !name.starts_with(u"META-INF/"))
+            {
+                packages.emplace(name.substr(0, slash));
+            }
+        };
+        if (fs::is_directory(archive.fsPath()))
+        {
+            for (const fs::directory_entry& entry : fs::recursive_directory_iterator(archive.fsPath()))
+            {
+                if (entry.is_regular_file())
+                {
+                    addClass(entry.path().lexically_relative(archive.fsPath()).generic_u16string());
+                }
+            }
+        }
+        else if (archive.extension() == ".jar")
+        {
+            for (const std::string& entry : FileIOTool::listZipEntries(archive))
+            {
+                addClass(EncodingTool::utf8ToUtf16(entry));
+            }
+        }
+        return {packages.begin(), packages.end()};
+    }
+
+    const LocatedClassFile* ClasspathReader::readClass(ustr_view internalName, const Path& preferred)
+    {
+        const auto key = std::pair{preferred, ustr(internalName)};
+        const auto entry = classFiles.find(key);
         if (const auto* cached = entry == classFiles.end() ? nullptr : entry->second.get())
         {
             return cached;
@@ -105,20 +357,20 @@ namespace javac::semantic
         const auto utf8Name = relativePath.generic_u8string();
         const std::string entryName(utf8Name.begin(), utf8Name.end());
 
-        const auto makeResult = [&](const Path& path, bc::ClassFile file) -> const LocatedClassFile*
+        const auto makeResult = [&](const Path& path, const Path& container, bc::ClassFile file) -> const LocatedClassFile*
         {
             if (file.getClassName() != internalName)
             {
                 throw std::runtime_error("Class name mismatch for " + entryName + " in " + path.string());
             }
-            auto located = makeUniq<LocatedClassFile>(path, smove(file));
-            return classFiles.try_emplace(ustr(internalName), smove(located)).first->second.get();
+            auto located = makeUniq<LocatedClassFile>(path, smove(file), container);
+            return classFiles.try_emplace(key, smove(located)).first->second.get();
         };
-        const auto read = [&](const Path& path, const auto& input) -> const LocatedClassFile*
+        const auto read = [&](const Path& path, const Path& container, const auto& input) -> const LocatedClassFile*
         {
             try
             {
-                return makeResult(path, bc::ClassFileReader(input).read());
+                return makeResult(path, container, bc::ClassFileReader(input).read());
             } catch (const bc::bytecode_exception& error)
             {
                 throw std::runtime_error(path.string() + ": " + entryName + ", byte " + std::to_string(error.offset)
@@ -128,22 +380,27 @@ namespace javac::semantic
 
         for (const auto& path : classpaths)
         {
+            if (!preferred.empty() && path != preferred)
+            {
+                continue;
+            }
             if (fs::is_directory(path.fsPath()))
             {
                 const Path candidate = path / relativePath;
                 if (fs::is_regular_file(candidate.fsPath()))
                 {
-                    return read(candidate, candidate);
+                    return read(candidate, path, candidate);
                 }
             } else if ((path.extension() == ".jar" || path.extension() == ".jmod") &&
                 fs::is_regular_file(path.fsPath()))
             {
                 const bool jmod = path.extension() == ".jmod";
                 // A JMOD starts with a four-byte header before its ZIP payload.
-                if (const auto bytes = FileIOTool::readZipEntry(path, jmod ? "classes/" + entryName : entryName,
-                                                                jmod ? 4 : 0))
+                const opt<ByteArray> bytes = jmod ? FileIOTool::readZipEntry(path, "classes/" + entryName, 4)
+                                                 : readJarEntry(path, entryName);
+                if (bytes)
                 {
-                    return read(path, *bytes);
+                    return read(path, path, *bytes);
                 }
             }
         }

@@ -412,6 +412,92 @@ namespace javac::bc
     bool ClassFile::isAnnotation() const { return hasAccessFlag(ClassAccessFlag::ANNOTATION); }
     bool ClassFile::isEnum() const { return hasAccessFlag(ClassAccessFlag::ENUM); }
     bool ClassFile::isModule() const { return hasAccessFlag(ClassAccessFlag::MODULE); }
+
+    opt<ClassFile::ModuleDescriptor> ClassFile::getModuleDescriptor() const
+    {
+        const AttributeInfo* attribute = findAttribute<ModuleAttr>();
+        if (!attribute)
+        {
+            return std::nullopt;
+        }
+        const auto moduleName = [&](uint16_t index) -> opt<ustr_view>
+        {
+            const ModuleConstantPoolObj* module = constantAt<ModuleConstantPoolObj>(index);
+            if (module)
+            {
+                return utf8At(module->nameIndex);
+            }
+            return std::nullopt;
+        };
+        HexReader reader(attribute->bytes());
+        const opt<ustr_view> name = moduleName(reader.readU2());
+        if (!name)
+        {
+            return std::nullopt;
+        }
+        ModuleDescriptor descriptor{.name = *name};
+        reader.skip(4); // module_flags and module_version_index
+        const uint16_t requiresCount = reader.readU2();
+        for (uint16_t i = 0; i < requiresCount; ++i)
+        {
+            const opt<ustr_view> target = moduleName(reader.readU2());
+            const uint16_t flags = reader.readU2();
+            reader.skip(2); // requires_version_index
+            if (!target)
+            {
+                return std::nullopt;
+            }
+            const auto hasRequirementFlag = [&](ModuleRequirementFlag flag)
+            {
+                return (flags & static_cast<uint16_t>(flag)) != 0;
+            };
+            descriptor.requirements.push_back({*target, hasRequirementFlag(ModuleRequirementFlag::Transitive),
+                                               hasRequirementFlag(ModuleRequirementFlag::StaticPhase)});
+        }
+        const uint16_t exportsCount = reader.readU2();
+        for (uint16_t i = 0; i < exportsCount; ++i)
+        {
+            const PackageConstantPoolObj* package = constantAt<PackageConstantPoolObj>(reader.readU2());
+            if (!package)
+            {
+                return std::nullopt;
+            }
+            const opt<ustr_view> packageName = utf8At(package->nameIndex);
+            if (!packageName)
+            {
+                return std::nullopt;
+            }
+            reader.skip(2); // exports_flags
+            ModuleExport& entry = descriptor.exports.emplace_back(ModuleExport{.package = *packageName});
+            const uint16_t targetCount = reader.readU2();
+            for (uint16_t j = 0; j < targetCount; ++j)
+            {
+                const opt<ustr_view> target = moduleName(reader.readU2());
+                if (!target)
+                {
+                    return std::nullopt;
+                }
+                entry.targets.push_back(*target);
+            }
+        }
+        if (const AttributeInfo* packages = findAttribute<ModulePackagesAttr>())
+        {
+            HexReader entries(packages->bytes());
+            const uint16_t count = entries.readU2();
+            for (uint16_t i = 0; i < count; ++i)
+            {
+                const PackageConstantPoolObj* package = constantAt<PackageConstantPoolObj>(entries.readU2());
+                if (package)
+                {
+                    if (const opt<ustr_view> value = utf8At(package->nameIndex))
+                    {
+                        descriptor.packages.push_back(*value);
+                    }
+                }
+            }
+        }
+        return descriptor;
+    }
     bool ClassFile::isRecord() const noexcept { return findAttribute<RecordAttr>() != nullptr; }
 
     opt<ustr_view> ClassFile::getClassName() const noexcept

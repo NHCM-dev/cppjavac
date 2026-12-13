@@ -12,16 +12,15 @@ namespace javac::semantic
 {
     SemanticAnalyzer::SemanticAnalyzer(
         const std::map<Path, ast::ParserResult>& parserResults,
-        const std::vector<Path>& classPaths
+        const std::vector<Path>& classPaths, const std::vector<Path>& modulePaths, LangLevel sourceLevel
     )
-    : parserResults(parserResults), classpathReader(classPaths)
+    : parserResults(parserResults), classpathReader(classPaths, modulePaths, static_cast<unsigned>(sourceLevel))
     {
         for (const auto& entry : parserResults)
         {
             if (!entry.second.errors.empty())
             {
-                throw std::invalid_argument(
-                    "Compilation unit of file \"" + entry.first.string() + "\" contains invalid AST tree");
+                throw std::invalid_argument("Compilation unit of file \"" + entry.first.string() + "\" contains invalid AST tree");
             }
         }
     }
@@ -35,11 +34,15 @@ namespace javac::semantic
                 .file = entry.first,
                 .tree = &entry.second.compilationUnit,
             };
-            const auto unitId = addSourceUnit(smove(sourceUnit));
+            addSourceUnit(smove(sourceUnit));
+        }
+
+        readModules();
+        for (auto& [unitId, unit] : result.sourceUnits)
+        {
 
             readPackages(unitId);
 
-            SourceUnit& unit = this->querySourceUnit(unitId);
             const PackageSymbol& package = std::get<PackageSymbol>(querySymbol(unit.package).data);
             unit.scope = addScope(ScopeRecord{.kind = ScopeKind::CompilationUnit, .parent = package.memberScope});
             result.introducedScopes.emplace(unit.tree, unit.scope);
@@ -60,7 +63,7 @@ namespace javac::semantic
         unit.package = getOrAddPackage(packageName, SourceDeclaration{
                                            .unit = sourceUnitId,
                                            .node = declaration ? &*declaration : nullptr
-                                       });
+                                       }, unit.module);
     }
 
     void SemanticAnalyzer::readTopLevelTypes(SourceUnitId unitId)
@@ -91,7 +94,7 @@ namespace javac::semantic
                                     std::nullopt, importDecl.name);
                     } else if (!isTypeAccessible(target, sourceUnitId, ScopeId::Invalid))
                     {
-                        noticeError(SemanticErrorKind::InaccessibleSymbol, sourceUnitId, importDecl.range, {target});
+                        reportInaccessibleType(target, sourceUnitId, importDecl.range);
                         target = SymbolId::Invalid;
                     } else
                     {
@@ -113,10 +116,15 @@ namespace javac::semantic
                     }
                     break;
                 case ast::ImportType::TypeOnDemand:
-                    target = findPackage(importDecl.name);
+                    target = findVisiblePackage(importDecl.name, sourceUnitId);
                     if (target == SymbolId::Invalid)
                     {
                         target = resolveTypeSymbol(importDecl.name, sourceUnitId);
+                    }
+                    if (target != SymbolId::Invalid && !isTypeAccessible(target, sourceUnitId, ScopeId::Invalid))
+                    {
+                        reportInaccessibleType(target, sourceUnitId, importDecl.range);
+                        target = SymbolId::Invalid;
                     }
                     break;
                 case ast::ImportType::Static:
@@ -178,7 +186,7 @@ namespace javac::semantic
             }
             if (!isTypeAccessible(owner, unitId, ScopeId::Invalid))
             {
-                noticeError(SemanticErrorKind::InaccessibleSymbol, unitId, declaration.range, {owner});
+                reportInaccessibleType(owner, unitId, declaration.range);
                 continue;
             }
             if (declaration.importType == StaticOnDemand)
@@ -608,7 +616,7 @@ namespace javac::semantic
     {
         for (const uptr<ast::Decl>& declaration : querySourceUnit(unitId).tree->decls)
         {
-            if (const ast::TypeDecl* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
+            if (const auto* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
             {
                 readTypeFields(*type, type->members, result.declarations.at(type), unitId);
             }
@@ -662,7 +670,7 @@ namespace javac::semantic
     {
         for (const uptr<ast::Decl>& declaration : querySourceUnit(unitId).tree->decls)
         {
-            if (const ast::TypeDecl* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
+            if (const auto* type = dynamic_cast<const ast::TypeDecl*>(declaration.get()))
             {
                 readTypeMethods(type->members, result.declarations.at(type), unitId);
             }
@@ -735,13 +743,25 @@ namespace javac::semantic
         externalTypes.clear();
         startedTypeHeaders.clear();
         loadedExternalMembers.clear();
+        namedModules.clear();
+        resolvedModules.clear();
+        moduleArchives.clear();
+        modulePackages.clear();
+        expressionCaptures.clear();
+        activeCaptureConversions.clear();
         constantVariableVisits.clear();
         anonymousClassErrors.clear();
         writtenTypeArguments.clear();
+        catchRethrows.clear();
+        statementCompletion.clear();
+        reachableBreaks.clear();
+        reachableContinues.clear();
         voidTypeId = booleanTypeId = charTypeId = byteTypeId = shortTypeId = TypeId::Invalid;
         intTypeId = longTypeId = floatTypeId = doubleTypeId = TypeId::Invalid;
 
         readSourceUnits();
+        readModuleDirectives();
+        checkSplitPackages();
 
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
@@ -771,6 +791,7 @@ namespace javac::semantic
         {
             readMethods(unitId);
         }
+        checkModuleServices();
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             validateStaticImports(unitId);

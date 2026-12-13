@@ -11,36 +11,18 @@ Current development status of cppjavac
 - [x] basic front-end
 - [x] lexer (tokenizer)
 - [x] parser (Abstract-Syntax-Tree parsing)
-- [ ] Semantic Analysis (Symbol table, Flow Analysis)
-    - [x] Classpath Resolution
-    - [x] Type Resolution
-    - [ ] Method Overload Resolution — supports fixed arity, boxing, varargs, dependent type bounds,
-      functional arguments, and common interface bounds inferred as intersections. Overload candidates
-      supply target types to nested calls and to both arms of reference conditionals. Explicit type
-      arguments are checked against substituted bounds. General constraint solving and wildcard capture
-      are still in progress.
-    - [ ] Access Control — checks member visibility, inherited member types, and protected access
-      through ordinary and type-variable receivers, including intermediate fields in member access chains.
-      Includes protected method references, enclosing instances for inner-class construction, array
-      members, overriding visibility and return types, and conflicting interface defaults. Module
-      readability and package exports still need access checks.
-    - [ ] Definite Assignment Analysis — checks local reads across branches, loops, short circuiting,
-      assertions, and exception handling. Blank final fields are tracked through initializer blocks,
-      constructor delegation, and normal exits, including early returns and `finally` blocks. The analysis
-      also checks local and anonymous class captures, blank final reads through `this`, repeated writes
-      in loop conditions, and definite unassignment across constant branches. Unreachable loop bodies
-      still need full reachability checks.
-    - [ ] Checked Exceptions — checks explicit throws and the exceptions declared by invoked methods
-      and constructors against enclosing handlers, `throws` clauses, and lambda target signatures.
-      Precise rethrow and exceptions from implicit resource `close()` calls remain in progress.
+- [x] Semantic Analysis (Symbol table, Flow Analysis)
 - [ ] Lowering / Desugaring
 - [ ] Optimizer (optional)
 - [ ] Code Generation (Assembler)
 - [ ] Class File Writer
 - [ ] Extension implementation
 
-Run the semantic regression suite with Python 3 and a JDK whose `javac` supports `--release 8`.
-The suite compares acceptance with the reference compiler and checks cppjavac diagnostic text.
+Use `--inspect` or `--compile --no-output` to run semantic analysis. For modules,
+use `--inspect --source 9 --module-path <paths>`.
+
+Run the semantic regression suite with Python 3 and a JDK that supports
+`--release 8` and `--release 9`.
 
 ```sh
 python tests/semantic_smoke.py <cppjavac-executable> <jdk-javac-executable> --jobs 4

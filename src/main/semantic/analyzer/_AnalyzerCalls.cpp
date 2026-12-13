@@ -37,6 +37,12 @@ namespace javac::semantic
             const ArrayType* b = std::get_if<ArrayType>(&rightType);
             return b && sameInvocationType(a->component, b->component);
         }
+        if (const IntersectionType* a = std::get_if<IntersectionType>(&leftType))
+        {
+            const IntersectionType* b = std::get_if<IntersectionType>(&rightType);
+            return b && std::ranges::is_permutation(a->bounds, b->bounds,
+                [&](TypeId first, TypeId second) { return sameInvocationType(first, second); });
+        }
         const DeclaredType* a = std::get_if<DeclaredType>(&leftType);
         const DeclaredType* b = std::get_if<DeclaredType>(&rightType);
         return a && b && a->declaration == b->declaration && a->isRaw == b->isRaw
@@ -102,6 +108,67 @@ namespace javac::semantic
 
     TypeId SemanticAnalyzer::commonReferenceType(TypeId left, TypeId right)
     {
+        std::vector<std::pair<TypeId, TypeId>> pending;
+        return commonReferenceType(left, right, pending);
+    }
+
+    TypeId SemanticAnalyzer::mergeCommonParameterization(TypeId left, TypeId right,
+        std::vector<std::pair<TypeId, TypeId>>& pending)
+    {
+        DeclaredType merged = std::get<DeclaredType>(queryType(left));
+        const DeclaredType& other = std::get<DeclaredType>(queryType(right));
+        if (merged.isRaw || other.isRaw || merged.arguments.size() != other.arguments.size())
+        {
+            merged.arguments.clear();
+            merged.isRaw = true;
+            return addType(smove(merged));
+        }
+        for (std::size_t i = 0; i < merged.arguments.size(); ++i)
+        {
+            const TypeId first = merged.arguments[i];
+            const TypeId second = other.arguments[i];
+            if (sameInvocationType(first, second))
+            {
+                continue;
+            }
+            const WildcardType* firstWildcard = std::get_if<WildcardType>(&queryType(first));
+            const WildcardType* secondWildcard = std::get_if<WildcardType>(&queryType(second));
+            if ((firstWildcard && firstWildcard->kind != WildcardKind::Extends)
+                || (secondWildcard && secondWildcard->kind != WildcardKind::Extends))
+            {
+                merged.arguments[i] = addType(WildcardType{});
+                continue;
+            }
+            const TypeId firstUpper = firstWildcard ? firstWildcard->bound : first;
+            const TypeId secondUpper = secondWildcard ? secondWildcard->bound : second;
+            const bool recursive = std::ranges::any_of(pending, [&](const std::pair<TypeId, TypeId>& pair)
+            {
+                return (sameInvocationType(pair.first, firstUpper) && sameInvocationType(pair.second, secondUpper))
+                    || (sameInvocationType(pair.first, secondUpper) && sameInvocationType(pair.second, firstUpper));
+            });
+            if (recursive)
+            {
+                merged.arguments[i] = addType(WildcardType{});
+                continue;
+            }
+            pending.emplace_back(firstUpper, secondUpper);
+            const TypeId bound = commonReferenceType(firstUpper, secondUpper, pending);
+            pending.pop_back();
+            if (bound == TypeId::Invalid || isType(bound, JAVA_LANG_OBJECT))
+            {
+                merged.arguments[i] = addType(WildcardType{});
+            }
+            else
+            {
+                merged.arguments[i] = addType(WildcardType{.kind = WildcardKind::Extends, .bound = bound});
+            }
+        }
+        return addType(smove(merged));
+    }
+
+    TypeId SemanticAnalyzer::commonReferenceType(TypeId left, TypeId right,
+        std::vector<std::pair<TypeId, TypeId>>& pending)
+    {
         if (canInvokeWith(left, right, false))
         {
             return right;
@@ -109,6 +176,31 @@ namespace javac::semantic
         if (canInvokeWith(right, left, false))
         {
             return left;
+        }
+
+        const auto capturedUpper = [&](TypeId type)
+        {
+            std::unordered_set<TypeId> visited;
+            while (type != TypeId::Invalid)
+            {
+                const CapturedType* captured = std::get_if<CapturedType>(&queryType(type));
+                if (!captured)
+                {
+                    return type;
+                }
+                if (!visited.insert(type).second)
+                {
+                    return TypeId::Invalid;
+                }
+                type = captured->upperBound;
+            }
+            return type;
+        };
+        const TypeId leftUpper = capturedUpper(left);
+        const TypeId rightUpper = capturedUpper(right);
+        if (leftUpper != TypeId::Invalid && rightUpper != TypeId::Invalid && (leftUpper != left || rightUpper != right))
+        {
+            return commonReferenceType(leftUpper, rightUpper, pending);
         }
 
         TypeId common = left;
@@ -129,6 +221,15 @@ namespace javac::semantic
             if (canInvokeWith(right, common, false))
             {
                 break;
+            }
+            if (queryAsTypeSymbol(declared->declaration).kind != TypeDeclarationKind::Interface)
+            {
+                const TypeId projection = projectReceiver(right, declared->declaration);
+                if (projection != TypeId::Invalid)
+                {
+                    common = mergeCommonParameterization(common, projection, pending);
+                    break;
+                }
             }
             common = substituteType(queryAsTypeSymbol(declared->declaration).superclass,
                                     receiverBindings(common));
@@ -166,10 +267,17 @@ namespace javac::semantic
                     return;
                 }
                 const TypeSymbol& symbol = queryAsTypeSymbol(declared->declaration);
-                if (symbol.kind == TypeDeclarationKind::Interface && canInvokeWith(right, current, false)
-                    && !canInvokeWith(common, current, false))
+                if (symbol.kind == TypeDeclarationKind::Interface)
                 {
-                    shared.bounds.push_back(current);
+                    const TypeId projection = projectReceiver(right, declared->declaration);
+                    if (projection != TypeId::Invalid)
+                    {
+                        const TypeId bound = mergeCommonParameterization(current, projection, pending);
+                        if (!canInvokeWith(common, bound, false))
+                        {
+                            shared.bounds.push_back(bound);
+                        }
+                    }
                 }
                 const auto replacements = receiverBindings(current);
                 self(self, substituteType(symbol.superclass, replacements));
@@ -188,8 +296,7 @@ namespace javac::semantic
     }
 
     void SemanticAnalyzer::inferInvocationTypes(const ExecutableSymbol& method, TypeId formal, TypeId actual,
-                                                std::unordered_map<SymbolId, TypeId>& bindings,
-                                                bool targetConstraint)
+                                                std::unordered_map<SymbolId, TypeId>& bindings)
     {
         if (formal == TypeId::Invalid || actual == TypeId::Invalid)
         {
@@ -203,11 +310,6 @@ namespace javac::semantic
             {
                 return;
             }
-            if (const WildcardType* wildcard = std::get_if<WildcardType>(&actualType); wildcard && targetConstraint)
-            {
-                inferInvocationTypes(method, formal, wildcard->bound, bindings, targetConstraint);
-                return;
-            }
             if (const PrimitiveType* primitive = std::get_if<PrimitiveType>(&actualType))
             {
                 const SymbolId boxed = resolveTypeSymbol(boxedPrimitiveName(*primitive), SourceUnitId::Invalid);
@@ -219,7 +321,8 @@ namespace javac::semantic
             } else if (!std::holds_alternative<DeclaredType>(actualType) && !std::holds_alternative<ArrayType>(
                     actualType)
                 && !std::holds_alternative<TypeVariable>(actualType)
-                && !std::holds_alternative<IntersectionType>(actualType))
+                && !std::holds_alternative<IntersectionType>(actualType)
+                && !std::holds_alternative<CapturedType>(actualType))
             {
                 return;
             }
@@ -237,7 +340,7 @@ namespace javac::semantic
         {
             if (const ArrayType* value = std::get_if<ArrayType>(&actualType))
             {
-                inferInvocationTypes(method, array->component, value->component, bindings, targetConstraint);
+                inferInvocationTypes(method, array->component, value->component, bindings);
             }
         } else if (const DeclaredType* declared = std::get_if<DeclaredType>(&formalType))
         {
@@ -252,7 +355,7 @@ namespace javac::semantic
 
             for (std::size_t i = 0; i < value.arguments.size(); ++i)
             {
-                inferInvocationTypes(method, declared->arguments[i], value.arguments[i], bindings, targetConstraint);
+                inferInvocationTypes(method, declared->arguments[i], value.arguments[i], bindings);
             }
         } else if (const WildcardType* wildcard = std::get_if<WildcardType>(&formalType);
             wildcard && wildcard->bound != TypeId::Invalid)
@@ -261,7 +364,7 @@ namespace javac::semantic
             {
                 actual = actualWildcard->bound;
             }
-            inferInvocationTypes(method, wildcard->bound, actual, bindings, targetConstraint);
+            inferInvocationTypes(method, wildcard->bound, actual, bindings);
         }
     }
 
@@ -278,6 +381,25 @@ namespace javac::semantic
 
         const TypeRecord& from = queryType(argument);
         const TypeRecord& to = queryType(parameter);
+        const CapturedType* fromCapture = std::get_if<CapturedType>(&from);
+        const CapturedType* toCapture = std::get_if<CapturedType>(&to);
+        if (fromCapture || toCapture)
+        {
+            const SpecialType* special = std::get_if<SpecialType>(&from);
+            if (toCapture && special && *special == SpecialType::Null)
+            {
+                return true;
+            }
+            const auto key = std::pair{argument, parameter};
+            if (!activeCaptureConversions.insert(key).second)
+            {
+                return false;
+            }
+            const bool convertible = fromCapture ? canInvokeWith(fromCapture->upperBound, parameter, loose)
+                : canInvokeWith(argument, toCapture->lowerBound, loose);
+            activeCaptureConversions.erase(key);
+            return convertible;
+        }
         if (const auto* intersection = std::get_if<IntersectionType>(&to))
         {
             return std::ranges::all_of(intersection->bounds, [&](TypeId bound)
@@ -403,7 +525,8 @@ namespace javac::semantic
             }
 
             const SymbolId boxed = resolveTypeSymbol(name, SourceUnitId::Invalid);
-            return toDeclared->arguments.empty() && isSubtypeOf(boxed, toDeclared->declaration);
+            return boxed != SymbolId::Invalid
+                && canInvokeWith(addType(DeclaredType{.declaration = boxed}), parameter, false);
         }
         if (fromDeclared && toPrimitive)
         {
@@ -452,6 +575,18 @@ namespace javac::semantic
             if (bound != wildcard->bound)
                 return addType(WildcardType{.kind = wildcard->kind, .bound = bound});
         }
+        if (const IntersectionType* intersection = std::get_if<IntersectionType>(&record))
+        {
+            IntersectionType replaced = *intersection;
+            for (TypeId& bound : replaced.bounds)
+            {
+                bound = substituteType(bound, bindings);
+            }
+            if (replaced.bounds != intersection->bounds)
+            {
+                return addType(smove(replaced));
+            }
+        }
 
         return type;
     }
@@ -499,6 +634,7 @@ namespace javac::semantic
     TypeId SemanticAnalyzer::projectReceiver(TypeId receiver, SymbolId owner)
     {
         std::unordered_set<SymbolId> visited;
+        std::unordered_set<TypeId> captures;
         const auto visit = [&](auto&& self, TypeId id) -> TypeId
         {
             if (id == TypeId::Invalid)
@@ -513,6 +649,14 @@ namespace javac::semantic
             {
                 if (!visited.insert(variable->declaration).second) return TypeId::Invalid;
                 bounds = &queryAsTypeParameterSymbol(variable->declaration).upperBounds;
+            }
+            else if (const CapturedType* capture = std::get_if<CapturedType>(&record))
+            {
+                if (!captures.insert(id).second)
+                {
+                    return TypeId::Invalid;
+                }
+                return self(self, capture->upperBound);
             }
             if (bounds)
             {
@@ -564,7 +708,7 @@ namespace javac::semantic
         bool superAccess = false;
         bool qualified = false;
         ustr_view methodName;
-        if (const ast::NameExpr* expr = dynamic_cast<const ast::NameExpr*>(input.callee.get()))
+        if (const auto* expr = dynamic_cast<const ast::NameExpr*>(input.callee.get()))
         {
             methodName = expr->name;
             SymbolId constructing = SymbolId::Invalid;
@@ -597,7 +741,7 @@ namespace javac::semantic
                 }
                 requireStatic = true;
             }
-        } else if (const ast::MemberAccessExpr* memberExpr =
+        } else if (const auto* memberExpr =
             dynamic_cast<const ast::MemberAccessExpr*>(input.callee.get()))
         {
             methodName = memberExpr->name;
@@ -610,6 +754,7 @@ namespace javac::semantic
             const TypeRecord& receiverRecord = queryType(receiverType);
             if (std::holds_alternative<DeclaredType>(receiverRecord)
                 || std::holds_alternative<TypeVariable>(receiverRecord)
+                || std::holds_alternative<CapturedType>(receiverRecord)
                 || std::holds_alternative<IntersectionType>(receiverRecord)
                 || std::holds_alternative<ArrayType>(receiverRecord))
             {
@@ -633,10 +778,10 @@ namespace javac::semantic
     }
 
     SemanticAnalyzer::InvocationProbe SemanticAnalyzer::probeInvocation(const ast::CallExpr& input,
-        SourceUnitId sourceUnitId, ScopeId scopeId, TypeId expected)
+        SourceUnitId sourceUnitId, ScopeId scopeId, TypeId expected, bool retainBounds, bool applicabilityOnly)
     {
         const std::size_t errorCount = result.errors.size();
-        InvocationProbe probe;
+        InvocationProbe probe{.retainBounds = retainBounds, .applicabilityOnly = applicabilityOnly};
         const SymbolId method = resolveMethod(input, sourceUnitId, scopeId, expected, &probe);
         const bool valid = method != SymbolId::Invalid && result.errors.size() == errorCount;
         result.errors.erase(result.errors.begin() + errorCount, result.errors.end());
@@ -647,26 +792,32 @@ namespace javac::semantic
         return probe;
     }
 
-    void SemanticAnalyzer::resolveConstructor(const ast::ASTNode& input, TypeId receiver,
+    TypeId SemanticAnalyzer::resolveConstructor(const ast::ASTNode& input, TypeId receiver,
                                               std::span<const ast::TypeNode> typeArguments,
                                               std::span<const uptr<ast::Expr>> arguments,
-                                              SourceUnitId sourceUnitId, ScopeId scopeId, bool superAccess)
+                                              SourceUnitId sourceUnitId, ScopeId scopeId, bool superAccess,
+                                              TypeId expected, bool inferReceiver, InvocationProbe* probe)
     {
         if (receiver == TypeId::Invalid)
         {
-            return;
+            return TypeId::Invalid;
         }
         const DeclaredType* declared = std::get_if<DeclaredType>(&queryType(receiver));
         if (!declared)
         {
-            return;
+            return TypeId::Invalid;
         }
 
         const SymbolId owner = declared->declaration;
         ensureConstructors(owner);
         const TypeSymbol& type = queryAsTypeSymbol(owner);
-        resolveInvocation(input, nullptr, type.canonicalName, typeArguments, arguments, type.constructors, receiver,
-                          sourceUnitId, scopeId, false, true, superAccess);
+        if (resolveInvocation(input, nullptr, type.canonicalName, typeArguments, arguments, type.constructors, receiver,
+                              sourceUnitId, scopeId, false, true, superAccess, nullptr, probe, expected, inferReceiver)
+            == SymbolId::Invalid)
+        {
+            return TypeId::Invalid;
+        }
+        return probe ? probe->invocation.receiverType : result.invocations.at(&input).receiverType;
     }
 
     void SemanticAnalyzer::ensureConstructors(SymbolId owner)
@@ -695,7 +846,7 @@ namespace javac::semantic
                                                  SourceUnitId sourceUnitId, ScopeId scopeId,
                                                  bool requireStatic, bool qualified, bool superAccess,
                                                  const std::vector<TypeId>* suppliedArguments,
-                                                 InvocationProbe* probe, TypeId expectedReturn)
+                                                 InvocationProbe* probe, TypeId expectedReturn, bool inferReceiver)
     {
         const auto report = [&](SemanticErrorKind kind, opt<SourceRange> range,
                                 const std::vector<SymbolId>& symbols, const std::vector<TypeId>& types)
@@ -728,8 +879,9 @@ namespace javac::semantic
         for (const uptr<ast::Expr>& argument : arguments)
         {
             const ast::Expr* expression = ast::unparenthesizedExpr(argument.get());
+            const ast::NewExpr* creation = dynamic_cast<const ast::NewExpr*>(expression);
             const bool deferred = dynamic_cast<const ast::CallExpr*>(expression)
-                || dynamic_cast<const ast::ConditionalExpr*>(expression);
+                || dynamic_cast<const ast::ConditionalExpr*>(expression) || (creation && usesDiamond(*creation));
             deferredArguments.push_back(deferred ? expression : nullptr);
             if (deferred || polyArgument(expression))
             {
@@ -775,267 +927,392 @@ namespace javac::semantic
             return SymbolId::Invalid;
         }
 
+        TypeId openReceiver = receiver;
+        std::span<const SymbolId> receiverParameters;
+        if (inferReceiver)
+        {
+            DeclaredType open = std::get<DeclaredType>(queryType(receiver));
+            receiverParameters = queryAsTypeSymbol(open.declaration).typeParameters;
+            for (SymbolId variable : receiverParameters)
+            {
+                open.arguments.push_back(addType(TypeVariable{.declaration = variable}));
+            }
+            openReceiver = addType(smove(open));
+        }
+
         struct ApplicableMethod
         {
             SymbolId symbol;
             std::vector<TypeId> parameters;
             std::vector<TypeId> effectiveParameters;
             TypeId returnType;
+            TypeId receiverType;
             std::vector<TypeId> thrownTypes;
             bool defaultedTypeArguments;
+            TypeId openReturn;
+            std::vector<SymbolId> variables;
+            std::vector<InferenceConstraint> bounds;
+            std::vector<bool> projectedArguments;
         };
+        const auto inferCandidate = [&](SymbolId candidate, InvocationPhase phase, TypeId targetReturn,
+                                        bool applicability) -> opt<ApplicableMethod>
+        {
+            const SymbolRecord& symbol = querySymbol(candidate);
+            const ExecutableSymbol* method = std::get_if<ExecutableSymbol>(&symbol.data);
+            const bool variableArity = phase == InvocationPhase::VariableArity;
+            if (!method || (!explicitTypes.empty() && method->typeParameters.size() != explicitTypes.size()))
+            {
+                return std::nullopt;
+            }
+
+            const std::size_t count = method->parameters.size();
+            if (variableArity)
+            {
+                if (!method->isVarargs || count == 0 || argumentTypes.size() < count - 1)
+                {
+                    return std::nullopt;
+                }
+            }
+            else if (count != argumentTypes.size())
+            {
+                return std::nullopt;
+            }
+
+            std::vector<TypeId> parameters;
+            for (SymbolId parameter : method->parameters)
+            {
+                parameters.push_back(queryAsVariableSymbol(parameter).type);
+            }
+            if (std::ranges::find(parameters, TypeId::Invalid) != parameters.end())
+            {
+                return std::nullopt;
+            }
+
+            std::vector<TypeId> effective = parameters;
+            if (variableArity)
+            {
+                const ArrayType* array = std::get_if<ArrayType>(&queryType(parameters.back()));
+                if (!array)
+                {
+                    return std::nullopt;
+                }
+                effective.resize(argumentTypes.size(), array->component);
+                for (std::size_t i = count - 1; i < effective.size(); ++i)
+                {
+                    effective[i] = array->component;
+                }
+            }
+
+            std::unordered_map<SymbolId, TypeId> bindings = receiverBindings(
+                projectReceiver(receiver, symbol.owner));
+
+            for (std::size_t i = 0; i < explicitTypes.size(); ++i)
+            {
+                bindings.emplace(method->typeParameters[i], explicitTypes[i]);
+            }
+
+            bool defaultedTypeArguments = false;
+            TypeId openReturn = TypeId::Invalid;
+            std::vector<SymbolId> variables;
+            std::vector<InferenceConstraint> invocationBounds;
+            std::vector<TypeId> explicitLambdaTypes;
+            ExecutableSymbol inferred;
+            const ExecutableSymbol* signature = method;
+            if (inferReceiver)
+            {
+                inferred = *method;
+                inferred.typeParameters.insert(inferred.typeParameters.end(), receiverParameters.begin(),
+                                               receiverParameters.end());
+                inferred.returnType = openReceiver;
+                signature = &inferred;
+            }
+            if (explicitTypes.empty() && !signature->typeParameters.empty())
+            {
+                const auto receiverTypes = bindings;
+                std::vector<InferenceConstraint> constraints;
+                const TypeId returnType = substituteType(signature->returnType, bindings);
+                for (std::size_t i = 0; i < argumentTypes.size(); ++i)
+                {
+                    TypeId actual = argumentTypes[i];
+                    if (!suppliedArguments && deferredArguments[i])
+                    {
+                        if (!standalone[i])
+                        {
+                            standalone[i] = probeExpression(deferredArguments[i], sourceUnitId, scopeId);
+                        }
+                        if (standalone[i]->targetIndependent)
+                        {
+                            actual = standalone[i]->type;
+                        }
+                    }
+                    if (actual != TypeId::Invalid)
+                    {
+                        collectInferenceConstraints(*signature, substituteType(effective[i], receiverTypes),
+                            actual, InferenceRelation::LowerBound, constraints);
+                    }
+                }
+                if (!solveInferenceConstraints(*signature, constraints, bindings))
+                {
+                    return std::nullopt;
+                }
+                bool consistent = true;
+                if (targetReturn != TypeId::Invalid)
+                {
+                    std::vector<InferenceConstraint> targeted = constraints;
+                    collectInferenceConstraints(*signature, returnType, targetReturn, InferenceRelation::UpperBound,
+                                                targeted);
+                    std::unordered_map<SymbolId, TypeId> contextual = bindings;
+                    if (solveInferenceConstraints(*signature, targeted, contextual))
+                    {
+                        bindings = smove(contextual);
+                    }
+                }
+                const std::vector<InferenceConstraint> argumentConstraints = constraints;
+                ExecutableSymbol contextualSignature = *signature;
+                std::vector<InferenceConstraint> resolvedInputs;
+                for (std::size_t pass = 0; pass <= 2 * signature->typeParameters.size() + 1; ++pass)
+                {
+                    constraints = argumentConstraints;
+                    for (const InferenceConstraint& fixed : resolvedInputs)
+                    {
+                        if (!fixed.provisionalExceptionInput)
+                        {
+                            constraints.push_back(fixed);
+                        }
+                    }
+                    contextualSignature.typeParameters = signature->typeParameters;
+                    DeferredPolyConstraints deferred{.resolvedInputs = resolvedInputs, .applicability = applicability};
+                    for (std::size_t i = 0; i < arguments.size(); ++i)
+                    {
+                        collectPolyConstraints(contextualSignature, arguments[i].get(),
+                            substituteType(effective[i], receiverTypes), sourceUnitId, scopeId, bindings, constraints,
+                            deferred);
+                    }
+                    std::unordered_map<SymbolId, TypeId> updated = receiverTypes;
+                    consistent = solveInferenceConstraints(contextualSignature, constraints, updated);
+                    if (!consistent)
+                    {
+                        break;
+                    }
+                    if (probe && probe->retainBounds && resolvedInputs.empty())
+                    {
+                        openReturn = returnType;
+                        variables = contextualSignature.typeParameters;
+                        invocationBounds = constraints;
+                    }
+                    if (targetReturn != TypeId::Invalid)
+                    {
+                        std::vector<InferenceConstraint> targeted = constraints;
+                        collectInferenceConstraints(contextualSignature, returnType, targetReturn,
+                                                    InferenceRelation::UpperBound, targeted);
+                        std::unordered_map<SymbolId, TypeId> contextual = updated;
+                        if (solveInferenceConstraints(contextualSignature, targeted, contextual))
+                        {
+                            updated = smove(contextual);
+                        }
+                    }
+                    std::erase_if(updated, [&](const auto& entry)
+                    {
+                        return !receiverTypes.contains(entry.first)
+                            && !jcutils::contains(signature->typeParameters, entry.first);
+                    });
+                    const bool changed = updated.size() != bindings.size()
+                        || std::ranges::any_of(updated, [&](const auto& entry)
+                        {
+                            const auto previous = bindings.find(entry.first);
+                            return previous == bindings.end() || !sameInvocationType(entry.second, previous->second);
+                        });
+                    bindings = smove(updated);
+                    if (!changed)
+                    {
+                        if (deferred.pending.empty())
+                        {
+                            break;
+                        }
+                        if (!resolveDeferredInferenceInputs(contextualSignature, constraints, deferred.pending,
+                                                            bindings, resolvedInputs, defaultedTypeArguments))
+                        {
+                            consistent = false;
+                            break;
+                        }
+                    }
+                }
+                if (!consistent)
+                {
+                    return std::nullopt;
+                }
+                if (!std::ranges::all_of(signature->typeParameters, [&](SymbolId variable)
+                    {
+                        return bindings.contains(variable);
+                    }))
+                {
+                    const std::unordered_map<SymbolId, TypeId> constrained = bindings;
+                    // A standalone default must not override a type inferred from another argument.
+                    for (bool useDefaults : {false, true})
+                    {
+                        for (std::size_t i = 0; i < deferredArguments.size(); ++i)
+                        {
+                            if (!deferredArguments[i])
+                            {
+                                continue;
+                            }
+                            if (!standalone[i])
+                            {
+                                standalone[i] = probeExpression(deferredArguments[i], sourceUnitId, scopeId);
+                            }
+                            if (standalone[i]->targetIndependent || standalone[i]->defaultedTypeArguments != useDefaults)
+                            {
+                                continue;
+                            }
+
+                            const TypeId parameter = substituteType(effective[i], useDefaults ? bindings : constrained);
+                            const std::size_t previousCount = bindings.size();
+                            inferInvocationTypes(*signature, parameter, standalone[i]->type, bindings);
+                            defaultedTypeArguments |= useDefaults && bindings.size() != previousCount;
+                        }
+                    }
+                }
+                for (std::size_t pass = 0; pass < signature->typeParameters.size(); ++pass)
+                {
+                    std::vector<InferenceConstraint> dependent;
+                    for (SymbolId variable : signature->typeParameters)
+                    {
+                        const auto binding = bindings.find(variable);
+                        if (binding == bindings.end())
+                            continue;
+                        const TypeId actual = binding->second;
+                        for (TypeId bound : queryAsTypeParameterSymbol(variable).upperBounds)
+                        {
+                            collectInferenceConstraints(*signature, substituteType(bound, receiverTypes), actual,
+                                InferenceRelation::LowerBound, dependent);
+                        }
+                    }
+                    std::erase_if(dependent, [&](const InferenceConstraint& constraint)
+                    {
+                        return bindings.contains(constraint.variable);
+                    });
+                    if (dependent.empty())
+                    {
+                        break;
+                    }
+                    constraints.insert(constraints.end(), dependent.begin(), dependent.end());
+                    if (!solveInferenceConstraints(contextualSignature, constraints, bindings))
+                    {
+                        bindings = receiverTypes;
+                        break;
+                    }
+                }
+                if (!completeInferenceBindings(*signature, bindings, defaultedTypeArguments))
+                {
+                    return std::nullopt;
+                }
+                for (const InferenceConstraint& constraint : constraints)
+                {
+                    if (constraint.explicitLambdaParameter)
+                    {
+                        explicitLambdaTypes.push_back(substituteType(constraint.type, bindings));
+                    }
+                }
+            }
+            if (!std::ranges::all_of(signature->typeParameters,
+                                     [&](SymbolId variable)
+                                     {
+                                         const auto binding = bindings.find(variable);
+                                         return binding != bindings.end()
+                                             && std::ranges::all_of(
+                                                 queryAsTypeParameterSymbol(variable).upperBounds,
+                                                 [&](TypeId bound)
+                                                 {
+                                                     return canInvokeWith(binding->second,
+                                                                          substituteType(bound, bindings),
+                                                                          false);
+                                                 });
+                                     }))
+            {
+                return std::nullopt;
+            }
+
+            for (TypeId& parameter : parameters)
+            {
+                parameter = substituteType(parameter, bindings);
+            }
+
+            const std::vector<TypeId> openParameters = effective;
+            for (TypeId& parameter : effective)
+            {
+                parameter = substituteType(parameter, bindings);
+            }
+            bool compatible = true;
+            std::vector<bool> projectedArguments(effective.size());
+            for (std::size_t i = 0; i < effective.size() && compatible; ++i)
+            {
+                if (!suppliedArguments && deferredArguments[i])
+                {
+                    const bool loose = phase != InvocationPhase::Strict;
+                    const ExpressionProbe argument = probeExpression(deferredArguments[i], sourceUnitId, scopeId,
+                                                                     effective[i], loose, applicability);
+                    compatible = argument.type != TypeId::Invalid && canInvokeWith(argument.type, effective[i], loose);
+                    if (!compatible && canProjectInvocationArgument(deferredArguments[i], effective[i],
+                        sourceUnitId, scopeId, loose, explicitLambdaTypes))
+                    {
+                        projectedArguments[i] = true;
+                        compatible = true;
+                    }
+                }
+                else if (argumentTypes[i] == TypeId::Invalid && !suppliedArguments)
+                {
+                    const ast::Expr* expression = polyArgument(arguments[i].get());
+                    const TypeVariable* variable = std::get_if<TypeVariable>(&queryType(openParameters[i]));
+                    compatible = expression && ((applicability && variable
+                        && jcutils::contains(signature->typeParameters, variable->declaration))
+                        || isPotentiallyCompatible(*expression, effective[i], sourceUnitId, scopeId));
+                } else
+                {
+                    compatible = canInvokeWith(argumentTypes[i], effective[i], phase != InvocationPhase::Strict);
+                }
+            }
+            if (compatible)
+            {
+                TypeId returnType;
+                std::vector<TypeId> thrownTypes;
+                if (isArrayClone(candidate))
+                {
+                    returnType = receiver;
+                }
+                else
+                {
+                    returnType = substituteType(method->returnType, bindings);
+                    thrownTypes = method->thrownTypes;
+                    for (TypeId& type : thrownTypes)
+                    {
+                        type = substituteType(type, bindings);
+                    }
+                }
+                return ApplicableMethod{
+                    candidate,
+                    std::move(parameters),
+                    std::move(effective),
+                    returnType,
+                    substituteType(openReceiver, bindings),
+                    std::move(thrownTypes),
+                    defaultedTypeArguments,
+                    openReturn,
+                    smove(variables),
+                    smove(invocationBounds),
+                    smove(projectedArguments)
+                };
+            }
+            return std::nullopt;
+        };
+
         for (InvocationPhase phase : {InvocationPhase::Strict, InvocationPhase::Loose, InvocationPhase::VariableArity})
         {
             std::vector<ApplicableMethod> applicable;
-            for (const SymbolId candidate : candidates)
+            for (SymbolId candidate : candidates)
             {
-                const SymbolRecord& symbol = querySymbol(candidate);
-                const ExecutableSymbol* method = std::get_if<ExecutableSymbol>(&symbol.data);
-                const bool variableArity = phase == InvocationPhase::VariableArity;
-                if (!method || (!explicitTypes.empty() && method->typeParameters.size() != explicitTypes.size()))
+                if (opt<ApplicableMethod> match = inferCandidate(candidate, phase, TypeId::Invalid, true))
                 {
-                    continue;
-                }
-
-                const std::size_t count = method->parameters.size();
-                if (variableArity)
-                {
-                    if (!method->isVarargs || count == 0 || argumentTypes.size() < count - 1)
-                    {
-                        continue;
-                    }
-                }
-                else if (count != argumentTypes.size())
-                {
-                    continue;
-                }
-
-                std::vector<TypeId> parameters;
-                for (SymbolId parameter : method->parameters)
-                {
-                    parameters.push_back(queryAsVariableSymbol(parameter).type);
-                }
-                if (std::ranges::find(parameters, TypeId::Invalid) != parameters.end())
-                {
-                    continue;
-                }
-
-                std::vector<TypeId> effective = parameters;
-                if (variableArity)
-                {
-                    const ArrayType* array = std::get_if<ArrayType>(&queryType(parameters.back()));
-                    if (!array)
-                    {
-                        continue;
-                    }
-                    effective.resize(argumentTypes.size(), array->component);
-                    for (std::size_t i = count - 1; i < effective.size(); ++i)
-                    {
-                        effective[i] = array->component;
-                    }
-                }
-
-                std::unordered_map<SymbolId, TypeId> bindings = receiverBindings(
-                    projectReceiver(receiver, symbol.owner));
-
-                for (std::size_t i = 0; i < explicitTypes.size(); ++i)
-                {
-                    bindings.emplace(method->typeParameters[i], explicitTypes[i]);
-                }
-
-                bool defaultedTypeArguments = false;
-                if (explicitTypes.empty() && !method->typeParameters.empty())
-                {
-                    const TypeId returnType = substituteType(method->returnType, bindings);
-                    for (std::size_t i = 0; i < argumentTypes.size(); ++i)
-                    {
-                        if (argumentTypes[i] != TypeId::Invalid)
-                        {
-                            inferInvocationTypes(*method, effective[i], argumentTypes[i], bindings);
-                        }
-                    }
-                    for (std::size_t i = 0; i < arguments.size(); ++i)
-                    {
-                        if (const auto* lambda = dynamic_cast<const ast::LambdaExpr*>(polyArgument(arguments[i].get())))
-                        {
-                            if (const opt<ExecutableSignature> signature = functionalSignature(
-                                substituteType(effective[i], bindings)))
-                            {
-                                const TypeId hint = lambdaResultHint(*lambda, *signature, sourceUnitId, scopeId);
-                                if (hint != TypeId::Invalid)
-                                    inferInvocationTypes(*method, signature->returnType, hint, bindings);
-                            }
-                        }
-                    }
-                    if (expectedReturn != TypeId::Invalid)
-                    {
-                        TypeId returned = returnType;
-                        if (const DeclaredType* target = std::get_if<DeclaredType>(&queryType(expectedReturn)))
-                        {
-                            const TypeId projected = projectReceiver(returned, target->declaration);
-                            if (projected != TypeId::Invalid)
-                            {
-                                returned = projected;
-                            }
-                        }
-                        std::unordered_map<SymbolId, TypeId> targetBindings;
-                        inferInvocationTypes(*method, returned, expectedReturn, targetBindings, true);
-                        for (const auto& [variable, target] : targetBindings)
-                        {
-                            const auto inferred = bindings.find(variable);
-                            if (inferred == bindings.end())
-                            {
-                                bindings.emplace(variable, target);
-                            }
-                            else if (!canInvokeWith(substituteType(returnType, bindings), expectedReturn, false)
-                                && canInvokeWith(inferred->second, target, false))
-                            {
-                                inferred->second = target;
-                            }
-                        }
-                    }
-                    if (!std::ranges::all_of(method->typeParameters, [&](SymbolId variable)
-                        {
-                            return bindings.contains(variable);
-                        }))
-                    {
-                        const std::unordered_map<SymbolId, TypeId> constrained = bindings;
-                        // A standalone default must not override a type inferred from another argument.
-                        for (bool useDefaults : {false, true})
-                        {
-                            for (std::size_t i = 0; i < deferredArguments.size(); ++i)
-                            {
-                                if (!deferredArguments[i])
-                                {
-                                    continue;
-                                }
-                                if (!standalone[i])
-                                {
-                                    standalone[i] = probeExpression(deferredArguments[i], sourceUnitId, scopeId);
-                                }
-                                if (standalone[i]->defaultedTypeArguments != useDefaults)
-                                {
-                                    continue;
-                                }
-
-                                const TypeId parameter = substituteType(effective[i], useDefaults ? bindings : constrained);
-                                const std::size_t previousCount = bindings.size();
-                                inferInvocationTypes(*method, parameter, standalone[i]->type, bindings);
-                                defaultedTypeArguments |= useDefaults && bindings.size() != previousCount;
-                            }
-                        }
-                    }
-                    for (std::size_t pass = 0; pass < method->typeParameters.size(); ++pass)
-                    {
-                        for (SymbolId variable : method->typeParameters)
-                        {
-                            const auto binding = bindings.find(variable);
-                            if (binding == bindings.end())
-                                continue;
-                            const TypeId actual = binding->second;
-                            for (TypeId bound : queryAsTypeParameterSymbol(variable).upperBounds)
-                            {
-                                if (const auto* dependent = std::get_if<TypeVariable>(&queryType(bound));
-                                    dependent && !bindings.contains(dependent->declaration))
-                                {
-                                    inferInvocationTypes(*method, bound, actual, bindings);
-                                }
-                            }
-                        }
-                    }
-                    for (SymbolId variable : method->typeParameters)
-                    {
-                        if (bindings.contains(variable))
-                            continue;
-                        const auto& bounds = queryAsTypeParameterSymbol(variable).upperBounds;
-                        if (!bounds.empty())
-                        {
-                            const TypeId fallback = substituteType(bounds.front(), bindings);
-                            if (!std::holds_alternative<TypeVariable>(queryType(fallback)))
-                            {
-                                bindings.emplace(variable, fallback);
-                                defaultedTypeArguments = true;
-                            }
-                        } else if (const SymbolId object = resolveTypeSymbol(JAVA_LANG_OBJECT, SourceUnitId::Invalid);
-                            object != SymbolId::Invalid)
-                        {
-                            bindings.emplace(variable, addType(DeclaredType{.declaration = object}));
-                            defaultedTypeArguments = true;
-                        }
-                    }
-                }
-                if (!std::ranges::all_of(method->typeParameters,
-                                         [&](SymbolId variable)
-                                         {
-                                             const auto binding = bindings.find(variable);
-                                             return binding != bindings.end()
-                                                 && std::ranges::all_of(
-                                                     queryAsTypeParameterSymbol(variable).upperBounds,
-                                                     [&](TypeId bound)
-                                                     {
-                                                         return canInvokeWith(binding->second,
-                                                                              substituteType(bound, bindings),
-                                                                              false);
-                                                     });
-                                         }))
-                {
-                    continue;
-                }
-
-                for (TypeId& parameter : parameters)
-                {
-                    parameter = substituteType(parameter, bindings);
-                }
-
-                for (TypeId& parameter : effective)
-                {
-                    parameter = substituteType(parameter, bindings);
-                }
-                bool compatible = true;
-                for (std::size_t i = 0; i < effective.size() && compatible; ++i)
-                {
-                    if (!suppliedArguments && deferredArguments[i])
-                    {
-                        const bool loose = phase != InvocationPhase::Strict;
-                        const ExpressionProbe argument = probeExpression(deferredArguments[i], sourceUnitId, scopeId,
-                                                                         effective[i], loose);
-                        compatible = argument.type != TypeId::Invalid && canInvokeWith(argument.type, effective[i], loose);
-                    }
-                    else if (argumentTypes[i] == TypeId::Invalid && !suppliedArguments)
-                    {
-                        const ast::Expr* expression = polyArgument(arguments[i].get());
-                        compatible = expression && isPotentiallyCompatible(
-                            *expression, effective[i], sourceUnitId, scopeId);
-                    } else
-                    {
-                        compatible = canInvokeWith(argumentTypes[i], effective[i], phase != InvocationPhase::Strict);
-                    }
-                }
-                if (compatible)
-                {
-                    TypeId returnType;
-                    std::vector<TypeId> thrownTypes;
-                    if (isArrayClone(candidate))
-                    {
-                        returnType = receiver;
-                    }
-                    else
-                    {
-                        returnType = substituteType(method->returnType, bindings);
-                        thrownTypes = method->thrownTypes;
-                        for (TypeId& type : thrownTypes)
-                        {
-                            type = substituteType(type, bindings);
-                        }
-                    }
-                    applicable.push_back({
-                        candidate,
-                        std::move(parameters),
-                        std::move(effective),
-                        returnType,
-                        std::move(thrownTypes),
-                        defaultedTypeArguments
-                    });
+                    applicable.push_back(smove(*match));
                 }
             }
             if (applicable.empty())
@@ -1097,9 +1374,23 @@ namespace javac::semantic
                 report(SemanticErrorKind::StaticInterfaceMethodQualifier, input.range, {match->symbol}, argumentTypes);
                 return SymbolId::Invalid;
             }
+            opt<ApplicableMethod> invocationType;
+            const bool needsInference = inferReceiver
+                || (explicitTypes.empty() && !queryAsExecutableSymbol(match->symbol).typeParameters.empty());
+            if (needsInference && ((!probe || !probe->applicabilityOnly) || expectedReturn != TypeId::Invalid))
+            {
+                invocationType = inferCandidate(match->symbol, phase, expectedReturn, probe && probe->applicabilityOnly);
+                if (!invocationType)
+                {
+                    report(SemanticErrorKind::NoApplicableOverload, input.range, {match->symbol}, argumentTypes);
+                    return SymbolId::Invalid;
+                }
+                match = &*invocationType;
+            }
+
             InvocationInfo invocation{
                 .target = match->symbol,
-                .receiverType = receiver,
+                .receiverType = match->receiverType,
                 .signature = {
                     .parameterTypes = match->parameters,
                     .returnType = match->returnType,
@@ -1111,6 +1402,9 @@ namespace javac::semantic
             {
                 probe->invocation = smove(invocation);
                 probe->defaultedTypeArguments = match->defaultedTypeArguments;
+                probe->openReturn = match->openReturn;
+                probe->variables = smove(match->variables);
+                probe->bounds = smove(match->bounds);
                 return match->symbol;
             }
             for (TypeId thrown : invocation.signature.thrownTypes)
@@ -1119,7 +1413,12 @@ namespace javac::semantic
             }
             for (std::size_t i = 0; i < arguments.size(); ++i)
             {
-                if (deferredArguments[i])
+                if (match->projectedArguments[i])
+                {
+                    analyzeProjectedInvocationArgument(arguments[i].get(), match->effectiveParameters[i],
+                                                       sourceUnitId, scopeId);
+                }
+                else if (deferredArguments[i])
                 {
                     analyzeExpression(arguments[i].get(), sourceUnitId, scopeId, match->effectiveParameters[i]);
                 }

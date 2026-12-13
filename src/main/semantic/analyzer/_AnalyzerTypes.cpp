@@ -10,10 +10,239 @@
 
 namespace javac::semantic
 {
-    SymbolId SemanticAnalyzer::resolveTypeSymbol(ustr_view canonicalName, SourceUnitId)
+    bool SemanticAnalyzer::isReifiable(TypeId type)
+    {
+        if (type == TypeId::Invalid)
+        {
+            return false;
+        }
+        const TypeRecord& record = queryType(type);
+        if (const ArrayType* array = std::get_if<ArrayType>(&record))
+        {
+            return isReifiable(array->component);
+        }
+        if (const DeclaredType* declared = std::get_if<DeclaredType>(&record))
+        {
+            return (declared->enclosingType == TypeId::Invalid || isReifiable(declared->enclosingType))
+                && std::ranges::all_of(declared->arguments, [&](TypeId argument)
+                {
+                    const WildcardType* wildcard = std::get_if<WildcardType>(&queryType(argument));
+                    return wildcard && wildcard->kind == WildcardKind::Unbounded;
+                });
+        }
+        return std::holds_alternative<PrimitiveType>(record);
+    }
+
+    bool SemanticAnalyzer::canCastReference(TypeId source, TypeId target)
+    {
+        std::set<std::pair<TypeId, TypeId>> active;
+        const auto compatible = [&](auto&& self, TypeId from, TypeId to) -> bool
+        {
+            if (from == TypeId::Invalid || to == TypeId::Invalid)
+            {
+                return false;
+            }
+            const TypeRecord& left = queryType(from);
+            const TypeRecord& right = queryType(to);
+            if (std::holds_alternative<PrimitiveType>(left) || std::holds_alternative<PrimitiveType>(right)
+                || from == typeVoid() || to == typeVoid())
+            {
+                return false;
+            }
+            if (canInvokeWith(from, to, false) || canInvokeWith(to, from, false))
+            {
+                return true;
+            }
+            if (!active.emplace(from, to).second)
+            {
+                return true;
+            }
+            const auto matches = [&](TypeId a, TypeId b)
+            {
+                if (active.contains({a, b}))
+                {
+                    return true;
+                }
+                const bool result = self(self, a, b);
+                active.erase({a, b});
+                return result;
+            };
+            if (const IntersectionType* intersection = std::get_if<IntersectionType>(&left))
+            {
+                return std::ranges::all_of(intersection->bounds, [&](TypeId bound) { return matches(bound, to); });
+            }
+            if (const IntersectionType* intersection = std::get_if<IntersectionType>(&right))
+            {
+                return std::ranges::all_of(intersection->bounds, [&](TypeId bound) { return matches(from, bound); });
+            }
+            if (const TypeVariable* variable = std::get_if<TypeVariable>(&left))
+            {
+                return std::ranges::all_of(queryAsTypeParameterSymbol(variable->declaration).upperBounds,
+                    [&](TypeId bound) { return matches(bound, to); });
+            }
+            if (const TypeVariable* variable = std::get_if<TypeVariable>(&right))
+            {
+                return std::ranges::all_of(queryAsTypeParameterSymbol(variable->declaration).upperBounds,
+                    [&](TypeId bound) { return matches(from, bound); });
+            }
+            if (const CapturedType* capture = std::get_if<CapturedType>(&left))
+            {
+                return matches(capture->upperBound, to);
+            }
+            if (const CapturedType* capture = std::get_if<CapturedType>(&right))
+            {
+                return matches(from, capture->upperBound);
+            }
+            const ArrayType* fromArray = std::get_if<ArrayType>(&left);
+            const ArrayType* toArray = std::get_if<ArrayType>(&right);
+            if (fromArray || toArray)
+            {
+                return fromArray && toArray && matches(fromArray->component, toArray->component);
+            }
+
+            const DeclaredType* fromClass = std::get_if<DeclaredType>(&left);
+            const DeclaredType* toClass = std::get_if<DeclaredType>(&right);
+            if (!fromClass || !toClass)
+            {
+                return false;
+            }
+            const auto permitsProjection = [&](TypeId candidate, const DeclaredType& constraint)
+            {
+                const TypeId projection = projectReceiver(candidate, constraint.declaration);
+                if (projection == TypeId::Invalid)
+                {
+                    return true;
+                }
+                const DeclaredType& projected = std::get<DeclaredType>(queryType(projection));
+                if (projected.arguments.size() != constraint.arguments.size())
+                {
+                    return true;
+                }
+                return std::ranges::equal(projected.arguments, constraint.arguments, [&](TypeId a, TypeId b)
+                {
+                    if (const CapturedType* capture = std::get_if<CapturedType>(&queryType(a)))
+                    {
+                        a = capture->wildcard;
+                    }
+                    if (const CapturedType* capture = std::get_if<CapturedType>(&queryType(b)))
+                    {
+                        b = capture->wildcard;
+                    }
+                    const auto unresolved = [&](TypeId type)
+                    {
+                        const TypeRecord& argument = queryType(type);
+                        return std::holds_alternative<TypeVariable>(argument)
+                            || std::holds_alternative<CapturedType>(argument);
+                    };
+                    if (sameInvocationType(a, b) || unresolved(a) || unresolved(b))
+                    {
+                        return true;
+                    }
+                    const WildcardType* aWildcard = std::get_if<WildcardType>(&queryType(a));
+                    const WildcardType* bWildcard = std::get_if<WildcardType>(&queryType(b));
+                    if (!aWildcard && !bWildcard)
+                    {
+                        return false;
+                    }
+                    const auto permitsArgument = [&](const WildcardType& wildcard, TypeId argument)
+                    {
+                        if (wildcard.kind == WildcardKind::Unbounded || unresolved(wildcard.bound))
+                        {
+                            return true;
+                        }
+                        if (wildcard.kind == WildcardKind::Extends)
+                        {
+                            return canInvokeWith(argument, wildcard.bound, false);
+                        }
+                        return canInvokeWith(wildcard.bound, argument, false);
+                    };
+                    if (!aWildcard)
+                    {
+                        return permitsArgument(*bWildcard, a);
+                    }
+                    if (!bWildcard)
+                    {
+                        return permitsArgument(*aWildcard, b);
+                    }
+                    if (aWildcard->kind == WildcardKind::Unbounded || bWildcard->kind == WildcardKind::Unbounded
+                        || unresolved(aWildcard->bound) || unresolved(bWildcard->bound))
+                    {
+                        return true;
+                    }
+                    if (aWildcard->kind == WildcardKind::Extends && bWildcard->kind == WildcardKind::Extends)
+                    {
+                        return matches(aWildcard->bound, bWildcard->bound);
+                    }
+                    if (aWildcard->kind == WildcardKind::Super && bWildcard->kind == WildcardKind::Super)
+                    {
+                        return true;
+                    }
+                    return permitsArgument(*aWildcard, bWildcard->bound);
+                });
+            };
+            if (!permitsProjection(from, *toClass) || !permitsProjection(to, *fromClass))
+            {
+                return false;
+            }
+            if (isSubtypeOf(fromClass->declaration, toClass->declaration)
+                || isSubtypeOf(toClass->declaration, fromClass->declaration))
+            {
+                return true;
+            }
+            const auto interface = [&](SymbolId declaration)
+            {
+                const TypeDeclarationKind kind = queryAsTypeSymbol(declaration).kind;
+                return kind == TypeDeclarationKind::Interface || kind == TypeDeclarationKind::Annotation;
+            };
+            const auto closed = [&](SymbolId declaration)
+            {
+                const SymbolRecord& symbol = querySymbol(declaration);
+                return jcutils::contains(symbol.modifiers, FlagType::Final)
+                    || queryAsTypeSymbol(declaration).kind == TypeDeclarationKind::Enum;
+            };
+            if ((!interface(fromClass->declaration) || closed(toClass->declaration))
+                && (!interface(toClass->declaration) || closed(fromClass->declaration)))
+            {
+                return false;
+            }
+
+            std::vector<TypeId> parents{from};
+            std::unordered_set<SymbolId> visited;
+            for (std::size_t i = 0; i < parents.size(); ++i)
+            {
+                const TypeId parent = parents[i];
+                if (parent == TypeId::Invalid)
+                {
+                    continue;
+                }
+                const DeclaredType* declared = std::get_if<DeclaredType>(&queryType(parent));
+                if (!declared || !visited.insert(declared->declaration).second)
+                {
+                    continue;
+                }
+                if (!permitsProjection(to, *declared))
+                {
+                    return false;
+                }
+                const TypeSymbol& symbol = queryAsTypeSymbol(declared->declaration);
+                const std::unordered_map<SymbolId, TypeId> bindings = receiverBindings(parent);
+                parents.push_back(substituteType(symbol.superclass, bindings));
+                for (TypeId base : symbol.interfaces)
+                {
+                    parents.push_back(substituteType(base, bindings));
+                }
+            }
+            return true;
+        };
+        return compatible(compatible, source, target);
+    }
+
+    SymbolId SemanticAnalyzer::resolveTypeSymbol(ustr_view canonicalName, SourceUnitId unit)
     {
         const SymbolId existing = findTypeByCanonicalName(canonicalName);
-        if (existing != SymbolId::Invalid)
+        if (existing != SymbolId::Invalid && (unit == SourceUnitId::Invalid
+            || querySourceUnit(unit).module == SymbolId::Invalid
+            || !moduleAccessError(declaringPackage(existing), unit)))
         {
             return existing;
         }
@@ -23,7 +252,7 @@ namespace javac::semantic
         {
             ustr internalName = binaryName;
             std::ranges::replace(internalName, u'.', u'/');
-            const SymbolId id = loadExternalType(internalName);
+            const SymbolId id = loadExternalType(internalName, unit);
             if (id != SymbolId::Invalid && queryAsTypeSymbol(id).canonicalName == canonicalName)
             {
                 return id;
@@ -40,6 +269,14 @@ namespace javac::semantic
 
     bool SemanticAnalyzer::isTypeAccessible(SymbolId id, SourceUnitId unitId, ScopeId scope)
     {
+        if (moduleAccessError(declaringPackage(id), unitId))
+        {
+            return false;
+        }
+        if (std::holds_alternative<PackageSymbol>(querySymbol(id).data))
+        {
+            return true;
+        }
         const auto topLevel = [&](SymbolId type)
         {
             while (std::holds_alternative<TypeSymbol>(querySymbol(querySymbol(type).owner).data))
@@ -229,7 +466,10 @@ namespace javac::semantic
 
         const auto recordType = [&](TypeId id)
         {
-            result.writtenTypes.emplace(&typeNode, id);
+            if (reportErrors || id != TypeId::Invalid)
+            {
+                result.writtenTypes.emplace(&typeNode, id);
+            }
             return id;
         };
         const auto report = [&](SemanticErrorKind kind, opt<SourceRange> range, const std::vector<SymbolId>& ids = {},
@@ -344,7 +584,10 @@ namespace javac::semantic
             const auto& type = queryAsTypeSymbol(symbol);
             if (!isTypeAccessible(symbol, unitId, scopeId))
             {
-                report(SemanticErrorKind::InaccessibleSymbol, part.range, {symbol});
+                if (reportErrors)
+                {
+                    reportInaccessibleType(symbol, unitId, part.range);
+                }
                 return recordType(TypeId::Invalid);
             }
             if (!part.typeArguments.empty() && part.typeArguments.size() != type.typeParameters.size())

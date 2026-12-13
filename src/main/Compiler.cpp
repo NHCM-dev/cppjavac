@@ -58,7 +58,11 @@ namespace javac
 
         try
         {
-            semantic::SemanticAnalyzer analyzer(compileRtData->parserResults, compilerConfig.classPaths);
+            semantic::SemanticAnalyzer analyzer(
+                compileRtData->parserResults,
+                compilerConfig.classPaths,
+                compilerConfig.modulePaths,
+                compilerConfig.sourceLangLevel);
             compileRtData->semanticResult = analyzer.analyze();
         }
         catch (const std::runtime_error& error)
