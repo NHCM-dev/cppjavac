@@ -13,6 +13,17 @@ namespace javac::bc
 {
     namespace
     {
+        constexpr std::pair<PrimitiveType, char16_t> primitiveDescriptors[] = {
+            {PrimitiveType::Boolean, u'Z'},
+            {PrimitiveType::Byte, u'B'},
+            {PrimitiveType::Short, u'S'},
+            {PrimitiveType::Char, u'C'},
+            {PrimitiveType::Int, u'I'},
+            {PrimitiveType::Long, u'J'},
+            {PrimitiveType::Float, u'F'},
+            {PrimitiveType::Double, u'D'}
+        };
+
         template<typename Flag, std::size_t Size>
         std::vector<Flag> collectFlags(uint16_t flags, const Flag (&knownFlags)[Size])
         {
@@ -26,6 +37,112 @@ namespace javac::bc
             }
             return result;
         }
+
+        template<typename AccessFlag>
+        std::vector<FlagType> memberModifiers(uint16_t bits)
+        {
+            constexpr std::pair<AccessFlag, FlagType> flags[] = {
+                {AccessFlag::PUBLIC, FlagType::Public},
+                {AccessFlag::PRIVATE, FlagType::Private},
+                {AccessFlag::PROTECTED, FlagType::Protected},
+                {AccessFlag::STATIC, FlagType::Static},
+                {AccessFlag::FINAL, FlagType::Final}
+            };
+
+            std::vector<FlagType> modifiers;
+            for (const auto& [access, modifier] : flags)
+            {
+                if (hasFlag(bits, access))
+                {
+                    modifiers.push_back(modifier);
+                }
+            }
+            return modifiers;
+        }
+
+        opt<FieldDescriptor> readFieldDescriptor(ustr_view& descriptor)
+        {
+            FieldDescriptor type;
+            while (descriptor.starts_with(u'['))
+            {
+                ++type.dimensions;
+                descriptor.remove_prefix(1);
+            }
+
+            if (descriptor.empty())
+            {
+                return std::nullopt;
+            }
+
+            const char16_t code = descriptor.front();
+            descriptor.remove_prefix(1);
+            for (const auto& [primitive, tag] : primitiveDescriptors)
+            {
+                if (tag == code)
+                {
+                    type.elementType = primitive;
+                    return type;
+                }
+            }
+
+            const std::size_t end = descriptor.find(u';');
+            if (code != u'L' || end == ustr_view::npos || !isValidJvmInternalClassName(descriptor.substr(0, end)))
+            {
+                return std::nullopt;
+            }
+            type.elementType = descriptor.substr(0, end);
+            descriptor.remove_prefix(end + 1);
+            return type;
+        }
+    }
+
+    char16_t primitiveDescriptorCode(PrimitiveType type)
+    {
+        for (const auto& [primitive, code] : primitiveDescriptors)
+        {
+            if (primitive == type)
+            {
+                return code;
+            }
+        }
+        return u'\0';
+    }
+
+    opt<FieldDescriptor> parseFieldDescriptor(ustr_view descriptor)
+    {
+        opt<FieldDescriptor> type = readFieldDescriptor(descriptor);
+        return descriptor.empty() ? type : std::nullopt;
+    }
+
+    opt<MethodDescriptor> parseMethodDescriptor(ustr_view descriptor)
+    {
+        if (!descriptor.starts_with(u'('))
+        {
+            return std::nullopt;
+        }
+        descriptor.remove_prefix(1);
+
+        MethodDescriptor method;
+        while (!descriptor.starts_with(u')'))
+        {
+            const opt<FieldDescriptor> parameter = readFieldDescriptor(descriptor);
+            if (!parameter)
+            {
+                return std::nullopt;
+            }
+            method.parameters.push_back(*parameter);
+        }
+        descriptor.remove_prefix(1);
+
+        if (descriptor != u"V")
+        {
+            method.returnType = parseFieldDescriptor(descriptor);
+            if (!method.returnType)
+            {
+                return std::nullopt;
+            }
+        }
+        return method;
     }
 
     ConstantPoolTag* ConstantPoolTagFromU1(uint8_t u1)
@@ -86,6 +203,64 @@ namespace javac::bc
     {
         return classFile.utf8At(this->descriptorIndex);
     }
+
+    std::vector<FlagType> FieldInfo::getModifiers() const
+    {
+        return memberModifiers<FieldAccessFlag>(accessFlags);
+    }
+
+    opt<ConstantValue> FieldInfo::getConstantValue(const ClassFile& classFile, const FieldDescriptor& type) const
+    {
+        if (!hasFlag(accessFlags, FieldAccessFlag::FINAL) || type.dimensions != 0)
+        {
+            return std::nullopt;
+        }
+
+        const AttributeInfo* attribute = classFile.findAttribute<ConstantValAttr>(attributes);
+        if (!attribute || attribute->bytes().size() != sizeof(uint16_t))
+        {
+            return std::nullopt;
+        }
+
+        const uint16_t index = ConstantValAttr(*attribute).constantIndex();
+        const PrimitiveType* primitive = std::get_if<PrimitiveType>(&type.elementType);
+        if (!primitive)
+        {
+            const opt<ustr_view> text = std::get<ustr_view>(type.elementType) == JVM_STRING_CLASS
+                ? classFile.stringAt(index) : std::nullopt;
+            return text ? opt<ConstantValue>{ustr(*text)} : std::nullopt;
+        }
+
+        if (const auto* integer = classFile.constantAt<IntegerConstantPoolObj>(index))
+        {
+            switch (*primitive)
+            {
+                case PrimitiveType::Boolean: return integer->value != 0;
+                case PrimitiveType::Byte:
+                case PrimitiveType::Short:
+                case PrimitiveType::Char:
+                case PrimitiveType::Int: return castConstantValue(integer->value, *primitive);
+                default: return std::nullopt;
+            }
+        }
+        if (const auto* value = classFile.constantAt<FloatConstantPoolObj>(index);
+            value && *primitive == PrimitiveType::Float)
+        {
+            return value->value;
+        }
+        if (const auto* value = classFile.constantAt<LongConstantPoolObj>(index);
+            value && *primitive == PrimitiveType::Long)
+        {
+            return value->value;
+        }
+        if (const auto* value = classFile.constantAt<DoubleConstantPoolObj>(index);
+            value && *primitive == PrimitiveType::Double)
+        {
+            return value->value;
+        }
+        return std::nullopt;
+    }
+
     opt<ustr_view> MethodInfo::getName(const ClassFile& classFile) const
     {
         return classFile.utf8At(this->nameIndex);
@@ -93,6 +268,16 @@ namespace javac::bc
     opt<ustr_view> MethodInfo::getDescriptor(const ClassFile& classFile) const
     {
         return classFile.utf8At(this->descriptorIndex);
+    }
+
+    std::vector<FlagType> MethodInfo::getModifiers() const
+    {
+        std::vector<FlagType> modifiers = memberModifiers<MethodAccessFlag>(accessFlags);
+        if (hasFlag(accessFlags, MethodAccessFlag::ABSTRACT))
+        {
+            modifiers.push_back(FlagType::Abstract);
+        }
+        return modifiers;
     }
 
     bool hasFlag(uint16_t flags, InnerClassAccessFlag flag)
@@ -166,7 +351,7 @@ namespace javac::bc
         {
             return classFile.getSuperClassName();
         }
-        return OBJECT_CLASS;
+        return JVM_OBJECT_CLASS;
     }
 
     std::vector<ClassAccessFlag> getClassFlags(ClassFile& classFile)

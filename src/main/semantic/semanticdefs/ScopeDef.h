@@ -48,6 +48,7 @@ namespace javac::semantic
         ScopeKind kind = ScopeKind::Block;
         ScopeId parent = ScopeId::Invalid;
         SymbolId owner = SymbolId::Invalid; // The associated declaration, when the scope has one.
+        bool staticContext = false;
         ScopeNames types;
         ScopeNames variables;
         ScopeNames methods;

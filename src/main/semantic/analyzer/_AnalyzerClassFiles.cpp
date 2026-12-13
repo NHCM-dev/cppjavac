@@ -8,6 +8,145 @@
 
 namespace javac::semantic
 {
+    TypeId SemanticAnalyzer::resolveDescriptorType(const bc::FieldDescriptor& descriptor)
+    {
+        TypeId type;
+        if (const PrimitiveType* primitive = std::get_if<PrimitiveType>(&descriptor.elementType))
+        {
+            type = typePrimitive(*primitive);
+        } else
+        {
+            const SymbolId declaration = loadExternalType(std::get<ustr_view>(descriptor.elementType));
+            if (declaration == SymbolId::Invalid)
+            {
+                return TypeId::Invalid;
+            }
+            type = addType(DeclaredType{
+                .declaration = declaration,
+                .isRaw = !queryAsTypeSymbol(declaration).typeParameters.empty()
+            });
+        }
+
+        for (std::size_t i = 0; i < descriptor.dimensions; ++i)
+        {
+            type = addType(ArrayType{.component = type});
+        }
+        return type;
+    }
+
+    void SemanticAnalyzer::loadExternalMembers(SymbolId owner)
+    {
+        const ClassFileDeclaration* origin = std::get_if<ClassFileDeclaration>(&querySymbol(owner).origin);
+        if (!origin || !loadedExternalMembers.insert(owner).second)
+        {
+            return;
+        }
+
+        const TypeSymbol& type = queryAsTypeSymbol(owner);
+        ustr internalName = type.binaryName;
+        std::ranges::replace(internalName, u'.', u'/');
+        const LocatedClassFile* located = readClassFile(internalName);
+        if (!located)
+        {
+            return;
+        }
+
+        const bc::ClassFile& file = located->file;
+        ScopeRecord& scope = queryScope(type.memberScope);
+        for (const bc::FieldInfo& field : file.fields)
+        {
+            if (bc::hasFlag(field.accessFlags, bc::FieldAccessFlag::SYNTHETIC))
+            {
+                continue;
+            }
+
+            const opt<ustr_view> name = field.getName(file);
+            const opt<ustr_view> descriptor = field.getDescriptor(file);
+            if (!name || !descriptor)
+            {
+                continue;
+            }
+
+            const opt<bc::FieldDescriptor> parsed = bc::parseFieldDescriptor(*descriptor);
+            const TypeId fieldType = parsed ? resolveDescriptorType(*parsed) : TypeId::Invalid;
+            if (fieldType == TypeId::Invalid)
+            {
+                continue;
+            }
+
+            const SymbolId id = addSymbol(SymbolRecord{
+                .name = ustr(*name),
+                .owner = owner,
+                .origin = *origin,
+                .modifiers = field.getModifiers(),
+                .data = VariableSymbol{
+                    .kind = VariableKind::Field,
+                    .type = fieldType,
+                    .constantValue = field.getConstantValue(file, *parsed)
+                }
+            });
+            scope.variables[ustr(*name)].push_back({id});
+        }
+
+        for (const bc::MethodInfo& method : file.methods)
+        {
+            if (bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::SYNTHETIC)
+                || bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::BRIDGE))
+            {
+                continue;
+            }
+
+            const opt<ustr_view> name = method.getName(file);
+            const opt<ustr_view> descriptor = method.getDescriptor(file);
+            if (!name || name->starts_with(u'<') || !descriptor)
+            {
+                continue;
+            }
+
+            const opt<bc::MethodDescriptor> parsed = bc::parseMethodDescriptor(*descriptor);
+            if (!parsed)
+            {
+                continue;
+            }
+
+            std::vector<TypeId> parameters;
+            for (const bc::FieldDescriptor& parameter : parsed->parameters)
+            {
+                parameters.push_back(resolveDescriptorType(parameter));
+            }
+
+            const TypeId returnType = parsed->returnType ? resolveDescriptorType(*parsed->returnType) : typeVoid();
+            if (returnType == TypeId::Invalid || jcutils::contains(parameters, TypeId::Invalid))
+            {
+                continue;
+            }
+
+            const SymbolId id = addSymbol(SymbolRecord{
+                .name = ustr(*name),
+                .owner = owner,
+                .origin = *origin,
+                .modifiers = method.getModifiers(),
+                .data = ExecutableSymbol{
+                    .kind = ExecutableKind::Method,
+                    .returnType = returnType,
+                    .isVarargs = bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::VARARGS)
+                }
+            });
+
+            ExecutableSymbol& executable = queryAsExecutableSymbol(id);
+            for (TypeId parameter : parameters)
+            {
+                const SymbolId parameterId = addSymbol(SymbolRecord{
+                    .owner = id,
+                    .origin = *origin,
+                    .data = VariableSymbol{.kind = VariableKind::Parameter, .type = parameter}
+                });
+                executable.parameters.push_back(parameterId);
+            }
+            scope.methods[ustr(*name)].push_back({id});
+        }
+    }
+
     SymbolId SemanticAnalyzer::loadExternalType(ustr_view internalName)
     {
         const SymbolId cached = findExternalType(internalName);
@@ -36,16 +175,13 @@ namespace javac::semantic
         if (classFile.isAnnotation())
         {
             type.kind = TypeDeclarationKind::Annotation;
-        }
-        else if (classFile.isInterface())
+        } else if (classFile.isInterface())
         {
             type.kind = TypeDeclarationKind::Interface;
-        }
-        else if (classFile.isEnum())
+        } else if (classFile.isEnum())
         {
             type.kind = TypeDeclarationKind::Enum;
-        }
-        else if (classFile.isRecord())
+        } else if (classFile.isRecord())
         {
             type.kind = TypeDeclarationKind::Record;
         }

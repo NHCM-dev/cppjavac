@@ -632,6 +632,7 @@ namespace javac::semantic
         sourceTypesByBinaryName.clear();
         externalTypes.clear();
         startedTypeHeaders.clear();
+        loadedExternalMembers.clear();
         constantVariableVisits.clear();
         voidTypeId = booleanTypeId = charTypeId = byteTypeId = shortTypeId = TypeId::Invalid;
         intTypeId = longTypeId = floatTypeId = doubleTypeId = TypeId::Invalid;
@@ -670,6 +671,10 @@ namespace javac::semantic
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             readConstantFields(unitId);
+        }
+        for (const auto& [unitId, unit] : result.sourceUnits)
+        {
+            analyzeBodies(unitId);
         }
 
         return result;

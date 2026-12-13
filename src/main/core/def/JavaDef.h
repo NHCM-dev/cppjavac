@@ -76,6 +76,19 @@ namespace javac
         Double,
     };
 
+    inline constexpr ustr_view JAVA_LANG_OBJECT = u"java.lang.Object";
+    inline constexpr ustr_view JAVA_LANG_ENUM = u"java.lang.Enum";
+    inline constexpr ustr_view JAVA_LANG_RECORD = u"java.lang.Record";
+    inline constexpr ustr_view JAVA_LANG_STRING = u"java.lang.String";
+    inline constexpr ustr_view JAVA_LANG_CLONEABLE = u"java.lang.Cloneable";
+    inline constexpr ustr_view JAVA_IO_SERIALIZABLE = u"java.io.Serializable";
+    inline constexpr ustr_view JVM_OBJECT_CLASS = u"java/lang/Object";
+    inline constexpr ustr_view JVM_STRING_CLASS = u"java/lang/String";
+
+    [[nodiscard]] bool canWidenPrimitive(PrimitiveType source, PrimitiveType target);
+    [[nodiscard]] ustr_view boxedPrimitiveName(PrimitiveType type);
+    [[nodiscard]] opt<PrimitiveType> unboxedPrimitiveType(ustr_view name);
+
     // The value of a Java constant expression.
     using ConstantValue = std::variant<jboolean, jbyte, jshort, jchar, jint, jlong, jfloat, jdouble, ustr>;
 
@@ -276,6 +289,17 @@ namespace javac
     // Ordinary method names exclude the special names <init> and <clinit>.
     [[nodiscard]] bool isValidJvmOrdinaryMethodName(std::string_view name);
     [[nodiscard]] bool isValidJvmOrdinaryMethodName(ustr_view name);
+
+    constexpr std::pair<PrimitiveType, ustr_view> primitiveWrappers[] = {
+        {PrimitiveType::Boolean, u"java.lang.Boolean"},
+        {PrimitiveType::Byte, u"java.lang.Byte"},
+        {PrimitiveType::Short, u"java.lang.Short"},
+        {PrimitiveType::Char, u"java.lang.Character"},
+        {PrimitiveType::Int, u"java.lang.Integer"},
+        {PrimitiveType::Long, u"java.lang.Long"},
+        {PrimitiveType::Float, u"java.lang.Float"},
+        {PrimitiveType::Double, u"java.lang.Double"}
+    };
 }
 
 #endif //JAVACOMPILER_JAVADEF_H

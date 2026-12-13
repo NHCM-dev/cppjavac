@@ -25,6 +25,7 @@ namespace javac::semantic
         booleanTypeId = addType(PrimitiveType::Boolean);
         return booleanTypeId;
     }
+
     TypeId SemanticAnalyzer::typeChar()
     {
         if (charTypeId != TypeId::Invalid)
@@ -32,6 +33,7 @@ namespace javac::semantic
         charTypeId = addType(PrimitiveType::Char);
         return charTypeId;
     }
+
     TypeId SemanticAnalyzer::typeByte()
     {
         if (byteTypeId != TypeId::Invalid)
@@ -39,6 +41,7 @@ namespace javac::semantic
         byteTypeId = addType(PrimitiveType::Byte);
         return byteTypeId;
     }
+
     TypeId SemanticAnalyzer::typeShort()
     {
         if (shortTypeId != TypeId::Invalid)
@@ -46,6 +49,7 @@ namespace javac::semantic
         shortTypeId = addType(PrimitiveType::Short);
         return shortTypeId;
     }
+
     TypeId SemanticAnalyzer::typeInt()
     {
         if (intTypeId != TypeId::Invalid)
@@ -53,6 +57,7 @@ namespace javac::semantic
         intTypeId = addType(PrimitiveType::Int);
         return intTypeId;
     }
+
     TypeId SemanticAnalyzer::typeLong()
     {
         if (longTypeId != TypeId::Invalid)
@@ -60,6 +65,7 @@ namespace javac::semantic
         longTypeId = addType(PrimitiveType::Long);
         return longTypeId;
     }
+
     TypeId SemanticAnalyzer::typeFloat()
     {
         if (floatTypeId != TypeId::Invalid)
@@ -67,6 +73,7 @@ namespace javac::semantic
         floatTypeId = addType(PrimitiveType::Float);
         return floatTypeId;
     }
+
     TypeId SemanticAnalyzer::typeDouble()
     {
         if (doubleTypeId != TypeId::Invalid)
@@ -79,25 +86,28 @@ namespace javac::semantic
     {
         return SourceUnitId{++sourceUnitIdCounter};
     }
+
     TypeId SemanticAnalyzer::nextTypeId()
     {
         return TypeId{++typeIdCounter};
     }
+
     ScopeId SemanticAnalyzer::nextScopeId()
     {
         return ScopeId{++scopeIdCounter};
     }
+
     SymbolId SemanticAnalyzer::nextSymbolId()
     {
         return SymbolId{++symbolIdCounter};
     }
 
     void SemanticAnalyzer::noticeError(
-            SemanticErrorKind kind, SourceUnitId sourceUnitId,
-            opt<SourceRange> range,
-            const std::vector<SymbolId>& involvedSymbols,
-            const std::vector<TypeId>& involvedTypes,
-            opt<ustr> missingClassName)
+        SemanticErrorKind kind, SourceUnitId sourceUnitId,
+        opt<SourceRange> range,
+        const std::vector<SymbolId>& involvedSymbols,
+        const std::vector<TypeId>& involvedTypes,
+        opt<ustr> missingClassName)
     {
         result.errors.emplace_back(kind, sourceUnitId, range, involvedSymbols, involvedTypes, smove(missingClassName));
     }
@@ -171,7 +181,7 @@ namespace javac::semantic
     }
 
     void SemanticAnalyzer::checkDuplicateDeclaration(const std::vector<ScopeEntry>& entries,
-        SourceUnitId unitId, opt<SourceRange> range)
+                                                     SourceUnitId unitId, opt<SourceRange> range)
     {
         if (entries.size() <= 1)
         {
@@ -191,10 +201,12 @@ namespace javac::semantic
     {
         return result.symbols;
     }
+
     ScopeTable& SemanticAnalyzer::scopes()
     {
         return result.scopes;
     }
+
     TypeTable& SemanticAnalyzer::types()
     {
         return result.types;
@@ -204,6 +216,7 @@ namespace javac::semantic
     {
         return sourceUnits().at(id);
     }
+
     SymbolRecord& SemanticAnalyzer::querySymbol(SymbolId id)
     {
         return symbols().at(id);
@@ -295,20 +308,29 @@ namespace javac::semantic
     {
         switch (type)
         {
-            case PrimitiveType::Boolean: return typeBoolean();
-            case PrimitiveType::Char: return typeChar();
-            case PrimitiveType::Byte: return typeByte();
-            case PrimitiveType::Short: return typeShort();
-            case PrimitiveType::Int: return typeInt();
-            case PrimitiveType::Long: return typeLong();
-            case PrimitiveType::Float: return typeFloat();
-            case PrimitiveType::Double: return typeDouble();
+            case PrimitiveType::Boolean:
+                return typeBoolean();
+            case PrimitiveType::Char:
+                return typeChar();
+            case PrimitiveType::Byte:
+                return typeByte();
+            case PrimitiveType::Short:
+                return typeShort();
+            case PrimitiveType::Int:
+                return typeInt();
+            case PrimitiveType::Long:
+                return typeLong();
+            case PrimitiveType::Float:
+                return typeFloat();
+            case PrimitiveType::Double:
+                return typeDouble();
         }
         return TypeId::Invalid;
     }
 
     SymbolId SemanticAnalyzer::addTypeDeclaration(ScopeNames& names, const ast::TypeDecl& declaration,
-        SourceUnitId unitId, SymbolId owner, ScopeId parentScope, TypeSymbol type)
+                                                  SourceUnitId unitId, SymbolId owner, ScopeId parentScope,
+                                                  TypeSymbol type)
     {
         type.kind = typeDeclarationKind(declaration);
         const ScopeId typeScope = addScope(ScopeRecord{
@@ -356,11 +378,14 @@ namespace javac::semantic
         for (const auto& parameter : parameters)
         {
             const SymbolId parameterId = addDeclaration(typeNames, parameter, SymbolRecord{
-                .name = parameter.name,
-                .owner = typeId,
-                .origin = SourceDeclaration{.unit = unitId, .node = &parameter},
-                .data = TypeParameterSymbol{}
-            });
+                                                            .name = parameter.name,
+                                                            .owner = typeId,
+                                                            .origin = SourceDeclaration{
+                                                                .unit = unitId,
+                                                                .node = &parameter
+                                                            },
+                                                            .data = TypeParameterSymbol{}
+                                                        });
             typeParameters.push_back(parameterId);
             checkDuplicateDeclaration(typeNames.at(parameter.name), unitId, parameter.range);
         }
@@ -371,10 +396,12 @@ namespace javac::semantic
     {
         return result.sourceUnits;
     }
+
     std::unordered_map<ustr, SymbolId>& SemanticAnalyzer::packages()
     {
         return result.packages;
     }
+
     std::unordered_map<const ast::ASTNode*, SymbolId>& SemanticAnalyzer::declarations()
     {
         return result.declarations;

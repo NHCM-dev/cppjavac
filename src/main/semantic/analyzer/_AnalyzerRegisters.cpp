@@ -257,8 +257,7 @@ namespace javac::semantic
             }
             else if (const auto* primitive = std::get_if<PrimitiveType>(&type))
             {
-                constexpr ustr_view descriptors = u"ZBSCIJFD";
-                return arrayPrefix + descriptors[static_cast<std::size_t>(*primitive)];
+                return arrayPrefix + bc::primitiveDescriptorCode(*primitive);
             }
             else if (const auto* variable = std::get_if<TypeVariable>(&type))
             {
@@ -269,7 +268,7 @@ namespace javac::semantic
                 const auto& bounds = queryAsTypeParameterSymbol(variable->declaration).upperBounds;
                 if (bounds.empty())
                 {
-                    return arrayPrefix + u'L' + ustr(OBJECT) + u';';
+                    return arrayPrefix + u'L' + ustr(JAVA_LANG_OBJECT) + u';';
                 }
                 id = bounds.front();
             }
@@ -391,7 +390,8 @@ namespace javac::semantic
         const ScopeId scope = addScope(ScopeRecord{
             .kind = ScopeKind::Initializer,
             .parent = queryAsTypeSymbol(owner).memberScope,
-            .owner = owner
+            .owner = owner,
+            .staticContext = initializerDecl->isStatic
         });
         result.introducedScopes.emplace(initializerDecl, scope);
     }

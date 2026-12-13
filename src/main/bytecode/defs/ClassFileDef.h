@@ -19,7 +19,6 @@ namespace javac::bc
 {
     struct ClassFile;
     inline constexpr uint32_t MAGIC_NUMBER = 0xCAFEBABE;
-    inline constexpr ustr_view OBJECT_CLASS = u"java/lang/Object";
 
     // Returns an owned tag, or nullptr for an invalid JVM tag byte.
     ConstantPoolTag* ConstantPoolTagFromU1(uint8_t u1);
@@ -93,6 +92,22 @@ namespace javac::bc
     bool hasFlag(uint16_t flags, MethodAccessFlag flag);
     std::vector<MethodAccessFlag> getMethodFlags(uint16_t flags);
 
+    struct FieldDescriptor
+    {
+        std::variant<PrimitiveType, ustr_view> elementType;
+        std::size_t dimensions = 0;
+    };
+
+    struct MethodDescriptor
+    {
+        std::vector<FieldDescriptor> parameters;
+        opt<FieldDescriptor> returnType; // Empty for void.
+    };
+
+    [[nodiscard]] opt<FieldDescriptor> parseFieldDescriptor(ustr_view descriptor);
+    [[nodiscard]] opt<MethodDescriptor> parseMethodDescriptor(ustr_view descriptor);
+    [[nodiscard]] char16_t primitiveDescriptorCode(PrimitiveType type);
+
     struct AttributeInfo
     {
         AttributeInfo() = default;
@@ -115,8 +130,10 @@ namespace javac::bc
         uint16_t attributesCount;
         std::vector<AttributeInfo> attributes;
 
-        opt<ustr_view> getName(const ClassFile& classFile) const;
-        opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
+        [[nodiscard]] opt<ustr_view> getName(const ClassFile& classFile) const;
+        [[nodiscard]] opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
+        [[nodiscard]] opt<ConstantValue> getConstantValue(const ClassFile& classFile, const FieldDescriptor& type) const;
+        [[nodiscard]] std::vector<FlagType> getModifiers() const;
         [[nodiscard]] std::vector<FieldAccessFlag> getFlags() const
         {
             return getFieldFlags(accessFlags);
@@ -131,8 +148,9 @@ namespace javac::bc
         uint16_t attributesCount;
         std::vector<AttributeInfo> attributes;
 
-        opt<ustr_view> getName(const ClassFile& classFile) const;
-        opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
+        [[nodiscard]] opt<ustr_view> getName(const ClassFile& classFile) const;
+        [[nodiscard]] opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
+        [[nodiscard]] std::vector<FlagType> getModifiers() const;
         [[nodiscard]] std::vector<MethodAccessFlag> getFlags() const
         {
             return getMethodFlags(accessFlags);

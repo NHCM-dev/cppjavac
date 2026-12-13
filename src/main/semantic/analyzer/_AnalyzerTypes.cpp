@@ -70,8 +70,7 @@ namespace javac::semantic
             {
                 if (!sameTopLevel)
                     return false;
-            }
-            else if (!samePackage && !jcutils::contains(symbol.modifiers, FlagType::Public))
+            } else if (!samePackage && !jcutils::contains(symbol.modifiers, FlagType::Public))
             {
                 const auto* owner = std::get_if<TypeSymbol>(&querySymbol(symbol.owner).data);
                 if (!owner || (owner->kind != TypeDeclarationKind::Interface
@@ -149,7 +148,8 @@ namespace javac::semantic
         {
             const auto& package = queryAsPackageSymbol(unit.package);
             const ustr qualifiedName = package.qualifiedName.empty()
-                ? name : package.qualifiedName + u'.' + name;
+                                           ? name
+                                           : package.qualifiedName + u'.' + name;
             addMatch(resolveTypeSymbol(qualifiedName, unitId));
         }
         if (!matches.empty())
@@ -177,7 +177,8 @@ namespace javac::semantic
         return matches;
     }
 
-    TypeId SemanticAnalyzer::resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId, ScopeId scopeId)
+    TypeId SemanticAnalyzer::resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId, ScopeId scopeId,
+                                         bool reportErrors)
     {
         if (const auto entry = result.writtenTypes.find(&typeNode); entry != result.writtenTypes.end())
         {
@@ -189,6 +190,11 @@ namespace javac::semantic
             result.writtenTypes.emplace(&typeNode, id);
             return id;
         };
+        const auto report = [&](SemanticErrorKind kind, opt<SourceRange> range, const std::vector<SymbolId>& ids = {})
+        {
+            if (reportErrors)
+                noticeError(kind, unitId, range, ids);
+        };
         switch (typeNode.objectType)
         {
             case ast::ObjectType::Void:
@@ -197,7 +203,7 @@ namespace javac::semantic
                 return recordType(typePrimitive(typeNode.primitiveType.value()));
             case ast::ObjectType::Array:
             {
-                TypeId element = resolveType(*typeNode.elementType, unitId, scopeId);
+                TypeId element = resolveType(*typeNode.elementType, unitId, scopeId, reportErrors);
                 if (element != TypeId::Invalid)
                 {
                     for (std::size_t i = 0; i < typeNode.dimensions.size(); ++i)
@@ -217,7 +223,7 @@ namespace javac::semantic
         const auto& parts = typeNode.nameParts;
         if (parts.empty())
         {
-            noticeError(SemanticErrorKind::UnresolvedName, unitId, typeNode.range);
+            report(SemanticErrorKind::UnresolvedName, typeNode.range);
             return recordType(TypeId::Invalid);
         }
 
@@ -243,11 +249,10 @@ namespace javac::semantic
         {
             if (ids.empty())
             {
-                noticeError(SemanticErrorKind::UnresolvedName, unitId, typeNode.range);
-            }
-            else if (ids.size() > 1)
+                report(SemanticErrorKind::UnresolvedName, typeNode.range);
+            } else if (ids.size() > 1)
             {
-                noticeError(SemanticErrorKind::AmbiguousName, unitId, typeNode.range, ids);
+                report(SemanticErrorKind::AmbiguousName, typeNode.range, ids);
             }
             return ids.size() == 1;
         };
@@ -261,7 +266,7 @@ namespace javac::semantic
         {
             if (parts.size() != 1 || !parts.front().typeArguments.empty())
             {
-                noticeError(SemanticErrorKind::InvalidTypeArgument, unitId, typeNode.range, {symbol});
+                report(SemanticErrorKind::InvalidTypeArgument, typeNode.range, {symbol});
                 return recordType(TypeId::Invalid);
             }
             result.references.emplace(&typeNode, symbol);
@@ -275,13 +280,13 @@ namespace javac::semantic
             const auto& type = queryAsTypeSymbol(symbol);
             if (!isTypeAccessible(symbol, unitId, scopeId))
             {
-                noticeError(SemanticErrorKind::InaccessibleSymbol, unitId, part.range, {symbol});
+                report(SemanticErrorKind::InaccessibleSymbol, part.range, {symbol});
                 return recordType(TypeId::Invalid);
             }
             if (!part.typeArguments.empty() && std::holds_alternative<SourceDeclaration>(querySymbol(symbol).origin)
                 && part.typeArguments.size() != type.typeParameters.size())
             {
-                noticeError(SemanticErrorKind::InvalidTypeArgument, unitId, part.range, {symbol});
+                report(SemanticErrorKind::InvalidTypeArgument, part.range, {symbol});
                 return recordType(TypeId::Invalid);
             }
             DeclaredType declared{
@@ -298,7 +303,7 @@ namespace javac::semantic
                     continue;
                 }
 
-                const TypeId argumentType = resolveType(*argument.type, unitId, scopeId);
+                const TypeId argumentType = resolveType(*argument.type, unitId, scopeId, reportErrors);
                 if (argumentType == TypeId::Invalid)
                 {
                     return recordType(TypeId::Invalid);
@@ -306,11 +311,11 @@ namespace javac::semantic
                 if (argument.genericType == ast::GenericType::Exact)
                 {
                     declared.arguments.push_back(argumentType);
-                }
-                else
+                } else
                 {
                     const auto kind = argument.genericType == ast::GenericType::Extends
-                        ? WildcardKind::Extends : WildcardKind::Super;
+                                          ? WildcardKind::Extends
+                                          : WildcardKind::Super;
                     declared.arguments.push_back(addType(WildcardType{.kind = kind, .bound = argumentType}));
                 }
             }
@@ -386,14 +391,15 @@ namespace javac::semantic
         return recordType(TypeId::Invalid);
     }
 
-    opt<TypeId> SemanticAnalyzer::constantValueType(const ast::TypeNode& typeNode, SourceUnitId sourceUnit, ScopeId scopeId)
+    opt<TypeId> SemanticAnalyzer::constantValueType(const ast::TypeNode& typeNode, SourceUnitId sourceUnit,
+                                                    ScopeId scopeId)
     {
         if (typeNode.objectType == ast::ObjectType::Primitive)
         {
             return typePrimitive(typeNode.primitiveType.value());
         }
         TypeId typeId = resolveType(typeNode, sourceUnit, scopeId);
-        return isType(typeId, STRING) ? makeOpt(typeId) : std::nullopt;
+        return isType(typeId, JAVA_LANG_STRING) ? makeOpt(typeId) : std::nullopt;
     }
 
     bool SemanticAnalyzer::isType(TypeId typeId, ustr_view binaryName)
