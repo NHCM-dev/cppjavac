@@ -61,7 +61,7 @@ namespace javac::lex
         numericStart = this->extensions.contains(JavacExtension::AllowNumericStartIdentifiers);
     }
 
-    TokenStream Lexer::lex(bool spaceAndLine, bool comment)
+    TokenStream Lexer::lex(std::function<void(uptr<Token>& errorToken)>* errorCallback, bool spaceAndLine, bool comment)
     {
         tokens.clear();
         invalidTokens.clear();
@@ -74,6 +74,7 @@ namespace javac::lex
         needEndComment = false;
         isEscaping = false;
         needEndCommentType = TokenType::Invalid;
+        this->callback = errorCallback;
 
         ustr literalValue;
         bool invalidEscape = false;
@@ -115,7 +116,9 @@ namespace javac::lex
         const auto isWhitespace = [](char16_t ch) { return ch == u' ' || ch == u'\t' || ch == u'\f'; };
         const auto pushInvalid = [&](InvalidTokenType reason) {
             pushToken(TokenType::Invalid, std::nullopt, std::nullopt, reason);
-            invalidTokens.push_back(std::make_unique<Token>(tokens.back()));
+            uptr<Token> invalidToken = std::make_unique<Token>(tokens.back());
+            (*callback)(invalidToken);
+            invalidTokens.push_back(smove(invalidToken));
         };
         const auto finishComment = [&] {
             if (comment)

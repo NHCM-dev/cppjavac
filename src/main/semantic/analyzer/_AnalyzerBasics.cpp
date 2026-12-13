@@ -109,8 +109,10 @@ namespace javac::semantic
         const std::vector<TypeId>& involvedTypes,
         opt<ustr> missingClassName, ustr_view name)
     {
-        result.errors.emplace_back(kind, sourceUnitId, range, involvedSymbols, involvedTypes, smove(missingClassName),
-                                   ustr(name));
+        result.errors.emplace_back(
+            kind, sourceUnitId, range,
+            involvedSymbols, involvedTypes,
+            smove(missingClassName), ustr(name));
     }
 
     SourceUnitId SemanticAnalyzer::addSourceUnit(SourceUnit unit)

@@ -9,6 +9,7 @@
 #include "main/core/def/Extension.h"
 
 #include <cstddef>
+#include <functional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -21,7 +22,7 @@ namespace javac::lex
         ustr sourceCode;
         std::set<JavacExtension> extensions;
         std::vector<Token> tokens;
-        std::vector<std::unique_ptr<Token>> invalidTokens;
+        std::vector<uptr<Token>> invalidTokens;
         ustr tokenBuffer;
 
         std::size_t offset = 0;
@@ -40,6 +41,8 @@ namespace javac::lex
         bool numericStart;
         LangLevel sourceLangLevel;
 
+
+        std::function<void(uptr<Token>& errorToken)>* callback = nullptr;
     public:
         Lexer(ustr_view sourceCode, std::set<JavacExtension> extensions = {},
             LangLevel sourceLangLevel = LangLevel::Eight);
@@ -51,7 +54,7 @@ namespace javac::lex
          * @param comment Process and produce comment tokens
          * @return return a vector of tokens
          */
-        TokenStream lex(bool spaceAndLine = false, bool comment = false);
+        TokenStream lex(std::function<void(uptr<Token>& errorToken)>* errorCallback, bool spaceAndLine = false, bool comment = false);
     };
 } // javac::lex
 

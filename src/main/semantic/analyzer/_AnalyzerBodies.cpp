@@ -1577,11 +1577,22 @@ namespace javac::semantic
             const TypeId type = analyzeExpression(expr->operand.get(), sourceUnitId, scopeId);
             if (type != TypeId::Invalid)
             {
-                checkWriteTarget(*expr->operand);
+                const ast::Expr* target = ast::unparenthesizedExpr(expr->operand.get());
+                const bool variable = dynamic_cast<const ast::NameExpr*>(target)
+                    || dynamic_cast<const ast::MemberAccessExpr*>(target)
+                    || dynamic_cast<const ast::ArrayAccessExpr*>(target);
                 const opt<PrimitiveType> numeric = operandType(type);
+                const ustr_view operation = expr->op == ast::IncDecOp::PlusPlus ? u"++" : u"--";
+                if (!variable)
+                {
+                    noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, expr->operand->range, {}, {type},
+                                std::nullopt, operation);
+                    return TypeId::Invalid;
+                }
+                checkWriteTarget(*expr->operand);
                 if (!numeric || numeric == PrimitiveType::Boolean)
                 {
-                    return invalidOperand(expr->op == ast::IncDecOp::PlusPlus ? u"++" : u"--", {type});
+                    return invalidOperand(operation, {type});
                 }
             }
             return type;

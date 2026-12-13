@@ -5,6 +5,7 @@
 #ifndef CPPJAVAC_SEMANTICANALYZER_H
 #define CPPJAVAC_SEMANTICANALYZER_H
 
+#include <functional>
 #include <map>
 #include <set>
 #include <span>
@@ -19,6 +20,100 @@
 
 namespace javac::semantic
 {
+    enum class MemberKind
+    {
+        Field,
+        Method
+    };
+
+    enum class InvocationPhase
+    {
+        Strict,
+        Loose,
+        VariableArity
+    };
+
+    enum class InferenceRelation
+    {
+        Equal,
+        LowerBound,
+        UpperBound,
+        Capture
+    };
+
+    struct InferenceConstraint
+    {
+        SymbolId variable;
+        TypeId type;
+        InferenceRelation relation;
+        bool explicitLambdaParameter = false;
+        const ast::Expr* captureSite = nullptr;
+        std::size_t captureIndex = 0;
+        TypeId captureFallback = TypeId::Invalid;
+        bool provisionalExceptionInput = false;
+    };
+
+    enum class PolyConstraintKind
+    {
+        Compatibility,
+        CheckedExceptions
+    };
+
+    struct DeferredPolyConstraint
+    {
+        std::vector<SymbolId> inputs;
+        std::vector<SymbolId> outputs;
+        std::vector<SymbolId> provisionalInputs;
+        PolyConstraintKind kind;
+    };
+
+    struct DeferredPolyConstraints
+    {
+        std::span<const InferenceConstraint> resolvedInputs;
+        std::vector<DeferredPolyConstraint> pending;
+        bool applicability = false;
+    };
+
+    enum class ReferenceShape
+    {
+        None,
+        Exact,
+        Inexact
+    };
+
+    struct InvocationProbe
+    {
+        InvocationInfo invocation;
+        bool defaultedTypeArguments = false;
+        bool retainBounds = false;
+        bool applicabilityOnly = false;
+        TypeId openReturn = TypeId::Invalid;
+        std::vector<SymbolId> variables;
+        std::vector<InferenceConstraint> bounds;
+    };
+
+    struct ExpressionProbe
+    {
+        TypeId type = TypeId::Invalid;
+        opt<PrimitiveType> primitive;
+        bool defaultedTypeArguments = false;
+        bool targetIndependent = false;
+    };
+
+    struct WrittenTypeArguments
+    {
+        SourceUnitId source;
+        opt<SourceRange> range;
+        TypeId type;
+    };
+
+    struct CatchRethrow
+    {
+        std::vector<TypeId> types;
+        std::vector<std::pair<const ast::Expr*, ScopeId>> sites;
+        bool reassigned = false;
+    };
+
     class SemanticAnalyzer
     {
         const std::map<Path, ast::ParserResult>& parserResults;
@@ -40,19 +135,9 @@ namespace javac::semantic
 
         std::unordered_map<SymbolId, DfsState> constantVariableVisits;
         std::unordered_map<const ast::NewExpr*, std::vector<SemanticError>> anonymousClassErrors;
-        struct WrittenTypeArguments
-        {
-            SourceUnitId source;
-            opt<SourceRange> range;
-            TypeId type;
-        };
+
         std::vector<WrittenTypeArguments> writtenTypeArguments;
-        struct CatchRethrow
-        {
-            std::vector<TypeId> types;
-            std::vector<std::pair<const ast::Expr*, ScopeId>> sites;
-            bool reassigned = false;
-        };
+
         std::unordered_map<SymbolId, CatchRethrow> catchRethrows;
         std::unordered_map<const ast::Statement*, opt<bool>> statementCompletion;
         std::unordered_set<const ast::Statement*> reachableBreaks;
@@ -222,11 +307,7 @@ namespace javac::semantic
 
 
         // === Names and members ===
-        enum class MemberKind
-        {
-            Field,
-            Method
-        };
+
 
         SymbolId resolveName(const ast::NameExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
             bool reportErrors = false, bool assignmentTarget = false);
@@ -260,79 +341,7 @@ namespace javac::semantic
 
 
         // === Method calls ===
-        enum class InvocationPhase
-        {
-            Strict,
-            Loose,
-            VariableArity
-        };
 
-        enum class InferenceRelation
-        {
-            Equal,
-            LowerBound,
-            UpperBound,
-            Capture
-        };
-
-        struct InferenceConstraint
-        {
-            SymbolId variable;
-            TypeId type;
-            InferenceRelation relation;
-            bool explicitLambdaParameter = false;
-            const ast::Expr* captureSite = nullptr;
-            std::size_t captureIndex = 0;
-            TypeId captureFallback = TypeId::Invalid;
-            bool provisionalExceptionInput = false;
-        };
-
-        enum class PolyConstraintKind
-        {
-            Compatibility,
-            CheckedExceptions
-        };
-
-        struct DeferredPolyConstraint
-        {
-            std::vector<SymbolId> inputs;
-            std::vector<SymbolId> outputs;
-            std::vector<SymbolId> provisionalInputs;
-            PolyConstraintKind kind;
-        };
-
-        struct DeferredPolyConstraints
-        {
-            std::span<const InferenceConstraint> resolvedInputs;
-            std::vector<DeferredPolyConstraint> pending;
-            bool applicability = false;
-        };
-
-        enum class ReferenceShape
-        {
-            None,
-            Exact,
-            Inexact
-        };
-
-        struct InvocationProbe
-        {
-            InvocationInfo invocation;
-            bool defaultedTypeArguments = false;
-            bool retainBounds = false;
-            bool applicabilityOnly = false;
-            TypeId openReturn = TypeId::Invalid;
-            std::vector<SymbolId> variables;
-            std::vector<InferenceConstraint> bounds;
-        };
-
-        struct ExpressionProbe
-        {
-            TypeId type = TypeId::Invalid;
-            opt<PrimitiveType> primitive;
-            bool defaultedTypeArguments = false;
-            bool targetIndependent = false;
-        };
 
         SymbolId resolveMethod(const ast::CallExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
             TypeId expected = TypeId::Invalid, InvocationProbe* probe = nullptr);
@@ -499,13 +508,7 @@ namespace javac::semantic
             LangLevel sourceLevel = LangLevel::Eight
             );
 
-        SemanticResult analyze();
-    };
-
-    class ClassFinder
-    {
-    public:
-
+        SemanticResult analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback);
     };
 } // javac
 

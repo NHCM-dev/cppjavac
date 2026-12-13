@@ -171,7 +171,7 @@ namespace javac::lex
     struct TokenStream
     {
         std::vector<Token> tokens;
-        std::vector<std::unique_ptr<Token>> invalidTokens;
+        std::vector<uptr<Token>> invalidTokens;
         std::vector<std::size_t> sourceOffsets; // Translated code-unit offsets mapped to original offsets.
     };
 

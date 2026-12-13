@@ -109,7 +109,7 @@ namespace javac::ast
             }
             catch (const ParsingError& error)
             {
-                recordError(error);
+                noticeError(error);
                 recover(start, RecoveryContext::Statement, &error);
             }
             allowConstructorCall &= langLevelMeet(LangLevel::TwentyFive);
@@ -426,7 +426,7 @@ namespace javac::ast
                     }
                     catch (const ParsingError& error)
                     {
-                        recordError(error);
+                        noticeError(error);
                         recover(start, RecoveryContext::SwitchGroup, &error);
                         branch.range->end = rangeFrom(start).end;
                     }
@@ -595,7 +595,7 @@ namespace javac::ast
             }
             catch (const ParsingError& error)
             {
-                recordError(error);
+                noticeError(error);
                 recover(start, RecoveryContext::CatchClause, &error);
                 statement->range->end = rangeFrom(start).end;
             }

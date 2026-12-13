@@ -56,61 +56,30 @@ namespace javac
                 + " source file(s)", SEMANTIC);
         }
 
-        try
+        std::function errorCallback = [&](semantic::SemanticError& error, semantic::SemanticResult& result)
         {
-            semantic::SemanticAnalyzer analyzer(
-                compileRtData->parserResults,
-                compilerConfig.classPaths,
-                compilerConfig.modulePaths,
-                compilerConfig.sourceLangLevel);
-            compileRtData->semanticResult = analyzer.analyze();
-        }
-        catch (const std::runtime_error& error)
-        {
-            noticeError(error.what(), SEMANTIC);
-            return false;
-        }
-
-        return !reportSemanticErrors(compileRtData->semanticResult);
-    }
-
-    bool Compiler::reportSemanticErrors(const semantic::SemanticResult& result)
-    {
-        std::vector<const semantic::SemanticError*> errors;
-        errors.reserve(result.errors.size());
-        for (const semantic::SemanticError& error : result.errors)
-        {
-            errors.push_back(&error);
-        }
-        std::ranges::stable_sort(errors, {}, [](const semantic::SemanticError* error)
-        {
-            return std::tuple{error->unit, error->range ? error->range->begin.offsetInFile : 0};
-        });
-
-        for (const semantic::SemanticError* error : errors)
-        {
-            const std::string message = error->message(result);
-            const auto unit = result.sourceUnits.find(error->unit);
+            const std::string message = error.message(result);
+            const auto unit = result.sourceUnits.find(error.unit);
             if (unit == result.sourceUnits.end())
             {
                 noticeError(message, SEMANTIC);
-                continue;
+                return;
             }
 
             const Path& file = unit->second.file;
-            jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error->range,
+            jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error.range,
                 compileRtData->sourceCodes.at(file));
             compileRtData->errors.push_back(message);
 
             using enum semantic::SemanticErrorKind;
-            if (error->kind != DuplicateDeclaration && error->kind != AmbiguousName
-                && error->kind != AmbiguousOverload && error->kind != NoApplicableOverload)
+            if (error.kind != DuplicateDeclaration && error.kind != AmbiguousName
+                && error.kind != AmbiguousOverload && error.kind != NoApplicableOverload)
             {
-                continue;
+                return;
             }
-            const std::string_view note = error->kind == DuplicateDeclaration
+            const std::string_view note = error.kind == DuplicateDeclaration
                 ? "conflicting declaration is here" : "candidate declared here";
-            for (semantic::SymbolId id : error->involvedSymbols)
+            for (semantic::SymbolId id : error.involvedSymbols)
             {
                 const auto symbol = result.symbols.find(id);
                 if (symbol == result.symbols.end())
@@ -122,8 +91,8 @@ namespace javac
                 {
                     continue;
                 }
-                if (declaration->unit == error->unit && error->range
-                    && declaration->node->range->begin.offsetInFile == error->range->begin.offsetInFile)
+                if (declaration->unit == error.unit && error.range
+                    && declaration->node->range->begin.offsetInFile == error.range->begin.offsetInFile)
                 {
                     continue;
                 }
@@ -135,8 +104,24 @@ namespace javac
                         declaration->node->range, compileRtData->sourceCodes.at(declarationFile));
                 }
             }
+        };
+
+        try
+        {
+            semantic::SemanticAnalyzer analyzer(
+                compileRtData->parserResults,
+                compilerConfig.classPaths,
+                compilerConfig.modulePaths,
+                compilerConfig.sourceLangLevel);
+            compileRtData->semanticResult = analyzer.analyze(&errorCallback);
         }
-        return !errors.empty();
+        catch (const std::runtime_error& error)
+        {
+            noticeError(error.what(), SEMANTIC);
+            return false;
+        }
+
+        return compileRtData->semanticResult.errors.empty();
     }
 
     bool Compiler::lex()
@@ -153,12 +138,20 @@ namespace javac
                 jcutils::printDebugCustom("Lexing file \"" + displayPath + "\"", LEXER);
             }
 
+            std::function errorCallback = [&](uptr<lex::Token>& token)
+            {
+                const auto message = lex::invalidTokenStr(token->invalidReason.value());
+                jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, path, message,
+                    token->range, sourceCode);
+                compileRtData->errors.emplace_back(message);
+            };
+
             lex::TokenStream tokenStream;
             try
             {
 
                 lex::Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
-                tokenStream = lexer.lex();
+                tokenStream = lexer.lex(&errorCallback);
             }
             catch (const std::invalid_argument& error)
             {
@@ -167,24 +160,12 @@ namespace javac
                 continue;
             }
 
-            hasError |= reportInvalidTokens(path, sourceCode, tokenStream);
+            hasError |= !tokenStream.invalidTokens.empty();
 
             compileRtData->tokenStreams.emplace(path, smove(tokenStream));
         }
 
         return !hasError;
-    }
-
-    bool Compiler::reportInvalidTokens(const Path& file, ustr_view source, const lex::TokenStream& tokens)
-    {
-        for (const auto& token : tokens.invalidTokens)
-        {
-            const auto message = lex::invalidTokenStr(token->invalidReason.value());
-            jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message,
-                token->range, source);
-            compileRtData->errors.emplace_back(message);
-        }
-        return !tokens.invalidTokens.empty();
     }
 
     bool Compiler::parse()
@@ -205,18 +186,25 @@ namespace javac
                 jcutils::printDebugCustom("Parsing file \"" + displayPath + "\"", PARSER);
             }
 
+            std::function errorCallback = [&](ast::ParsingError& error)
+            {
+                auto message = error.message();
+                jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error.range, compileRtData->sourceCodes.at(file));
+                compileRtData->errors.push_back(smove(message));
+            };
+
             ast::ParserResult result;
             try
             {
                 ast::Parser parser = {smove(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
-                result = parser.parse();
+                result = parser.parse(&errorCallback);
             }
             catch (const ast::ParsingError& error)
             {
                 result.errors.push_back(error);
             }
 
-            hasError |= reportParsingErrorExperimental(file, compileRtData->sourceCodes.at(file), result);
+            hasError |= !result.errors.empty();
 
             compileRtData->parserResults.emplace(file, smove(result));
         }

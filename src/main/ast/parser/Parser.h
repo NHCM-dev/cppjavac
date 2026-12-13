@@ -5,6 +5,7 @@
 #ifndef JAVACOMPILER_PARSER_H
 #define JAVACOMPILER_PARSER_H
 
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -45,6 +46,7 @@ namespace javac::ast
         opt<std::pair<std::size_t, lex::Token>> typeCloseRemainder;
         bool allowCastLambda = true;
 
+        std::function<void(ParsingError& error)>* callback = nullptr;
 
 
 
@@ -570,7 +572,7 @@ namespace javac::ast
         void checkModifierConflicts(const std::vector<ModifierFlag>& modifiers, jcutils::ModifierDeclaration declaration);
         static void attachTypeAnnotations(TypeNode& type, std::vector<ModifierFlag>& modifiers);
 
-        void recordError(ParsingError error);
+        void noticeError(ParsingError error);
         [[nodiscard]] std::vector<lex::Token> tokensInRange(const SourceRange& range) const;
 
     public:
@@ -582,7 +584,7 @@ namespace javac::ast
         Parser(lex::TokenStream inputStream, Path filePath,
             std::set<JavacExtension> extensions = {}, LangLevel sourceLangLevel = LangLevel::Eight);
 
-        ParserResult parse();
+        ParserResult parse(std::function<void(ParsingError& error)>* errorCallback);
     };
 
 } // javac::ast

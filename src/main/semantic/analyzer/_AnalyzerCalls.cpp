@@ -777,7 +777,7 @@ namespace javac::semantic
                                  nullptr, probe, expected);
     }
 
-    SemanticAnalyzer::InvocationProbe SemanticAnalyzer::probeInvocation(const ast::CallExpr& input,
+    InvocationProbe SemanticAnalyzer::probeInvocation(const ast::CallExpr& input,
         SourceUnitId sourceUnitId, ScopeId scopeId, TypeId expected, bool retainBounds, bool applicabilityOnly)
     {
         const std::size_t errorCount = result.errors.size();

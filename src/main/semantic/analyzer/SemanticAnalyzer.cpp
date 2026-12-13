@@ -736,7 +736,7 @@ namespace javac::semantic
         }
     }
 
-    SemanticResult SemanticAnalyzer::analyze()
+    SemanticResult SemanticAnalyzer::analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback)
     {
         result = {};
         sourceTypesByBinaryName.clear();
@@ -807,6 +807,14 @@ namespace javac::semantic
             checkDefiniteAssignment(unitId);
         }
         checkWrittenTypeArguments();
+
+        if (errorCallback)
+        {
+            for (SemanticError& error : result.errors)
+            {
+                (*errorCallback)(error, result);
+            }
+        }
 
         return result;
     }

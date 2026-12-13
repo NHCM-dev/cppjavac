@@ -75,11 +75,19 @@ namespace javac
                 jcutils::printDebugCustom("Lexing file \"" + displayPath + "\"", LEXER);
             }
 
+            std::function errorCallback = [&](uptr<lex::Token>& token)
+            {
+                const auto message = lex::invalidTokenStr(token->invalidReason.value());
+                jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, path, message,
+                    token->range, sourceCode);
+                compileRtData->errors.emplace_back(message);
+            };
+
             lex::TokenStream tokenStream;
             try
             {
                 lex::Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
-                tokenStream = lexer.lex(true, true);
+                tokenStream = lexer.lex(&errorCallback, true, true);
             }
             catch (const std::invalid_argument& error)
             {
@@ -88,7 +96,7 @@ namespace javac
                 continue;
             }
 
-            hasError |= reportInvalidTokens(path, sourceCode, tokenStream);
+            hasError |= !tokenStream.invalidTokens.empty();
             const auto output = TokenStreamRenderTool::renderListing(sourceCode, tokenStream);
             const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
             const Path destination = getWritePath(path, "javal");
@@ -100,18 +108,6 @@ namespace javac
         }
 
         return !hasError;
-    }
-
-    bool Compiler::reportParsingErrorExperimental(const Path& file, ustr_view source,
-        const ast::ParserResult& parserResult)
-    {
-        for (const auto& error : parserResult.errors)
-        {
-            auto message = error.message();
-            jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error.range, source);
-            compileRtData->errors.push_back(smove(message));
-        }
-        return !parserResult.errors.empty();
     }
 
     bool Compiler::parseExperimental()

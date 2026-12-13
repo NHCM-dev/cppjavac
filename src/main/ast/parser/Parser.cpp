@@ -4,8 +4,6 @@
 
 #include "Parser.h"
 
-#include <utility>
-
 #include "ParserException.h"
 #include "ParserUtil.h"
 #include "main/util/DataUtil.h"
@@ -55,13 +53,14 @@ namespace javac::ast
         });
     }
 
-    ParserResult Parser::parse()
+    ParserResult Parser::parse(std::function<void(ParsingError& error)>* errorCallback)
     {
         compilationUnit = {};
         errors.clear();
         tokenPointer = 0;
         typeCloseRemainder.reset();
         compilationUnit.unitType = decideType(filePath);
+        this->callback = errorCallback;
 
         try
         {
@@ -76,7 +75,7 @@ namespace javac::ast
         }
         catch (const ParsingError& error)
         {
-            recordError(error);
+            noticeError(error);
         }
         compilationUnit.range = SourceRange{SourceLocation{}, tokens().back().range.end};
         ParserResult result;
@@ -101,7 +100,7 @@ namespace javac::ast
             }
             catch (const ParsingError& error)
             {
-                recordError(error);
+                noticeError(error);
                 recover(start, RecoveryContext::Header, &error);
             }
         }
@@ -154,7 +153,7 @@ namespace javac::ast
             }
             catch (const ParsingError& error)
             {
-                recordError(error);
+                noticeError(error);
                 recover(start, RecoveryContext::TopLevel, &error);
             }
         }
@@ -195,7 +194,7 @@ namespace javac::ast
             }
             catch (const ParsingError& error)
             {
-                recordError(error);
+                noticeError(error);
                 recover(directiveStart, RecoveryContext::ModuleDirective, &error);
             }
         }
@@ -219,7 +218,7 @@ namespace javac::ast
                 auto decl = parseImportDecl();
                 if (misplaced)
                 {
-                    recordError(ParsingError(ParserExceptionType::MisplacedImport, ParserErrorFormat::MisplacedImport, decl.range));
+                    noticeError(ParsingError(ParserExceptionType::MisplacedImport, ParserErrorFormat::MisplacedImport, decl.range));
                 }
                 else
                 {
@@ -228,7 +227,7 @@ namespace javac::ast
             }
             catch (const ParsingError& error)
             {
-                recordError(error);
+                noticeError(error);
                 recover(start, RecoveryContext::Header, &error);
             }
         }

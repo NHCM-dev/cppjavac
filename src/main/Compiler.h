@@ -79,15 +79,12 @@ namespace javac
         bool inspect();
 
         bool lex();
-        bool reportInvalidTokens(const Path& file, ustr_view source, const lex::TokenStream& tokens);
         bool lexExperimental();
 
         bool parse();
-        bool reportParsingErrorExperimental(const Path& file, ustr_view source, const ast::ParserResult& parserResult);
         bool parseExperimental();
 
         bool analyze();
-        bool reportSemanticErrors(const semantic::SemanticResult& result);
 
         bool classFileExperimental();
 

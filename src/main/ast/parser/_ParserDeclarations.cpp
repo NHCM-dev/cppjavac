@@ -184,7 +184,7 @@ namespace javac::ast
             }
             catch (const ParsingError& error)
             {
-                recordError(error);
+                noticeError(error);
                 recover(start, RecoveryContext::TypeMember, &error);
             }
         }

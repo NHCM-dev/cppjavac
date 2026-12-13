@@ -478,7 +478,7 @@ namespace javac::semantic
         return commonReferenceType(first, second);
     }
 
-    SemanticAnalyzer::ExpressionProbe SemanticAnalyzer::probeExpression(const ast::Expr* input,
+    ExpressionProbe SemanticAnalyzer::probeExpression(const ast::Expr* input,
         SourceUnitId sourceUnitId, ScopeId scopeId, TypeId expected, bool loose, bool applicabilityOnly)
     {
         input = ast::unparenthesizedExpr(input);
@@ -868,7 +868,7 @@ namespace javac::semantic
         return qualifier;
     }
 
-    SemanticAnalyzer::ReferenceShape SemanticAnalyzer::referenceShape(const ast::MethodRefExpr& input,
+    ReferenceShape SemanticAnalyzer::referenceShape(const ast::MethodRefExpr& input,
     std::size_t arity, SourceUnitId sourceUnitId, ScopeId scopeId, ExecutableSignature* exactSignature)
     {
         const auto [qualifier, typeName] = resolveReferenceQualifier(input, sourceUnitId, scopeId, false);
