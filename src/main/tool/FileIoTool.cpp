@@ -124,11 +124,11 @@ opt<ByteArray> FileIOTool::readZipEntry(const Path& path, const std::string& ent
     return bytes;
 }
 
-std::vector<std::string> FileIOTool::listZipEntries(const Path& path)
+std::vector<std::string> FileIOTool::listZipEntries(const Path& path, std::size_t offset)
 {
     ArchiveInput input{};
     mz_zip_archive zip{};
-    openArchive(path, 0, input, zip);
+    openArchive(path, offset, input, zip);
     const std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> reader(&zip, mz_zip_reader_end);
     std::vector<std::string> entries;
     for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); ++i)

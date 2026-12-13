@@ -759,62 +759,81 @@ namespace javac::semantic
         voidTypeId = booleanTypeId = charTypeId = byteTypeId = shortTypeId = TypeId::Invalid;
         intTypeId = longTypeId = floatTypeId = doubleTypeId = TypeId::Invalid;
 
+        std::size_t reportedErrors = 0;
+        const auto reportErrors = [&]
+        {
+            if (errorCallback != nullptr)
+            {
+                while (reportedErrors < result.errors.size())
+                {
+                    (*errorCallback)(result.errors[reportedErrors++], result);
+                }
+            }
+        };
+
         readSourceUnits();
         readModuleDirectives();
         checkSplitPackages();
+        reportErrors();
 
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             readTopLevelTypes(unitId);
+            reportErrors();
         }
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             readImports(unitId);
+            reportErrors();
         }
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             readTypeHeaders(unitId);
+            reportErrors();
         }
 
         std::unordered_map<SymbolId, DfsState> visits;
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             scanTypeHierarchy(unitId, visits);
+            reportErrors();
         }
         checkSealedHierarchy();
+        reportErrors();
 
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             readFields(unitId);
+            reportErrors();
         }
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             readMethods(unitId);
+            reportErrors();
         }
         checkModuleServices();
+        reportErrors();
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             validateStaticImports(unitId);
+            reportErrors();
         }
 
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             readConstantFields(unitId);
+            reportErrors();
         }
         for (const auto& [unitId, unit] : result.sourceUnits)
         {
             analyzeBodies(unitId);
+            reportErrors();
             checkDefiniteAssignment(unitId);
+            reportErrors();
         }
         checkWrittenTypeArguments();
 
-        if (errorCallback)
-        {
-            for (SemanticError& error : result.errors)
-            {
-                (*errorCallback)(error, result);
-            }
-        }
+        reportErrors();
 
         return result;
     }

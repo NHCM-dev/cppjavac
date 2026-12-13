@@ -104,6 +104,10 @@ namespace javac::semantic
 
     opt<PrimitiveType> SemanticAnalyzer::conditionalPrimitive(TypeId type)
     {
+        if (type == TypeId::Invalid)
+        {
+            return std::nullopt;
+        }
         const TypeRecord& record = queryType(type);
         if (const PrimitiveType* primitive = std::get_if<PrimitiveType>(&record))
         {

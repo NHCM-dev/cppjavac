@@ -396,6 +396,20 @@ namespace javac::semantic
             {
                 const bool jmod = path.extension() == ".jmod";
                 // A JMOD starts with a four-byte header before its ZIP payload.
+                if (runtime && path == *runtime)
+                {
+                    auto index = runtimeEntries.find(path);
+                    if (index == runtimeEntries.end())
+                    {
+                        const std::vector<std::string> entries = FileIOTool::listZipEntries(path, jmod ? 4 : 0);
+                        index = runtimeEntries.try_emplace(path, entries.begin(), entries.end()).first;
+                    }
+                    const std::string runtimeEntry = jmod ? "classes/" + entryName : entryName;
+                    if (!index->second.contains(runtimeEntry))
+                    {
+                        continue;
+                    }
+                }
                 const opt<ByteArray> bytes = jmod ? FileIOTool::readZipEntry(path, "classes/" + entryName, 4)
                                                  : readJarEntry(path, entryName);
                 if (bytes)

@@ -6,6 +6,7 @@
 #define CPPJAVAC_CLASSPATHREADER_H
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "main/bytecode/defs/ClassFileDef.h"
 #include "main/core/DataDef.h"
@@ -26,6 +27,7 @@ namespace javac::semantic
         std::map<ustr, Path> moduleArchives;
         std::map<Path, std::string> manifests;
         std::map<ustr, Path> automaticModules;
+        std::map<Path, std::unordered_set<std::string>> runtimeEntries;
         unsigned release;
         opt<Path> runtime;
         std::map<std::pair<Path, ustr>, uptr<LocatedClassFile>> classFiles;

@@ -22,7 +22,7 @@ public:
 
     // Reads an exact ZIP entry name. Returns nullopt when the entry is missing.
     static opt<ByteArray> readZipEntry(const Path& path, const std::string& entryName, std::size_t offset = 0);
-    static std::vector<std::string> listZipEntries(const Path& path);
+    static std::vector<std::string> listZipEntries(const Path& path, std::size_t offset = 0);
 
     /**
      * Write bytes to a file, creating missing parent directories and overwriting existing contents.
