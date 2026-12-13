@@ -9,6 +9,28 @@
 
 namespace javac
 {
+    static void appendPaths(std::vector<Path>& destination, std::string_view paths)
+    {
+        #ifdef _WIN32
+        constexpr char separator = ';';
+        #else
+        constexpr char separator = ':';
+        #endif
+        while (!paths.empty())
+        {
+            const std::size_t end = paths.find(separator);
+            if (end != 0)
+            {
+                destination.emplace_back(std::string(paths.substr(0, end)));
+            }
+            if (end == std::string_view::npos)
+            {
+                break;
+            }
+            paths.remove_prefix(end + 1);
+        }
+    }
+
     JavacConfig* ConfigParser::parseConfig(const std::vector<std::string>& args)
     {
         if (args.empty())
@@ -92,8 +114,7 @@ namespace javac
                 {
                     throw std::invalid_argument("No source path given");
                 }
-                Path srcPath = {*nextArg};
-                srcPaths.emplace_back(srcPath);
+                appendPaths(srcPaths, *nextArg);
                 i++;
                 continue;
             }
@@ -118,8 +139,7 @@ namespace javac
                 {
                     throw std::invalid_argument("No classpath given");
                 }
-                Path cp = {*nextArg};
-                classPaths.emplace_back(cp);
+                appendPaths(classPaths, *nextArg);
                 i++;
                 continue;
             }
@@ -129,25 +149,7 @@ namespace javac
                 {
                     throw std::invalid_argument("No module path given");
                 }
-                #ifdef _WIN32
-                constexpr char separator = ';';
-                #else
-                constexpr char separator = ':';
-                #endif
-                std::string_view paths(*nextArg);
-                while (!paths.empty())
-                {
-                    const std::size_t end = paths.find(separator);
-                    if (end != 0)
-                    {
-                        modulePaths.emplace_back(std::string(paths.substr(0, end)));
-                    }
-                    if (end == std::string_view::npos)
-                    {
-                        break;
-                    }
-                    paths.remove_prefix(end + 1);
-                }
+                appendPaths(modulePaths, *nextArg);
                 i++;
                 continue;
             }

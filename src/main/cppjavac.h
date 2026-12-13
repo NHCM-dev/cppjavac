@@ -55,9 +55,20 @@ Options:
 
     -ex, --extension:{<name[,name...]>:all}
                                    Enable compiler extensions
-    -s, --source-path <path>       Set the source file directory
+
+
+    -s, --source-path <paths>      Add source paths
     -o, --output-path <path>       Set the class file output directory
-    -cp, --class-path <path>       Set the classpath directory
+    -cp, --class-path, --classpath <paths>
+                                   Add classpath entries
+    --module-path <paths>          Add module path entries
+
+                                   Separate path entries with ; on Windows
+                                   or : on Linux and macOS. Quote the list
+                                   when required by the shell. These three
+                                   options may also be repeated.
+
+
     -g, --generate-debug:{lines,vars,source:none}
                                    Generate debug information
     -h, --help                     Print this help message
