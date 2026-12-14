@@ -10,6 +10,7 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <unordered_map>
 #include <miniz.h>
 
 namespace
@@ -95,56 +96,84 @@ std::vector<std::byte> FileIOTool::readBytes(const Path& path)
     return result;
 }
 
-opt<ByteArray> FileIOTool::readZipEntry(const Path& path, const std::string& entryName, std::size_t offset)
+struct ZipArchive::State
 {
-    ArchiveInput input{};
+    Path path;
+    std::size_t offset;
     mz_zip_archive zip{};
-    openArchive(path, offset, input, zip);
-    const std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> reader(
-        &zip, mz_zip_reader_end);
+    std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> reader{nullptr, mz_zip_reader_end};
+    std::vector<std::string> names;
+    std::unordered_map<std::string_view, mz_uint> indices;
 
-    const int index = mz_zip_reader_locate_file(&zip, entryName.c_str(), nullptr, MZ_ZIP_FLAG_CASE_SENSITIVE);
-    if (index < 0)
+    State(const Path& path, std::size_t offset) : path(path), offset(offset)
+    {
+        ArchiveInput input{};
+        openArchive(path, offset, input, zip);
+        reader.reset(&zip);
+        zip.m_pIO_opaque = nullptr;
+
+        const mz_uint count = mz_zip_reader_get_num_files(&zip);
+        names.reserve(count);
+        indices.reserve(count);
+        for (mz_uint i = 0; i < count; ++i)
+        {
+            const mz_uint size = mz_zip_reader_get_filename(&zip, i, nullptr, 0);
+            if (size > 1)
+            {
+                std::string name(size, '\0');
+                if (mz_zip_reader_get_filename(&zip, i, name.data(), size) == size)
+                {
+                    name.pop_back();
+                    names.push_back(smove(name));
+                    indices.try_emplace(names.back(), i);
+                }
+            }
+        }
+    }
+};
+
+ZipArchive::ZipArchive(const Path& path, std::size_t offset) : state(makeUniq<State>(path, offset)) {}
+
+ZipArchive::~ZipArchive() = default;
+
+opt<ByteArray> ZipArchive::readEntry(const std::string& name)
+{
+    const auto found = state->indices.find(name);
+    if (found == state->indices.end())
     {
         return std::nullopt;
     }
 
+    mz_zip_archive& zip = state->zip;
+    const mz_uint index = found->second;
     mz_zip_archive_file_stat entry{};
     if (!mz_zip_reader_file_stat(&zip, index, &entry)
         || entry.m_uncomp_size > std::numeric_limits<std::size_t>::max())
     {
-        throw std::runtime_error("Cannot read ZIP entry " + entryName + " in " + path.string());
+        throw std::runtime_error("Cannot read ZIP entry " + name + " in " + state->path.string());
     }
 
-    ByteArray bytes(entry.m_uncomp_size);
-    if (!mz_zip_reader_extract_to_mem(&zip, index, bytes.data(), bytes.size(), 0))
+    // Keep the parsed directory in memory without holding every archive file open.
+    ArchiveInput input{std::ifstream(state->path.fsPath(), std::ios::binary),
+                       static_cast<std::streamoff>(state->offset)};
+    if (!input.stream)
     {
-        throw std::runtime_error("Cannot extract ZIP entry " + entryName + " in " + path.string());
+        throw std::runtime_error("Cannot read ZIP: " + state->path.string());
+    }
+    ByteArray bytes(entry.m_uncomp_size);
+    zip.m_pIO_opaque = &input;
+    const bool extracted = mz_zip_reader_extract_to_mem(&zip, index, bytes.data(), bytes.size(), 0);
+    zip.m_pIO_opaque = nullptr;
+    if (!extracted)
+    {
+        throw std::runtime_error("Cannot extract ZIP entry " + name + " in " + state->path.string());
     }
     return bytes;
 }
 
-std::vector<std::string> FileIOTool::listZipEntries(const Path& path, std::size_t offset)
+const std::vector<std::string>& ZipArchive::entries() const
 {
-    ArchiveInput input{};
-    mz_zip_archive zip{};
-    openArchive(path, offset, input, zip);
-    const std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> reader(&zip, mz_zip_reader_end);
-    std::vector<std::string> entries;
-    for (mz_uint i = 0; i < mz_zip_reader_get_num_files(&zip); ++i)
-    {
-        const mz_uint size = mz_zip_reader_get_filename(&zip, i, nullptr, 0);
-        if (size > 1)
-        {
-            std::string name(size, '\0');
-            if (mz_zip_reader_get_filename(&zip, i, name.data(), size) == size)
-            {
-                name.pop_back();
-                entries.push_back(smove(name));
-            }
-        }
-    }
-    return entries;
+    return state->names;
 }
 
 int FileIOTool::writeFile(const Path& path, const std::vector<std::byte>& bytes)

@@ -11,6 +11,20 @@
 
 #include "main/core/DataDef.h"
 
+class ZipArchive
+{
+    struct State;
+    uptr<State> state;
+
+public:
+    explicit ZipArchive(const Path& path, std::size_t offset = 0);
+    ~ZipArchive();
+
+    // Reads an exact, case-sensitive entry name.
+    opt<ByteArray> readEntry(const std::string& name);
+    const std::vector<std::string>& entries() const;
+};
+
 class FileIOTool
 {
 public:
@@ -19,10 +33,6 @@ public:
 
     // Reads the entire file as raw bytes. Throws std::ios_base::failure on I/O errors.
     static std::vector<std::byte> readBytes(const Path& path);
-
-    // Reads an exact ZIP entry name. Returns nullopt when the entry is missing.
-    static opt<ByteArray> readZipEntry(const Path& path, const std::string& entryName, std::size_t offset = 0);
-    static std::vector<std::string> listZipEntries(const Path& path, std::size_t offset = 0);
 
     /**
      * Write bytes to a file, creating missing parent directories and overwriting existing contents.

@@ -5,12 +5,12 @@
 #ifndef CPPJAVAC_CLASSPATHREADER_H
 #define CPPJAVAC_CLASSPATHREADER_H
 #include <map>
-#include <unordered_map>
-#include <unordered_set>
+#include <set>
 
 #include "main/bytecode/defs/ClassFileDef.h"
 #include "main/core/DataDef.h"
 #include "main/core/def/UnicodeString.h"
+#include "main/tool/FileIoTool.h"
 
 namespace javac::semantic
 {
@@ -27,17 +27,22 @@ namespace javac::semantic
         std::map<ustr, Path> moduleArchives;
         std::map<Path, std::string> manifests;
         std::map<ustr, Path> automaticModules;
-        std::map<Path, std::unordered_set<std::string>> runtimeEntries;
+        std::map<Path, ZipArchive> archives;
+        std::map<Path, bool> multiReleaseArchives;
         unsigned release;
         opt<Path> runtime;
         std::map<std::pair<Path, ustr>, uptr<LocatedClassFile>> classFiles;
+        std::set<std::pair<Path, ustr>> missingClasses;
 
         static opt<Path> runtimeArchive(const Path& home);
         static opt<Path> findRuntimeArchive();
+        void appendClasspath(const Path& path);
+        ZipArchive& archiveReader(const Path& archive);
+        bool isMultiRelease(const Path& archive);
     public:
 
         ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths = {}, unsigned release = 8);
-        const std::map<ustr, Path>& automaticModulePaths() const { return automaticModules; }
+        [[nodiscard]] const std::map<ustr, Path>& automaticModulePaths() const { return automaticModules; }
         opt<Path> addRuntimeModule(ustr_view name);
         opt<Path> addModule(ustr_view name);
         opt<bc::ClassFile> readModule(const Path& archive);

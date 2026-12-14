@@ -13,7 +13,6 @@
 #include <cstdlib>
 
 #include "main/bytecode/ClassFileReader.h"
-#include "main/tool/FileIoTool.h"
 #include "main/tool/EncodingTool.h"
 
 namespace javac::semantic
@@ -74,7 +73,7 @@ namespace javac::semantic
                     }
                 }
             }
-            if (end == std::basic_string_view<wchar_t>::npos)
+            if (end == decltype(directories)::npos)
             {
                 break;
             }
@@ -164,10 +163,7 @@ namespace javac::semantic
         }
         if (const auto archive = moduleArchives.find(ustr(name)); archive != moduleArchives.end())
         {
-            if (std::ranges::find(classpaths, archive->second) == classpaths.end())
-            {
-                classpaths.push_back(archive->second);
-            }
+            appendClasspath(archive->second);
             return archive->second;
         }
         return std::nullopt;
@@ -184,11 +180,22 @@ namespace javac::semantic
         {
             return std::nullopt;
         }
-        if (std::ranges::find(classpaths, archive) == classpaths.end())
-        {
-            classpaths.push_back(archive);
-        }
+        appendClasspath(archive);
         return archive;
+    }
+
+    void ClasspathReader::appendClasspath(const Path& path)
+    {
+        if (std::ranges::find(classpaths, path) == classpaths.end())
+        {
+            classpaths.push_back(path);
+            missingClasses.clear();
+        }
+    }
+
+    ZipArchive& ClasspathReader::archiveReader(const Path& archive)
+    {
+        return archives.try_emplace(archive, archive, archive.extension() == ".jmod" ? 4 : 0).first->second;
     }
 
     std::string ClasspathReader::manifestAttribute(const Path& archive, std::string_view name)
@@ -196,7 +203,7 @@ namespace javac::semantic
         const auto [entry, inserted] = manifests.try_emplace(archive);
         if (inserted)
         {
-            if (const auto bytes = FileIOTool::readZipEntry(archive, "META-INF/MANIFEST.MF"))
+            if (const opt<ByteArray> bytes = archiveReader(archive).readEntry("META-INF/MANIFEST.MF"))
             {
                 entry->second.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
             }
@@ -242,21 +249,32 @@ namespace javac::semantic
         return header == name ? value : std::string{};
     }
 
-    opt<ByteArray> ClasspathReader::readJarEntry(const Path& archive, const std::string& entry)
+    bool ClasspathReader::isMultiRelease(const Path& archive)
     {
+        const auto known = multiReleaseArchives.find(archive);
+        if (known != multiReleaseArchives.end())
+        {
+            return known->second;
+        }
         std::string enabled = manifestAttribute(archive, "multi-release");
         std::ranges::transform(enabled, enabled.begin(), [](unsigned char ch) { return std::tolower(ch); });
-        if (enabled == "true")
+        return multiReleaseArchives.try_emplace(archive, enabled == "true").first->second;
+    }
+
+    opt<ByteArray> ClasspathReader::readJarEntry(const Path& archive, const std::string& entry)
+    {
+        ZipArchive& reader = archiveReader(archive);
+        if (release >= 9 && isMultiRelease(archive))
         {
             for (unsigned level = release; level >= 9; --level)
             {
-                if (auto bytes = FileIOTool::readZipEntry(archive, "META-INF/versions/" + std::to_string(level) + "/" + entry))
+                if (opt<ByteArray> bytes = reader.readEntry("META-INF/versions/" + std::to_string(level) + "/" + entry))
                 {
                     return bytes;
                 }
             }
         }
-        return FileIOTool::readZipEntry(archive, entry);
+        return reader.readEntry(entry);
     }
 
     opt<bc::ClassFile> ClasspathReader::readModule(const Path& archive)
@@ -275,7 +293,7 @@ namespace javac::semantic
         {
             return std::nullopt;
         }
-        const opt<ByteArray> bytes = jmod ? FileIOTool::readZipEntry(archive, "classes/module-info.class", 4)
+        const opt<ByteArray> bytes = jmod ? archiveReader(archive).readEntry("classes/module-info.class")
                                          : readJarEntry(archive, "module-info.class");
         if (bytes)
         {
@@ -292,15 +310,13 @@ namespace javac::semantic
             constexpr ustr_view prefix = u"META-INF/versions/";
             if (name.starts_with(prefix) && release >= 9)
             {
-                std::string enabled = manifestAttribute(archive, "multi-release");
-                std::ranges::transform(enabled, enabled.begin(), [](unsigned char ch) { return std::tolower(ch); });
-                if (enabled == "true")
+                if (isMultiRelease(archive))
                 {
                     name.remove_prefix(prefix.size());
                     const std::size_t delimiter = name.find(u'/');
                     const std::string version(name.begin(), name.end());
                     unsigned level = 0;
-                    if (delimiter != ustr_view::npos && name.front() != u'0')
+                    if (delimiter != ustr_view::npos && !name.empty() && name.front() != u'0')
                     {
                         const char* end = version.data() + delimiter;
                         const auto parsed = std::from_chars(version.data(), end, level);
@@ -329,7 +345,7 @@ namespace javac::semantic
         }
         else if (archive.extension() == ".jar")
         {
-            for (const std::string& entry : FileIOTool::listZipEntries(archive))
+            for (const std::string& entry : archiveReader(archive).entries())
             {
                 addClass(EncodingTool::utf8ToUtf16(entry));
             }
@@ -339,11 +355,15 @@ namespace javac::semantic
 
     const LocatedClassFile* ClasspathReader::readClass(ustr_view internalName, const Path& preferred)
     {
-        const auto key = std::pair{preferred, ustr(internalName)};
+        auto key = std::pair{preferred, ustr(internalName)};
         const auto entry = classFiles.find(key);
         if (const auto* cached = entry == classFiles.end() ? nullptr : entry->second.get())
         {
             return cached;
+        }
+        if (missingClasses.contains(key))
+        {
+            return nullptr;
         }
 
         if (!isValidJvmInternalClassName(internalName)
@@ -384,33 +404,20 @@ namespace javac::semantic
             {
                 continue;
             }
-            if (fs::is_directory(path.fsPath()))
+            const auto archive = archives.find(path);
+            if (archive == archives.end() && fs::is_directory(path.fsPath()))
             {
                 const Path candidate = path / relativePath;
                 if (fs::is_regular_file(candidate.fsPath()))
                 {
                     return read(candidate, path, candidate);
                 }
-            } else if ((path.extension() == ".jar" || path.extension() == ".jmod") &&
-                fs::is_regular_file(path.fsPath()))
+            } else if (archive != archives.end() || ((path.extension() == ".jar" || path.extension() == ".jmod")
+                && fs::is_regular_file(path.fsPath())))
             {
                 const bool jmod = path.extension() == ".jmod";
                 // A JMOD starts with a four-byte header before its ZIP payload.
-                if (runtime && path == *runtime)
-                {
-                    auto index = runtimeEntries.find(path);
-                    if (index == runtimeEntries.end())
-                    {
-                        const std::vector<std::string> entries = FileIOTool::listZipEntries(path, jmod ? 4 : 0);
-                        index = runtimeEntries.try_emplace(path, entries.begin(), entries.end()).first;
-                    }
-                    const std::string runtimeEntry = jmod ? "classes/" + entryName : entryName;
-                    if (!index->second.contains(runtimeEntry))
-                    {
-                        continue;
-                    }
-                }
-                const opt<ByteArray> bytes = jmod ? FileIOTool::readZipEntry(path, "classes/" + entryName, 4)
+                const opt<ByteArray> bytes = jmod ? archiveReader(path).readEntry("classes/" + entryName)
                                                  : readJarEntry(path, entryName);
                 if (bytes)
                 {
@@ -418,6 +425,7 @@ namespace javac::semantic
                 }
             }
         }
+        missingClasses.insert(smove(key));
         return nullptr;
     }
 } // javac
