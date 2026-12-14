@@ -479,6 +479,21 @@ CASES = [
         ["no applicable overload", "compareTo"],
     ),
     (
+        "wildcard-upper-bound-captures-lower-bound-for-method-call",
+        "class Test { <V extends Comparable<? super V>> V max(V a,V b){return a.compareTo(b)>0?a:b;} }",
+        [],
+    ),
+    (
+        "wildcard-upper-bound-rejects-unrelated-method-argument",
+        "class Test { <V extends Comparable<? super V>> int f(V a){return a.compareTo(1);} }",
+        ["no applicable overload", "compareTo"],
+    ),
+    (
+        "wildcard-upper-bound-captures-lower-bound-for-method-reference",
+        "import java.util.function.ToIntFunction; class Test { <V extends Comparable<? super V>> ToIntFunction<V> f(V a){return a::compareTo;} }",
+        [],
+    ),
+    (
         "symbolic-nested-wildcard-capture-supplies-lambda-parameter-bound",
         'import java.util.*; import java.util.function.*; class Test {static <T> List<? extends T> values(T v){return null;} static <A,R> R use(List<A> a,Function<A,R> f){return null;} int f(){return use(values("s"),s->s.trim()).length();}}',
         [],
@@ -984,6 +999,31 @@ CASES = [
         "explicit-override-resolves-default-method-conflict",
         "interface A{default int f(){return 1;}} interface B{default int f(){return 2;}} class Test implements A,B {public int f(){return 3;}}",
         [],
+    ),
+    (
+        "interface-super-preserves-generic-arguments-for-lambda",
+        'import java.util.function.Function; interface A<T>{default <R> R f(Function<T,R> fn){return fn.apply(null);}} class Test implements A<String>{String g(){return A.super.f(x->x.trim());}}',
+        [],
+    ),
+    (
+        "qualified-interface-super-method-reference",
+        'import java.util.function.Supplier; class Outer{interface A{default String f(){return "";}}} class Test implements Outer.A{Supplier<String> g(){return Outer.A.super::f;}}',
+        [],
+    ),
+    (
+        "interface-super-cannot-select-redundant-superinterface",
+        "interface A{default int f(){return 1;}} interface B extends A{} class Test implements A,B{int g(){return A.super.f();}}",
+        ["not a valid qualifier"],
+    ),
+    (
+        "interface-super-cannot-call-abstract-method",
+        "interface A{void f();} abstract class Test implements A{void g(){A.super.f();}}",
+        ["cannot be called through super"],
+    ),
+    (
+        "interface-super-cannot-bypass-override-in-other-direct-interface",
+        "interface A{default int f(){return 1;}} interface B extends A{} interface C extends A{default int f(){return 2;}} class Test implements B,C{int g(){return B.super.f();}}",
+        ["cannot be called through super"],
     ),
     (
         "abstract-class-may-leave-inherited-method-unimplemented",

@@ -282,6 +282,10 @@ namespace javac::semantic
             case StaticInterfaceMethodQualifier:
                 return formatDiagnostic("static interface method {} must be qualified by its declaring interface",
                                         {subject});
+            case InvalidSuperQualifier:
+                return formatDiagnostic("{} is not a valid qualifier for interface super access", {subject});
+            case InvalidSuperMethod:
+                return formatDiagnostic("{} cannot be called through super", {symbol(0)});
             case FinalMethodOverride:
                 return formatDiagnostic("{} cannot override or hide final method {}", {symbol(0), symbol(1)});
             case WeakerMethodAccess:

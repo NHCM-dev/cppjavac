@@ -91,6 +91,8 @@ namespace javac::semantic
         InvalidSealedModifier,
         NonStaticMember,
         StaticInterfaceMethodQualifier,
+        InvalidSuperQualifier,
+        InvalidSuperMethod,
         FinalMethodOverride,
         WeakerMethodAccess,
         StaticOverrideMismatch,

@@ -605,15 +605,15 @@ namespace javac::semantic
                                            requireTypeReceiver ? nullptr : &input);
         if (field != SymbolId::Invalid && !requireTypeReceiver)
         {
-            result.expressions[&input].type = receiverFieldType(receiverType, field);
+            result.expressions[&input].type = receiverFieldType(receiverType, field, input.receiver.get());
         }
         return field;
     }
 
-    TypeId SemanticAnalyzer::receiverFieldType(TypeId receiver, SymbolId field)
+    TypeId SemanticAnalyzer::receiverFieldType(TypeId receiver, SymbolId field, const ast::Expr* captureSite)
     {
         return substituteType(queryAsVariableSymbol(field).type,
-                              receiverBindings(projectReceiver(receiver, querySymbol(field).owner)));
+                              receiverBindings(projectReceiver(receiver, querySymbol(field).owner, captureSite)));
     }
 
     std::pair<TypeId, bool> SemanticAnalyzer::resolveMemberReceiver(const ast::Expr* input, SourceUnitId sourceUnitId,
@@ -673,7 +673,8 @@ namespace javac::semantic
                     {
                         return {TypeId::Invalid, false};
                     }
-                    receiverType = captureConversion(*member, receiverFieldType(receiverType, field));
+                    receiverType = captureConversion(*member, receiverFieldType(receiverType, field,
+                                                                                 member->receiver.get()));
                     result.references.insert_or_assign(member, field);
                     result.expressions[member].type = receiverType;
                     typeQualified = false;
@@ -695,7 +696,8 @@ namespace javac::semantic
         return {receiverType, typeQualified};
     }
 
-    std::vector<SymbolId> SemanticAnalyzer::findReceiverMembers(TypeId receiver, const ustr& name, MemberKind kind)
+    std::vector<SymbolId> SemanticAnalyzer::findReceiverMembers(TypeId receiver, const ustr& name, MemberKind kind,
+                                                               bool superAccess)
     {
         std::vector<SymbolId> members;
         std::unordered_set<TypeId> visited;
@@ -745,6 +747,18 @@ namespace javac::semantic
             }
         };
         collect(collect, receiver);
+        if (members.empty() && superAccess && kind == MemberKind::Method && receiver != TypeId::Invalid)
+        {
+            const auto* declared = std::get_if<DeclaredType>(&queryType(receiver));
+            if (declared && queryAsTypeSymbol(declared->declaration).kind == TypeDeclarationKind::Interface)
+            {
+                const SymbolId object = resolveTypeSymbol(JAVA_LANG_OBJECT, SourceUnitId::Invalid);
+                if (object != SymbolId::Invalid)
+                {
+                    return findMembers(object, name, kind);
+                }
+            }
+        }
         return members;
     }
 
@@ -763,6 +777,19 @@ namespace javac::semantic
         if (receiverType == TypeId::Invalid)
         {
             return SymbolId::Invalid;
+        }
+        if (superAccess)
+        {
+            const auto* declared = std::get_if<DeclaredType>(&queryType(receiverType));
+            if (declared && queryAsTypeSymbol(declared->declaration).kind == TypeDeclarationKind::Interface)
+            {
+                if (use)
+                {
+                    noticeError(SemanticErrorKind::InvalidSuperQualifier, sourceUnitId, use->range,
+                                {declared->declaration});
+                }
+                return SymbolId::Invalid;
+            }
         }
 
         const std::vector<SymbolId> fields = findReceiverMembers(receiverType, name, MemberKind::Field);

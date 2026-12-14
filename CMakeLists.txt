@@ -35,6 +35,7 @@ target_include_directories(cppjavac PRIVATE src)
 target_link_libraries(cppjavac PRIVATE miniz)
 set_target_properties(cppjavac PROPERTIES OUTPUT_NAME javac)
 
+
 if(NOT WIN32)
     find_package(Iconv REQUIRED)
     target_link_libraries(cppjavac PRIVATE Iconv::Iconv)

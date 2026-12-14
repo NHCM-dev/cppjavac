@@ -320,7 +320,7 @@ namespace javac::semantic
 
         SymbolId lookupField(TypeId receiverType, const ustr& name, SourceUnitId sourceUnitId, ScopeId scopeId,
             bool requireStatic, bool superAccess = false, const ast::MemberAccessExpr* use = nullptr);
-        TypeId receiverFieldType(TypeId receiver, SymbolId field);
+        TypeId receiverFieldType(TypeId receiver, SymbolId field, const ast::Expr* captureSite);
         bool canAssign(const ast::Expr& input, TypeId source, TypeId target, SourceUnitId sourceUnitId, ScopeId scopeId);
         bool canCastReference(TypeId source, TypeId target);
         bool isReifiable(TypeId type);
@@ -329,12 +329,14 @@ namespace javac::semantic
             std::vector<TypeId>* escaping = nullptr);
         void analyzeCondition(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId);
         std::vector<SymbolId> findMembers(SymbolId owner, const ustr& name, MemberKind memberKind);
-        std::vector<SymbolId> findReceiverMembers(TypeId receiver, const ustr& name, MemberKind memberKind);
+        std::vector<SymbolId> findReceiverMembers(TypeId receiver, const ustr& name, MemberKind memberKind,
+            bool superAccess = false);
         std::vector<SymbolId> findStaticImports(const ustr& name, SourceUnitId sourceUnitId, MemberKind memberKind,
             bool onDemand);
 
         bool isMemberAccessible(SymbolId member, SourceUnitId sourceUnitId, ScopeId scopeId,
             TypeId receiver = TypeId::Invalid, bool superAccess = false);
+        bool canCallSuperMethod(SymbolId method, TypeId receiver, ScopeId scope);
         // ======
 
 
@@ -437,7 +439,7 @@ namespace javac::semantic
             SourceUnitId unit, ScopeId scope, const std::unordered_map<SymbolId, TypeId>& bindings,
             std::vector<InferenceConstraint>& constraints, DeferredPolyConstraints& deferred);
         TypeId substituteType(TypeId type, const std::unordered_map<SymbolId, TypeId>& bindings);
-        TypeId projectReceiver(TypeId receiver, SymbolId owner);
+        TypeId projectReceiver(TypeId receiver, SymbolId owner, const ast::Expr* captureSite = nullptr);
         std::unordered_map<SymbolId, TypeId> receiverBindings(TypeId receiver);
         // ======
 

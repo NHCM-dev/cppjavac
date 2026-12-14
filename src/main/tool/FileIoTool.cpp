@@ -46,7 +46,9 @@ namespace
         input.start = static_cast<std::streamoff>(offset);
         zip.m_pRead = readArchive;
         zip.m_pIO_opaque = &input;
-        if (!mz_zip_reader_init(&zip, static_cast<mz_uint64>(size - input.start), 0))
+        // ZipArchive builds its own case-sensitive index and reads entries by number.
+        if (!mz_zip_reader_init(&zip, static_cast<mz_uint64>(size - input.start),
+                                MZ_ZIP_FLAG_DO_NOT_SORT_CENTRAL_DIRECTORY))
         {
             throw std::runtime_error("Cannot read ZIP: " + path.string());
         }

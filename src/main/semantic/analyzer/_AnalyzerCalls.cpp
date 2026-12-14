@@ -631,7 +631,7 @@ namespace javac::semantic
         return result;
     }
 
-    TypeId SemanticAnalyzer::projectReceiver(TypeId receiver, SymbolId owner)
+    TypeId SemanticAnalyzer::projectReceiver(TypeId receiver, SymbolId owner, const ast::Expr* captureSite)
     {
         std::unordered_set<SymbolId> visited;
         std::unordered_set<TypeId> captures;
@@ -669,6 +669,12 @@ namespace javac::semantic
             const auto* declared = std::get_if<DeclaredType>(&record);
             if (!declared || !visited.insert(declared->declaration).second)
                 return TypeId::Invalid;
+            if (captureSite)
+            {
+                // A receiver's type-variable bound can still contain wildcards.
+                id = captureConversion(*captureSite, id);
+                declared = &std::get<DeclaredType>(queryType(id));
+            }
             if (declared->declaration == owner)
                 return id;
 
@@ -697,6 +703,43 @@ namespace javac::semantic
             return TypeId::Invalid;
         };
         return visit(visit, receiver);
+    }
+
+    bool SemanticAnalyzer::canCallSuperMethod(SymbolId method, TypeId receiver, ScopeId scope)
+    {
+        const SymbolRecord& selected = querySymbol(method);
+        if (jcutils::contains(selected.modifiers, FlagType::Abstract))
+        {
+            return false;
+        }
+        const auto* declared = receiver == TypeId::Invalid ? nullptr : std::get_if<DeclaredType>(&queryType(receiver));
+        if (!declared || queryAsTypeSymbol(declared->declaration).kind != TypeDeclarationKind::Interface)
+        {
+            return true;
+        }
+        if (jcutils::contains(selected.modifiers, FlagType::Private))
+        {
+            return false;
+        }
+
+        const TypeSymbol& owner = queryAsTypeSymbol(enclosingType(scope));
+        const auto overridesIn = [&](TypeId parent)
+        {
+            if (parent == TypeId::Invalid)
+            {
+                return false;
+            }
+            const SymbolId type = std::get<DeclaredType>(queryType(parent)).declaration;
+            return type != declared->declaration && std::ranges::any_of(findMembers(type, selected.name,
+                MemberKind::Method), [&](SymbolId other)
+            {
+                const SymbolRecord& candidate = querySymbol(other);
+                return other != method && !jcutils::contains(candidate.modifiers, FlagType::Static)
+                    && !jcutils::contains(candidate.modifiers, FlagType::Private)
+                    && isSubtypeOf(candidate.owner, selected.owner) && hidesMethod(other, method);
+            });
+        };
+        return !overridesIn(owner.superclass) && std::ranges::none_of(owner.interfaces, overridesIn);
     }
 
     SymbolId SemanticAnalyzer::resolveMethod(const ast::CallExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
@@ -751,6 +794,7 @@ namespace javac::semantic
             {
                 return SymbolId::Invalid;
             }
+            superAccess = dynamic_cast<const ast::SuperExpr*>(memberExpr->receiver.get()) != nullptr;
             const TypeRecord& receiverRecord = queryType(receiverType);
             if (std::holds_alternative<DeclaredType>(receiverRecord)
                 || std::holds_alternative<TypeVariable>(receiverRecord)
@@ -758,7 +802,7 @@ namespace javac::semantic
                 || std::holds_alternative<IntersectionType>(receiverRecord)
                 || std::holds_alternative<ArrayType>(receiverRecord))
             {
-                candidates = findReceiverMembers(receiverType, memberExpr->name, MemberKind::Method);
+                candidates = findReceiverMembers(receiverType, memberExpr->name, MemberKind::Method, superAccess);
             }
             else
             {
@@ -768,7 +812,6 @@ namespace javac::semantic
             }
             receiver = receiverType;
             qualified = true;
-            superAccess = dynamic_cast<const ast::SuperExpr*>(memberExpr->receiver.get()) != nullptr;
             requireStatic = typeQualified;
         }
         return resolveInvocation(input, input.callee.get(), methodName, input.typeArguments, input.arguments,
@@ -839,15 +882,24 @@ namespace javac::semantic
     }
 
     SymbolId SemanticAnalyzer::resolveInvocation(const ast::ASTNode& input, const ast::Expr* callee,
-                                                 ustr_view methodName,
-                                                 std::span<const ast::TypeNode> typeArguments,
-                                                 std::span<const uptr<ast::Expr>> arguments,
-                                                 std::vector<SymbolId> candidates, TypeId receiver,
-                                                 SourceUnitId sourceUnitId, ScopeId scopeId,
-                                                 bool requireStatic, bool qualified, bool superAccess,
-                                                 const std::vector<TypeId>* suppliedArguments,
-                                                 InvocationProbe* probe, TypeId expectedReturn, bool inferReceiver)
+        ustr_view methodName,
+        std::span<const ast::TypeNode> typeArguments,
+        std::span<const uptr<ast::Expr>> arguments,
+        std::vector<SymbolId> candidates, TypeId receiver,
+        SourceUnitId sourceUnitId, ScopeId scopeId,
+        bool requireStatic, bool qualified, bool superAccess,
+        const std::vector<TypeId>* suppliedArguments,
+        InvocationProbe* probe, TypeId expectedReturn, bool inferReceiver)
     {
+        const ast::Expr* captureSite = nullptr;
+        if (const auto* member = dynamic_cast<const ast::MemberAccessExpr*>(callee))
+        {
+            captureSite = member->receiver.get();
+        }
+        else if (const auto* reference = dynamic_cast<const ast::MethodRefExpr*>(&input))
+        {
+            captureSite = reference->exprQualifier.get();
+        }
         const auto report = [&](SemanticErrorKind kind, opt<SourceRange> range,
                                 const std::vector<SymbolId>& symbols, const std::vector<TypeId>& types)
         {
@@ -1004,7 +1056,7 @@ namespace javac::semantic
             }
 
             std::unordered_map<SymbolId, TypeId> bindings = receiverBindings(
-                projectReceiver(receiver, symbol.owner));
+                projectReceiver(receiver, symbol.owner, captureSite));
 
             for (std::size_t i = 0; i < explicitTypes.size(); ++i)
             {
@@ -1372,6 +1424,11 @@ namespace javac::semantic
                 && queryAsTypeSymbol(selected.owner).kind == TypeDeclarationKind::Interface)
             {
                 report(SemanticErrorKind::StaticInterfaceMethodQualifier, input.range, {match->symbol}, argumentTypes);
+                return SymbolId::Invalid;
+            }
+            if (superAccess && captureSite && !canCallSuperMethod(match->symbol, receiver, scopeId))
+            {
+                report(SemanticErrorKind::InvalidSuperMethod, input.range, {match->symbol}, argumentTypes);
                 return SymbolId::Invalid;
             }
             opt<ApplicableMethod> invocationType;

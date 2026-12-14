@@ -361,6 +361,15 @@ namespace javac::semantic
         {
             return cached;
         }
+        if (!preferred.empty())
+        {
+            // Member loading asks for the same class again with its known origin.
+            const auto unqualified = classFiles.find({Path{}, key.second});
+            if (unqualified != classFiles.end() && unqualified->second->container == preferred)
+            {
+                return unqualified->second.get();
+            }
+        }
         if (missingClasses.contains(key))
         {
             return nullptr;

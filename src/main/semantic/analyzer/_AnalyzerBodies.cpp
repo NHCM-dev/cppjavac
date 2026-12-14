@@ -1607,6 +1607,7 @@ namespace javac::semantic
         {
             const ustr& qualifier = thisExpr ? thisExpr->qualifier : superExpr->qualifier;
             SymbolId constructing = SymbolId::Invalid;
+            bool firstType = true;
             for (ScopeId current = scopeId; current != ScopeId::Invalid; current = queryScope(current).parent)
             {
                 const ScopeRecord& scope = queryScope(current);
@@ -1624,6 +1625,47 @@ namespace javac::semantic
                 {
                     continue;
                 }
+                if (firstType && superExpr && !qualifier.empty())
+                {
+                    ast::TypeNode name;
+                    for (ustr_view remaining(qualifier); !remaining.empty();)
+                    {
+                        const std::size_t dot = remaining.find(u'.');
+                        name.nameParts.emplace_back().name = remaining.substr(0, dot);
+                        if (dot == ustr_view::npos)
+                        {
+                            break;
+                        }
+                        remaining.remove_prefix(dot + 1);
+                    }
+                    const TypeId resolved = resolveType(name, sourceUnitId, scopeId, false);
+                    result.references.erase(&name);
+                    result.writtenTypes.erase(&name);
+                    const auto* declared = resolved == TypeId::Invalid
+                        ? nullptr : std::get_if<DeclaredType>(&queryType(resolved));
+                    if (declared && queryAsTypeSymbol(declared->declaration).kind == TypeDeclarationKind::Interface)
+                    {
+                        const TypeSymbol& owner = queryAsTypeSymbol(scope.owner);
+                        const auto direct = std::ranges::find_if(owner.interfaces, [&](TypeId type)
+                        {
+                            return std::get<DeclaredType>(queryType(type)).declaration == declared->declaration;
+                        });
+                        if (scope.owner != constructing && direct != owner.interfaces.end()
+                            && projectReceiver(owner.superclass, declared->declaration) == TypeId::Invalid
+                            && std::ranges::none_of(owner.interfaces, [&](TypeId type)
+                            {
+                                return type != *direct
+                                    && projectReceiver(type, declared->declaration) != TypeId::Invalid;
+                            }))
+                        {
+                            return *direct;
+                        }
+                        noticeError(SemanticErrorKind::InvalidSuperQualifier, sourceUnitId, input.range,
+                                    {}, {}, std::nullopt, qualifier);
+                        return TypeId::Invalid;
+                    }
+                }
+                firstType = false;
                 if (qualifier.empty() || qualifier == querySymbol(scope.owner).name
                     || qualifier == queryAsTypeSymbol(scope.owner).canonicalName)
                 {

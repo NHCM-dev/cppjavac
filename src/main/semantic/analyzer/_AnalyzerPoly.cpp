@@ -890,9 +890,10 @@ namespace javac::semantic
         }
 
         std::vector<SymbolId> candidates;
+        const bool superAccess = dynamic_cast<const ast::SuperExpr*>(input.exprQualifier.get()) != nullptr;
         if (input.methodName)
         {
-            candidates = findReceiverMembers(qualifier, *input.methodName, MemberKind::Method);
+            candidates = findReceiverMembers(qualifier, *input.methodName, MemberKind::Method, superAccess);
         } else
         {
             const DeclaredType* declared = std::get_if<DeclaredType>(&queryType(qualifier));
@@ -911,7 +912,7 @@ namespace javac::semantic
             const ExecutableSymbol& method = queryAsExecutableSymbol(candidate);
             const bool isStatic = jcutils::contains(symbol.modifiers, FlagType::Static);
             if ((input.methodName && !typeName && isStatic)
-                || !isMemberAccessible(candidate, sourceUnitId, scopeId, qualifier))
+                || !isMemberAccessible(candidate, sourceUnitId, scopeId, qualifier, superAccess))
             {
                 continue;
             }
@@ -931,7 +932,7 @@ namespace javac::semantic
             if (exactSignature && method.typeParameters.empty())
             {
                 const std::unordered_map<SymbolId, TypeId> bindings =
-                    receiverBindings(projectReceiver(qualifier, symbol.owner));
+                    receiverBindings(projectReceiver(qualifier, symbol.owner, input.exprQualifier.get()));
                 exactSignature->returnType = qualifier;
                 if (input.methodName)
                 {
@@ -1093,7 +1094,7 @@ namespace javac::semantic
         std::vector<SymbolId> instanceMethods;
         std::vector<SymbolId> inaccessible;
         const bool superAccess = dynamic_cast<const ast::SuperExpr*>(input.exprQualifier.get()) != nullptr;
-        for (SymbolId method : findReceiverMembers(qualifier, *input.methodName, MemberKind::Method))
+        for (SymbolId method : findReceiverMembers(qualifier, *input.methodName, MemberKind::Method, superAccess))
         {
             if (!isMemberAccessible(method, sourceUnitId, scopeId, qualifier, superAccess))
             {
