@@ -6,6 +6,8 @@
 
 #include <algorithm>
 
+#include "main/bytecode/defs/AttributeDef.h"
+
 namespace javac::semantic
 {
     TypeId SemanticAnalyzer::resolveDescriptorType(const bc::FieldDescriptor& descriptor, const Path& preferred)
@@ -151,9 +153,12 @@ namespace javac::semantic
                 .origin = *origin,
                 .modifiers = method.getModifiers(),
                 .data = ExecutableSymbol{
-                    .kind = constructor ? ExecutableKind::Constructor : ExecutableKind::Method,
+                    .kind = constructor ? ExecutableKind::Constructor
+                        : type.kind == TypeDeclarationKind::Annotation ? ExecutableKind::AnnotationElement
+                                                                      : ExecutableKind::Method,
                     .returnType = returnType,
-                    .isVarargs = bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::VARARGS)
+                    .isVarargs = bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::VARARGS),
+                    .hasAnnotationDefault = file.findAttribute<bc::AnnotationDefaultAttr>(method.attributes) != nullptr
                 }
             });
 
@@ -324,14 +329,9 @@ namespace javac::semantic
         ClassFileDeclaration origin{
             .file = located->path,
             .container = located->container,
+            .archiveEntry = located->archiveEntry,
             .permittedBinaryNames = classFile.getPermittedSubclassBinaryNames()
         };
-        if (origin.file.extension() == ".jar" || origin.file.extension() == ".jmod")
-        {
-            const auto entry = fs::path(ustr(internalName) + u".class").generic_u8string();
-            origin.archiveEntry = (origin.file.extension() == ".jmod" ? "classes/" : "")
-                + std::string(entry.begin(), entry.end());
-        }
 
         SymbolRecord symbol{
             .name = simpleName,

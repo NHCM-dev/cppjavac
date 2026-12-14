@@ -132,6 +132,16 @@ namespace javac::semantic
                 }
             }
         }
+        if (std::ranges::any_of(result.sourceUnits, [](const auto& entry)
+            { return entry.second.module == SymbolId::Invalid; }))
+        {
+            const bool hasJavaSe = loadRuntimeModule(u"java.se") != SymbolId::Invalid;
+            for (const ustr& module : classpathReader.runtimeModuleNames())
+            {
+                if (!hasJavaSe || !module.starts_with(u"java."))
+                    loadRuntimeModule(module);
+            }
+        }
     }
 
     void SemanticAnalyzer::readModuleDirectives()

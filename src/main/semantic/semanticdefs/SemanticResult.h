@@ -128,7 +128,23 @@ namespace javac::semantic
         InvalidLambdaCapture,
         InvalidClassCapture,
         RecursiveConstructor,
-        InvalidIntersectionBound
+        InvalidIntersectionBound,
+        MisplacedConstructorInvocation,
+        DuplicateConstructorInvocation,
+        InvalidAnnotationType,
+        InvalidAnnotationTarget,
+        DuplicateAnnotation,
+        UnknownAnnotationElement,
+        DuplicateAnnotationElement,
+        MissingAnnotationElement,
+        InvalidAnnotationValue,
+        InvalidAnnotationElement,
+        DuplicateAnnotationTarget,
+        InvalidRepeatableContainer,
+        InvalidOverrideAnnotation,
+        InvalidFunctionalInterface,
+        InvalidSafeVarargs,
+        InvalidClassLiteral
     };
 
     struct SemanticResult;

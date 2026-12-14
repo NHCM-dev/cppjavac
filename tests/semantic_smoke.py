@@ -9,6 +9,101 @@ import zipfile
 
 CASES = [
     (
+        "annotation-override-matches-generic-and-object-methods",
+        "interface Base<T> { void put(T x); } interface Other { @Override boolean equals(Object x); } "
+        "class Test implements Base<String> { @java.lang.Override public void put(String x){} }",
+        [],
+    ),
+    (
+        "annotation-override-rejects-static-private-and-overload",
+        "class Base { private void f(){} static void g(){} void h(int i){} } "
+        "class Test extends Base { @Override void f(){} @Override static void g(){} @Override void h(){} }",
+        ["method does not override or implement a method from a supertype"],
+    ),
+    (
+        "annotation-name-resolution",
+        "class Test { @Unknown int a; @String int b; }",
+        ["cannot resolve 'Unknown'", "is not an annotation type"],
+    ),
+    (
+        "annotation-values-and-defaults",
+        "import java.lang.annotation.*; "
+        "@interface Inner { int x() default 3; } enum Kind { FIRST } "
+        "@interface A { Inner inner(); Kind kind(); Class<? extends Number> type(); byte[] value() default {1, 2}; } "
+        "@A(inner=@Inner,kind=Kind.FIRST,type=int.class) class Test {}",
+        [],
+    ),
+    (
+        "annotation-rejects-missing-unknown-and-duplicate-elements",
+        "@interface A { String name(); int value() default 1; } @A(value=1,value=2,other=3) class Test {}",
+        ["is missing a value for 'name'", "duplicate annotation element 'value'", "has no element 'other'"],
+    ),
+    (
+        "annotation-rejects-wrong-values",
+        "enum K { A; static final K ALIAS = A; } @interface A { int number() default 0; K kind(); "
+        "Class<? extends Number> type(); } "
+        "@A(number=Test.n, kind=K.ALIAS, type=String.class) class Test { static int n=1; }",
+        ["annotation value must be a constant, enum constant, class literal, or annotation"],
+    ),
+    (
+        "annotation-rejects-invalid-element-type-and-target",
+        "import java.lang.annotation.*; @Target(ElementType.METHOD) @interface A { Object value(); } "
+        "class Test { @A(0) int x; }",
+        ["invalid declaration of annotation element", "is not applicable here"],
+    ),
+    (
+        "annotation-repeatable-and-type-use",
+        "import java.lang.annotation.*; import java.util.*; "
+        "@Target(ElementType.TYPE_USE) @interface T {} @Repeatable(Tags.class) @interface Tag {} "
+        "@interface Tags { Tag[] value(); } @Tag @Tag class Test<@T X> { List<@T ? extends @T Number> x; }",
+        [],
+    ),
+    (
+        "annotation-rejects-duplicates-and-wrong-type-use",
+        "import java.lang.annotation.*; import java.util.*; "
+        "@Target(ElementType.FIELD) @interface A {} class Test { @A @A int x; List<@A String> y; }",
+        ["duplicate annotation", "is not applicable here"],
+    ),
+    (
+        "annotation-compiler-contracts",
+        "@FunctionalInterface interface F { void f(); void g(); } class Test { @SafeVarargs void f(String... x){} }",
+        ["is not a functional interface", "@SafeVarargs requires"],
+    ),
+    (
+        "annotation-functional-interface-adapts-inherited-signatures",
+        "interface A<T> { void f(T x); } interface B { void f(String x); } "
+        "@FunctionalInterface interface C extends A<String>, B {} class Test { C c = value -> {}; }",
+        [],
+    ),
+    (
+        "annotation-repeatable-container-and-target-list",
+        "import java.lang.annotation.*; @Target({ElementType.TYPE,ElementType.TYPE}) "
+        "@Repeatable(Container.class) @interface A {} @interface Container { int value(); }",
+        ["repeated annotation target", "invalid containing annotation"],
+    ),
+    (
+        "annotation-safe-varargs-on-private-method-since-java-9",
+        "class Test { @SafeVarargs private void f(String... args) {} }",
+        [],
+        "9",
+    ),
+    (
+        "runtime-annotation-and-non-base-module",
+        "import java.beans.Transient; import java.sql.Date; class Test { "
+        "@Transient public Date getDate(){return Date.valueOf(\"2026-12-14\");} }",
+        [],
+    ),
+    (
+        "constructor-redundant-invocation-keeps-semantic-analysis-running",
+        "class Test { Test(){super(); super();} @Override void f(){} }",
+        ["redundant explicit constructor invocation", "method does not override"],
+    ),
+    (
+        "throws-declaration-must-name-a-throwable",
+        "class Test { <T extends String> void f() throws T {} }",
+        ["is not a subtype of java.lang.Throwable"],
+    ),
+    (
         "enhanced-for-rejects-noniterable",
         "class Test {void f(int n){for(int x:n){}}}",
         ["invalid operand types for 'enhanced for'", "int"],
@@ -1996,7 +2091,7 @@ CASES = [
         [],
     ),
     (
-        "jmods",
+        "runtime-core-classes",
         "class Test { public static void main(String[] args) { System.out.println(\"Hello\"); } }",
         [],
     ),

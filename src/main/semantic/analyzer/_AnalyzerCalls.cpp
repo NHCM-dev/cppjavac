@@ -58,7 +58,7 @@ namespace javac::semantic
     {
         const SymbolId owner = querySymbol(method).owner;
         const SymbolId inheritedOwner = querySymbol(inherited).owner;
-        if (owner == inheritedOwner)
+        if (owner == inheritedOwner || querySymbol(method).name != querySymbol(inherited).name)
         {
             return false;
         }
@@ -72,6 +72,11 @@ namespace javac::semantic
             return false;
         }
 
+        return isSubsignature(method, inherited);
+    }
+
+    bool SemanticAnalyzer::isSubsignature(SymbolId method, SymbolId inherited)
+    {
         const ExecutableSymbol& executable = queryAsExecutableSymbol(method);
         const ExecutableSymbol& inheritedExecutable = queryAsExecutableSymbol(inherited);
         const auto inheritedBindings = inheritedMethodBindings(method, inherited);
@@ -80,7 +85,50 @@ namespace javac::semantic
             return sameInvocationType(queryAsVariableSymbol(left).type,
                                       substituteType(queryAsVariableSymbol(right).type, inheritedBindings));
         };
-        return std::ranges::equal(executable.parameters, inheritedExecutable.parameters, sameParameterType);
+        const auto sameBounds = [&](SymbolId left, SymbolId right)
+        {
+            const auto& actual = queryAsTypeParameterSymbol(left).upperBounds;
+            const auto& expected = queryAsTypeParameterSymbol(right).upperBounds;
+            if (actual.empty())
+                return expected.empty() || (expected.size() == 1 && isType(expected.front(), JAVA_LANG_OBJECT));
+            if (expected.empty())
+                return actual.size() == 1 && isType(actual.front(), JAVA_LANG_OBJECT);
+            auto substituted = expected;
+            for (TypeId& bound : substituted)
+                bound = substituteType(bound, inheritedBindings);
+            return std::ranges::is_permutation(actual, substituted, [&](TypeId a, TypeId b)
+            {
+                return sameInvocationType(a, b);
+            });
+        };
+        if (std::ranges::equal(executable.typeParameters, inheritedExecutable.typeParameters, sameBounds)
+            && std::ranges::equal(executable.parameters, inheritedExecutable.parameters, sameParameterType))
+            return true;
+        if (!executable.typeParameters.empty())
+            return false;
+        return std::ranges::equal(executable.parameters, inheritedExecutable.parameters,
+            [&](SymbolId left, SymbolId right)
+            {
+                const TypeId actual = queryAsVariableSymbol(left).type;
+                const TypeId expected = substituteType(queryAsVariableSymbol(right).type, inheritedBindings);
+                for (TypeId part = actual; part != TypeId::Invalid;)
+                {
+                    if (const auto* array = std::get_if<ArrayType>(&queryType(part)))
+                        part = array->component;
+                    else if (const auto* declared = std::get_if<DeclaredType>(&queryType(part)))
+                    {
+                        if (!declared->arguments.empty())
+                            return false;
+                        part = declared->enclosingType;
+                    }
+                    else if (std::holds_alternative<PrimitiveType>(queryType(part)))
+                        break;
+                    else
+                        return false;
+                }
+                const auto erasure = erasedParameterType(actual);
+                return erasure && erasure == erasedParameterType(expected);
+            });
     }
 
     std::unordered_map<SymbolId, TypeId> SemanticAnalyzer::inheritedMethodBindings(SymbolId method, SymbolId inherited)

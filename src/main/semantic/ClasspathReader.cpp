@@ -20,6 +20,7 @@ namespace javac::semantic
     opt<Path> ClasspathReader::runtimeArchive(const Path& home)
     {
         for (const Path& archive : {
+                 home / Path("lib/modules"),
                  home / Path("jmods/java.base.jmod"),
                  home / Path("jre/lib/rt.jar"),
                  home / Path("lib/rt.jar")
@@ -49,7 +50,8 @@ namespace javac::semantic
         #endif
         if (javaHome && *javaHome)
         {
-            return runtimeArchive(Path{fs::path(javaHome)});
+            if (auto archive = runtimeArchive(Path{fs::path(javaHome)}))
+                return archive;
         }
         if (!path)
         {
@@ -88,7 +90,16 @@ namespace javac::semantic
     {
         if (runtime)
         {
-            this->classpaths.push_back(*runtime);
+            if (runtime->filename() == "modules")
+            {
+                runtimeImage.emplace(*runtime);
+                for (const ustr& name : runtimeImage->moduleNames())
+                    imageModules.emplace(*runtime / Path(fs::path(name)), name);
+            }
+            else
+            {
+                this->classpaths.push_back(*runtime);
+            }
         }
         const auto discover = [&](const Path& candidate)
         {
@@ -169,12 +180,40 @@ namespace javac::semantic
         return std::nullopt;
     }
 
+    std::vector<ustr> ClasspathReader::runtimeModuleNames() const
+    {
+        if (runtimeImage)
+            return runtimeImage->moduleNames();
+
+        std::vector<ustr> names;
+        if (runtime && runtime->extension() == ".jmod")
+        {
+            for (const auto& entry : fs::directory_iterator(runtime->parent_path()))
+            {
+                if (entry.path().extension() == ".jmod" && entry.is_regular_file())
+                    names.push_back(entry.path().stem().u16string());
+            }
+            std::ranges::sort(names);
+        }
+        return names;
+    }
+
     opt<Path> ClasspathReader::addRuntimeModule(ustr_view name)
     {
-        if (!runtime || runtime->extension() != ".jmod" || name.find_first_of(u"/\\:") != ustr_view::npos)
+        if (!runtime || name.find_first_of(u"/\\:") != ustr_view::npos)
         {
             return std::nullopt;
         }
+        if (runtimeImage)
+        {
+            const Path archive = *runtime / Path(fs::path(name));
+            if (!imageModules.contains(archive))
+                return std::nullopt;
+            appendClasspath(archive);
+            return archive;
+        }
+        if (runtime->extension() != ".jmod")
+            return std::nullopt;
         const Path archive = runtime->parent_path() / Path(fs::path(ustr(name) + u".jmod"));
         if (!fs::is_regular_file(archive.fsPath()))
         {
@@ -279,6 +318,12 @@ namespace javac::semantic
 
     opt<bc::ClassFile> ClasspathReader::readModule(const Path& archive)
     {
+        if (const auto image = imageModules.find(archive); image != imageModules.end())
+        {
+            if (const auto bytes = runtimeImage->readClass(image->second, "module-info.class"))
+                return bc::ClassFileReader(*bytes).read();
+            return std::nullopt;
+        }
         if (fs::is_directory(archive.fsPath()))
         {
             const Path descriptor = archive / Path("module-info.class");
@@ -386,20 +431,16 @@ namespace javac::semantic
         const auto utf8Name = relativePath.generic_u8string();
         const std::string entryName(utf8Name.begin(), utf8Name.end());
 
-        const auto makeResult = [&](const Path& path, const Path& container, bc::ClassFile file) -> const LocatedClassFile*
-        {
-            if (file.getClassName() != internalName)
-            {
-                throw std::runtime_error("Class name mismatch for " + entryName + " in " + path.string());
-            }
-            auto located = makeUniq<LocatedClassFile>(path, smove(file), container);
-            return classFiles.try_emplace(key, smove(located)).first->second.get();
-        };
-        const auto read = [&](const Path& path, const Path& container, const auto& input) -> const LocatedClassFile*
+        const auto read = [&](const Path& path, const Path& container, const auto& input,
+                              opt<std::string> archiveEntry = std::nullopt) -> const LocatedClassFile*
         {
             try
             {
-                return makeResult(path, container, bc::ClassFileReader(input).read());
+                auto file = bc::ClassFileReader(input).read();
+                if (file.getClassName() != internalName)
+                    throw std::runtime_error("Class name mismatch for " + entryName + " in " + path.string());
+                auto located = makeUniq<LocatedClassFile>(path, smove(file), container, smove(archiveEntry));
+                return classFiles.try_emplace(key, smove(located)).first->second.get();
             } catch (const bc::bytecode_exception& error)
             {
                 throw std::runtime_error(path.string() + ": " + entryName + ", byte " + std::to_string(error.offset)
@@ -411,6 +452,12 @@ namespace javac::semantic
         {
             if (!preferred.empty() && path != preferred)
             {
+                continue;
+            }
+            if (const auto image = imageModules.find(path); image != imageModules.end())
+            {
+                if (const auto bytes = runtimeImage->readClass(image->second, entryName))
+                    return read(*runtime, path, *bytes, path.filename().string() + "/" + entryName);
                 continue;
             }
             const auto archive = archives.find(path);
@@ -426,11 +473,12 @@ namespace javac::semantic
             {
                 const bool jmod = path.extension() == ".jmod";
                 // A JMOD starts with a four-byte header before its ZIP payload.
-                const opt<ByteArray> bytes = jmod ? archiveReader(path).readEntry("classes/" + entryName)
+                const std::string archiveEntry = jmod ? "classes/" + entryName : entryName;
+                const opt<ByteArray> bytes = jmod ? archiveReader(path).readEntry(archiveEntry)
                                                  : readJarEntry(path, entryName);
                 if (bytes)
                 {
-                    return read(path, path, *bytes);
+                    return read(path, path, *bytes, archiveEntry);
                 }
             }
         }

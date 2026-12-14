@@ -459,6 +459,23 @@ namespace javac::semantic
     TypeId SemanticAnalyzer::resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId,
         ScopeId scopeId, bool reportErrors, TypeId enclosingType)
     {
+        if (reportErrors && !probingLambdaBody)
+        {
+            const auto recordAnnotations = [&](const auto& annotations)
+            {
+                if (!annotations.empty())
+                    typeAnnotationSites.push_back({annotations, unitId, scopeId});
+            };
+            recordAnnotations(typeNode.annotations);
+            for (const auto& dimension : typeNode.dimensions)
+                recordAnnotations(dimension.annotations);
+            for (const auto& part : typeNode.nameParts)
+            {
+                recordAnnotations(part.annotations);
+                for (const auto& argument : part.typeArguments)
+                    recordAnnotations(argument.annotations);
+            }
+        }
         if (const auto entry = result.writtenTypes.find(&typeNode); entry != result.writtenTypes.end())
         {
             return entry->second;

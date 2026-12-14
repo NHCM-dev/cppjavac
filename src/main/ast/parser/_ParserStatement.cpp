@@ -87,19 +87,17 @@ namespace javac::ast
         auto blockStatement = makeUniq<BlockStatement>();
         blockStatement->range = expectSymbol(SymbolType::LBrace).range;
 
-        bool allowConstructorCall = constructorBody;
         while (!isAtEnd() && !checkSymbol(SymbolType::RBrace))
         {
             const auto start = tokenPointer;
             try
             {
-                if (allowConstructorCall && lookAhead([this]
+                if (constructorBody && lookAhead([this]
                 {
                     ConstructorCallStatement statement;
                     return parseConstructorCallPrefix(statement);
                 }))
                 {
-                    allowConstructorCall = false;
                     blockStatement->statements.push_back(parseConstructorCallStatement());
                 }
                 else
@@ -112,7 +110,6 @@ namespace javac::ast
                 noticeError(error);
                 recover(start, RecoveryContext::Statement, &error);
             }
-            allowConstructorCall &= langLevelMeet(LangLevel::TwentyFive);
         }
 
         blockStatement->range->end = expectSymbol(SymbolType::RBrace).range.end;

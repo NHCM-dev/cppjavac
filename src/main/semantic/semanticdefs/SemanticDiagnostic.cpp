@@ -363,6 +363,38 @@ namespace javac::semantic
                 return "recursive constructor invocation";
             case InvalidIntersectionBound:
                 return formatDiagnostic("invalid or repeated interface bound {} in intersection type", {type(0)});
+            case MisplacedConstructorInvocation:
+                return "explicit constructor invocation is not allowed here";
+            case DuplicateConstructorInvocation:
+                return "redundant explicit constructor invocation";
+            case InvalidAnnotationType:
+                return formatDiagnostic("{} is not an annotation type", {symbol(0)});
+            case InvalidAnnotationTarget:
+                return formatDiagnostic("annotation {} is not applicable here", {symbol(0)});
+            case DuplicateAnnotation:
+                return formatDiagnostic("duplicate annotation {}", {symbol(0)});
+            case UnknownAnnotationElement:
+                return formatDiagnostic("annotation {} has no element {}", {symbol(0), subject});
+            case DuplicateAnnotationElement:
+                return formatDiagnostic("duplicate annotation element {}", {subject});
+            case MissingAnnotationElement:
+                return formatDiagnostic("annotation {} is missing a value for {}", {symbol(0), subject});
+            case InvalidAnnotationValue:
+                return formatDiagnostic("annotation value must be a constant, enum constant, class literal, or annotation compatible with {}", {type(0)});
+            case InvalidAnnotationElement:
+                return formatDiagnostic("invalid declaration of annotation element {}", {symbol(0)});
+            case DuplicateAnnotationTarget:
+                return formatDiagnostic("repeated annotation target {}", {symbol(0)});
+            case InvalidRepeatableContainer:
+                return formatDiagnostic("invalid containing annotation for repeatable annotation {}", {symbol(0)});
+            case InvalidOverrideAnnotation:
+                return "method does not override or implement a method from a supertype";
+            case InvalidFunctionalInterface:
+                return formatDiagnostic("{} is not a functional interface", {symbol(0)});
+            case InvalidSafeVarargs:
+                return "@SafeVarargs requires a varargs constructor or a static, final, or Java 9+ private varargs method";
+            case InvalidClassLiteral:
+                return formatDiagnostic("{} cannot be used in a class literal", {type(0)});
         }
         return "semantic error";
     }

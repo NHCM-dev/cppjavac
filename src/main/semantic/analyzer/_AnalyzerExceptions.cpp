@@ -163,6 +163,7 @@ namespace javac::semantic
 
         for (const ast::CatchClause& clause : statement.catches)
         {
+            checkAnnotations(clause.modifiers, sourceUnitId, scope, {u"PARAMETER", u"TYPE_USE"});
             for (const ast::TypeNode& type : clause.exceptionTypes)
             {
                 const TypeId caught = resolveType(type, sourceUnitId, scope);

@@ -843,23 +843,25 @@ namespace javac::semantic
                     }
 
                     AssignmentState state = initial;
-                    if (ctor.body && !ctor.body->statements.empty())
+                    if (ctor.body)
                     {
-                        const auto* call = dynamic_cast<const ast::ConstructorCallStatement*>(ctor.body->statements.front().get());
-                        if (call && !call->isSuper)
+                        for (const auto& statement : ctor.body->statements)
                         {
+                            const auto* call = dynamic_cast<const ast::ConstructorCallStatement*>(statement.get());
+                            if (!call || call->isSuper)
+                                continue;
                             const auto binding = result.references.find(call);
-                            if (binding != result.references.end())
+                            if (binding == result.references.end())
+                                continue;
+                            const SourceDeclaration* origin =
+                                std::get_if<SourceDeclaration>(&result.symbols.at(binding->second).origin);
+                            const ast::ConstructorDecl* delegate =
+                                origin ? dynamic_cast<const ast::ConstructorDecl*>(origin->node) : nullptr;
+                            if (delegate)
                             {
-                                const SourceDeclaration* origin =
-                                    std::get_if<SourceDeclaration>(&result.symbols.at(binding->second).origin);
-                                const ast::ConstructorDecl* delegate =
-                                    origin ? dynamic_cast<const ast::ConstructorDecl*>(origin->node) : nullptr;
-                                if (delegate)
-                                {
-                                    state = self(self, *delegate);
-                                }
+                                state = self(self, *delegate);
                             }
+                            break;
                         }
                     }
 

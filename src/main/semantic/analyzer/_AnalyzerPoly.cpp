@@ -393,6 +393,7 @@ namespace javac::semantic
             statementCompletion, reachableBreaks, reachableContinues, anonymousClassErrors);
         const std::size_t errorCount = result.errors.size();
         const std::size_t writtenCount = writtenTypeArguments.size();
+        const std::size_t annotationCount = typeAnnotationSites.size();
         const SymbolId lastSymbol{symbolIdCounter};
         const bool previousProbe = probingLambdaBody;
         probingLambdaBody = false;
@@ -403,6 +404,7 @@ namespace javac::semantic
         probingLambdaBody = previousProbe;
         result.errors.resize(errorCount);
         writtenTypeArguments.resize(writtenCount);
+        typeAnnotationSites.resize(annotationCount);
         std::erase_if(result.classes, [&](const auto& entry)
         {
             return entry.second > lastSymbol && std::holds_alternative<SourceDeclaration>(querySymbol(entry.second).origin);
@@ -1319,21 +1321,40 @@ namespace javac::semantic
                 {
                     const SymbolRecord& previous = querySymbol(sam);
                     const ExecutableSymbol& prior = queryAsExecutableSymbol(sam);
+                    const auto priorBindings = receiverBindings(projectReceiver(target, previous.owner));
+                    auto bindings = receiverBindings(projectReceiver(target, querySymbol(method).owner));
+                    if (prior.typeParameters.size() != executable.typeParameters.size())
+                        return std::nullopt;
+                    for (std::size_t i = 0; i < prior.typeParameters.size(); ++i)
+                    {
+                        bindings.try_emplace(executable.typeParameters[i],
+                                             addType(TypeVariable{.declaration = prior.typeParameters[i]}));
+                    }
                     if (previous.name != name
                         || !std::ranges::equal(prior.parameters, executable.parameters,
                                                [&](SymbolId left, SymbolId right)
                                                {
-                                                   return sameInvocationType(queryAsVariableSymbol(left).type,
-                                                                             queryAsVariableSymbol(right).type);
+                                                   return sameInvocationType(
+                                                       substituteType(queryAsVariableSymbol(left).type, priorBindings),
+                                                       substituteType(queryAsVariableSymbol(right).type, bindings));
                                                }))
                     {
                         return std::nullopt;
                     }
-                    if (canInvokeWith(prior.returnType, executable.returnType, false))
+                    const TypeId priorReturn = substituteType(prior.returnType, priorBindings);
+                    const TypeId returnType = substituteType(executable.returnType, bindings);
+                    if (priorReturn == TypeId::Invalid || returnType == TypeId::Invalid)
+                        return std::nullopt;
+                    if (sameInvocationType(priorReturn, returnType))
+                        continue;
+                    if (std::holds_alternative<PrimitiveType>(queryType(priorReturn))
+                        || std::holds_alternative<PrimitiveType>(queryType(returnType)))
+                        return std::nullopt;
+                    if (canInvokeWith(priorReturn, returnType, false))
                     {
                         continue;
                     }
-                    if (!canInvokeWith(executable.returnType, prior.returnType, false))
+                    if (!canInvokeWith(returnType, priorReturn, false))
                     {
                         return std::nullopt;
                     }

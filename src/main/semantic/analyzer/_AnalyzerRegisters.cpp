@@ -294,6 +294,8 @@ namespace javac::semantic
 
         for (const auto& parameter : typeParameters)
         {
+            if (!parameter.annotations.empty())
+                typeAnnotationSites.push_back({parameter.annotations, origin.unit, scopeId, true});
             auto& variable = queryAsTypeParameterSymbol(declarations().at(&parameter));
             for (const auto& bound : parameter.bounds)
             {
@@ -343,7 +345,12 @@ namespace javac::semantic
             const TypeId type = resolveType(thrown, origin.unit, scopeId);
             if (type != TypeId::Invalid)
             {
-                executable.thrownTypes.push_back(type);
+                const SymbolId throwable = resolveTypeSymbol(JAVA_LANG_THROWABLE, origin.unit);
+                if (throwable != SymbolId::Invalid
+                    && !canInvokeWith(type, addType(DeclaredType{.declaration = throwable}), false))
+                    noticeError(SemanticErrorKind::InvalidThrownType, origin.unit, thrown.range, {}, {type});
+                else
+                    executable.thrownTypes.push_back(type);
             }
         }
     }
@@ -448,6 +455,7 @@ namespace javac::semantic
             returnType = addType(ArrayType{.component = returnType});
         }
         queryAsExecutableSymbol(symbolId).returnType = returnType;
+        queryAsExecutableSymbol(symbolId).hasAnnotationDefault = methodDecl->defaultValue != nullptr;
 
         const std::vector<ScopeEntry>& entries = queryScope(type.memberScope).methods.at(methodDecl->name);
         std::vector<SymbolId> candidates;

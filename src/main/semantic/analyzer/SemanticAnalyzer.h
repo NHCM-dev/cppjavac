@@ -6,6 +6,7 @@
 #define CPPJAVAC_SEMANTICANALYZER_H
 
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <set>
 #include <span>
@@ -118,6 +119,7 @@ namespace javac::semantic
     {
         const std::map<Path, ast::ParserResult>& parserResults;
         ClasspathReader classpathReader;
+        LangLevel sourceLevel;
         std::unordered_multimap<ustr, SymbolId> sourceTypesByBinaryName;
         // JVM internal name to an external symbol in the current analysis.
         std::map<std::pair<Path, ustr>, SymbolId> externalTypes;
@@ -142,6 +144,30 @@ namespace javac::semantic
         std::unordered_map<const ast::Statement*, opt<bool>> statementCompletion;
         std::unordered_set<const ast::Statement*> reachableBreaks;
         std::unordered_set<const ast::Statement*> reachableContinues;
+        const ast::ConstructorCallStatement* explicitConstructorCall(const ast::ConstructorDecl& constructor) const;
+
+        struct TypeAnnotationSite
+        {
+            std::span<const ast::Annotation> annotations;
+            SourceUnitId unit;
+            ScopeId scope;
+            bool typeParameter = false;
+        };
+        std::vector<TypeAnnotationSite> typeAnnotationSites;
+        void checkTypeAnnotations();
+        void checkAnnotations(std::span<const ast::Annotation* const> annotations, SourceUnitId unit, ScopeId scope,
+                              std::initializer_list<ustr_view> targets, SymbolId subject = SymbolId::Invalid);
+        void checkAnnotations(std::span<const ast::Annotation> annotations, SourceUnitId unit, ScopeId scope,
+                              std::initializer_list<ustr_view> targets);
+        void checkAnnotations(std::span<const ast::ModifierFlag> modifiers, SourceUnitId unit, ScopeId scope,
+                              std::initializer_list<ustr_view> targets, SymbolId subject = SymbolId::Invalid);
+        SymbolId resolveAnnotationType(const ast::Annotation& annotation, SourceUnitId unit, ScopeId scope,
+                                       bool diagnose);
+        SymbolId analyzeAnnotation(const ast::Annotation& annotation, SourceUnitId unit, ScopeId scope);
+        void checkAnnotationValue(const ast::Expr& expression, TypeId expected, SourceUnitId unit, ScopeId scope);
+        void checkAnnotationElement(const ast::MethodDecl& method, SymbolId id, SourceUnitId unit, ScopeId scope);
+        bool overridesMethod(SymbolId method, SourceUnitId unit);
+        bool isSubsignature(SymbolId method, SymbolId inherited);
 
         SemanticResult result = {};
 

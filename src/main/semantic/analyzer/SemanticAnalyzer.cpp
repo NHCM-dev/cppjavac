@@ -14,7 +14,8 @@ namespace javac::semantic
         const std::map<Path, ast::ParserResult>& parserResults,
         const std::vector<Path>& classPaths, const std::vector<Path>& modulePaths, LangLevel sourceLevel
     )
-    : parserResults(parserResults), classpathReader(classPaths, modulePaths, static_cast<unsigned>(sourceLevel))
+    : parserResults(parserResults), classpathReader(classPaths, modulePaths, static_cast<unsigned>(sourceLevel)),
+      sourceLevel(sourceLevel)
     {
         for (const auto& entry : parserResults)
         {
@@ -279,6 +280,8 @@ namespace javac::semantic
         {
             for (const auto& parameter : parameters)
             {
+                if (!parameter.annotations.empty())
+                    typeAnnotationSites.push_back({parameter.annotations, unitId, scope, true});
                 auto& symbol = queryAsTypeParameterSymbol(declarations().at(&parameter));
                 for (const auto& bound : parameter.bounds)
                 {
@@ -339,6 +342,11 @@ namespace javac::semantic
             resolveBounds(interfaceNode->typeParameters);
             addInterfaces(interfaceNode->superInterfaces);
             addPermitted(interfaceNode->permittedTypes);
+        } else if (dynamic_cast<const ast::AnnotationDecl*>(&declaration))
+        {
+            const SymbolId annotation = resolveTypeSymbol(u"java.lang.annotation.Annotation", unitId);
+            if (annotation != SymbolId::Invalid)
+                type.interfaces.push_back(addType(DeclaredType{.declaration = annotation}));
         } else if (const auto* enumNode = dynamic_cast<const ast::EnumDecl*>(&declaration))
         {
             const SymbolId enumBase = resolveTypeSymbol(JAVA_LANG_ENUM, unitId);
@@ -751,6 +759,7 @@ namespace javac::semantic
         activeCaptureConversions.clear();
         constantVariableVisits.clear();
         anonymousClassErrors.clear();
+        typeAnnotationSites.clear();
         writtenTypeArguments.clear();
         catchRethrows.clear();
         statementCompletion.clear();
@@ -831,6 +840,7 @@ namespace javac::semantic
             checkDefiniteAssignment(unitId);
             reportErrors();
         }
+        checkTypeAnnotations();
         checkWrittenTypeArguments();
 
         reportErrors();

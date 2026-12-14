@@ -10,6 +10,7 @@
 #include "main/bytecode/defs/ClassFileDef.h"
 #include "main/core/DataDef.h"
 #include "main/core/def/UnicodeString.h"
+#include "RuntimeImage.h"
 #include "main/tool/FileIoTool.h"
 
 namespace javac::semantic
@@ -19,6 +20,7 @@ namespace javac::semantic
         Path path;
         bc::ClassFile file;
         Path container;
+        opt<std::string> archiveEntry;
     };
 
     class ClasspathReader
@@ -31,6 +33,8 @@ namespace javac::semantic
         std::map<Path, bool> multiReleaseArchives;
         unsigned release;
         opt<Path> runtime;
+        opt<RuntimeImage> runtimeImage;
+        std::map<Path, ustr> imageModules;
         std::map<std::pair<Path, ustr>, uptr<LocatedClassFile>> classFiles;
         std::set<std::pair<Path, ustr>> missingClasses;
 
@@ -43,6 +47,7 @@ namespace javac::semantic
 
         ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths = {}, unsigned release = 8);
         [[nodiscard]] const std::map<ustr, Path>& automaticModulePaths() const { return automaticModules; }
+        std::vector<ustr> runtimeModuleNames() const;
         opt<Path> addRuntimeModule(ustr_view name);
         opt<Path> addModule(ustr_view name);
         opt<bc::ClassFile> readModule(const Path& archive);

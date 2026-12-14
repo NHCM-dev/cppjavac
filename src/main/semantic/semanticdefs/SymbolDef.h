@@ -163,6 +163,7 @@ namespace javac::semantic
         TypeId returnType = TypeId::Invalid; // Void methods use SpecialType::Void.
         std::vector<TypeId> thrownTypes;
         bool isVarargs = false;
+        bool hasAnnotationDefault = false;
     };
 
     struct LabelSymbol {};
