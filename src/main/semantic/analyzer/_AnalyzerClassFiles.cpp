@@ -55,7 +55,7 @@ namespace javac::semantic
         const bc::ClassFile& file = located->file;
         ScopeRecord& scope = queryScope(type.memberScope);
         const std::unordered_map<ustr, SymbolId> classVariables = signatureVariables(owner);
-        for (const bc::FieldInfo& field : file.fields)
+        for (const bc::FieldInfo& field : file.getFields())
         {
             if (bc::hasFlag(field.accessFlags, bc::FieldAccessFlag::SYNTHETIC))
             {
@@ -101,7 +101,7 @@ namespace javac::semantic
             scope.variables[ustr(*name)].push_back({id});
         }
 
-        for (const bc::MethodInfo& method : file.methods)
+        for (const bc::MethodInfo& method : file.getMethods())
         {
             if (bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::SYNTHETIC)
                 || bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::BRIDGE))
@@ -277,7 +277,7 @@ namespace javac::semantic
         ustr simpleName(*classFile.getSimpleClassName());
         ScopeId parentScope = ScopeId::Invalid;
         SymbolId owner = SymbolId::Invalid;
-        uint16_t accessFlags = classFile.accessFlags;
+        uint16_t accessFlags = classFile.getAccessFlags();
 
         if (const auto inner = classFile.getInnerClassInfo())
         {
@@ -392,7 +392,7 @@ namespace javac::semantic
         {
             registered.superclass = loadSupertype(classFile.getSuperClassName());
         }
-        for (std::size_t i = 0; i < classFile.interfaces.size(); ++i)
+        for (std::size_t i = 0; i < classFile.getInterfaceCount(); ++i)
         {
             const TypeId interfaceType = loadSupertype(classFile.interfaceNameAt(i));
             if (interfaceType != TypeId::Invalid)

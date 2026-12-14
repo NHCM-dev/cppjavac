@@ -199,9 +199,9 @@ namespace
     }
 
     void renderAttributes(std::ostream& out, const ClassFile& file,
-        uint16_t count, const std::vector<AttributeInfo>& attributes, std::string_view indent)
+        const std::vector<AttributeInfo>& attributes, std::string_view indent)
     {
-        out << indent << "Attributes (" << count << ")\n";
+        out << indent << "Attributes (" << attributes.size() << ")\n";
         for (const auto& attribute : attributes)
         {
             out << indent << "  ";
@@ -212,9 +212,9 @@ namespace
 
     template<typename Member>
     void renderMembers(std::ostream& out, const ClassFile& file, std::string_view label,
-        uint16_t count, const std::vector<Member>& members)
+        const std::vector<Member>& members)
     {
-        out << label << " (" << count << ")\n";
+        out << label << " (" << members.size() << ")\n";
         for (const auto& member : members)
         {
             out << "  ";
@@ -224,7 +224,7 @@ namespace
             out << "  ";
             renderFlags(out, member.accessFlags, member.getFlags());
             out << '\n';
-            renderAttributes(out, file, member.attributesCount, member.attributes, "    ");
+            renderAttributes(out, file, member.attributes, "    ");
         }
     }
 }
@@ -235,15 +235,15 @@ std::string ClassFileRenderTool::render(const Path& path, const javac::bc::Class
     out.imbue(std::locale::classic());
     out << std::setprecision(std::numeric_limits<double>::max_digits10);
     out << "ClassFile  " << path.filename().string() << '\n'
-        << "  version: " << file.majorVersion << '.' << file.minorVersion << '\n'
+        << "  version: " << file.getMajorVersion() << '.' << file.getMinorVersion() << '\n'
         << "  flags: ";
-    renderFlags(out, file.accessFlags, file.getFlags());
+    renderFlags(out, file.getAccessFlags(), file.getFlags());
     out << "\n  this_class: ";
-    renderReference(out, file.thisClass, file.getClassName());
+    renderReference(out, file.getThisClassIndex(), file.getClassName());
     out << "\n  super_class: ";
-    renderReference(out, file.superClass, file.getSuperClassName());
-    out << "\nConstant pool (" << file.constantPoolCount << " slots)\n";
-    for (std::size_t index = 1; index <= file.constantPool.size(); ++index)
+    renderReference(out, file.getSuperClassIndex(), file.getSuperClassName());
+    out << "\nConstant pool (" << file.getConstantPoolCount() - 1 << " slots)\n";
+    for (std::size_t index = 1; index < file.getConstantPoolCount(); ++index)
     {
         out << "  #" << index << " = ";
         if (const auto* entry = file.constantAt(index))
@@ -257,16 +257,16 @@ std::string ClassFileRenderTool::render(const Path& path, const javac::bc::Class
         out << '\n';
     }
 
-    out << "Interfaces (" << file.interfacesCount << ")\n";
-    for (const auto index : file.interfaces)
+    out << "Interfaces (" << file.getInterfaceCount() << ")\n";
+    for (const auto index : file.getInterfaces())
     {
         out << "  ";
         renderReference(out, index, file.classNameAt(index));
         out << '\n';
     }
 
-    renderMembers(out, file, "Fields", file.fieldsCount, file.fields);
-    renderMembers(out, file, "Methods", file.methodsCount, file.methods);
-    renderAttributes(out, file, file.attributeCount, file.attributes, "");
+    renderMembers(out, file, "Fields", file.getFields());
+    renderMembers(out, file, "Methods", file.getMethods());
+    renderAttributes(out, file, file.getClassAttributes(), "");
     return out.str();
 }

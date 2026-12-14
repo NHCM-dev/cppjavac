@@ -240,3 +240,92 @@ ustr EncodingTool::decodeToUtf16(const std::string& bytes, TextEncoding original
     }
     return decoded;
 }
+
+EncodingTool::ModifiedUtf8Error::ModifiedUtf8Error(std::size_t offset)
+    : std::invalid_argument("Invalid Modified UTF-8 at byte " + std::to_string(offset)), offset(offset)
+{
+}
+
+ByteArray EncodingTool::encodeModifiedUtf8(ustr_view text)
+{
+    ByteArray bytes;
+    bytes.reserve(text.size());
+    for (char16_t unit : text)
+    {
+        if (unit != 0 && unit < 0x80)
+        {
+            bytes.push_back(static_cast<std::byte>(unit));
+        }
+        else
+        {
+            if (unit < 0x800)
+            {
+                bytes.push_back(static_cast<std::byte>(0xc0 | (unit >> 6)));
+            }
+            else
+            {
+                bytes.push_back(static_cast<std::byte>(0xe0 | (unit >> 12)));
+                bytes.push_back(static_cast<std::byte>(0x80 | ((unit >> 6) & 0x3f)));
+            }
+            bytes.push_back(static_cast<std::byte>(0x80 | (unit & 0x3f)));
+        }
+    }
+    return bytes;
+}
+
+ustr EncodingTool::decodeModifiedUtf8(std::span<const std::byte> bytes)
+{
+    ustr result;
+    result.reserve(bytes.size());
+    for (std::size_t i = 0; i < bytes.size();)
+    {
+        const auto start = i;
+        const auto first = std::to_integer<uint8_t>(bytes[i++]);
+        if (first > 0 && first < 0x80)
+        {
+            result.push_back(static_cast<char16_t>(first));
+            continue;
+        }
+
+        unsigned continuationCount;
+        unsigned value;
+        unsigned minimum;
+        if ((first & 0xE0) == 0xC0)
+        {
+            continuationCount = 1;
+            value = first & 0x1F;
+            minimum = 0x80;
+        }
+        else if ((first & 0xF0) == 0xE0)
+        {
+            continuationCount = 2;
+            value = first & 0x0F;
+            minimum = 0x800;
+        }
+        else
+        {
+            throw ModifiedUtf8Error(start);
+        }
+
+        if (bytes.size() - i < continuationCount)
+        {
+            throw ModifiedUtf8Error(start);
+        }
+        for (unsigned j = 0; j < continuationCount; ++j)
+        {
+            const auto next = std::to_integer<uint8_t>(bytes[i]);
+            if ((next & 0xC0) != 0x80)
+            {
+                throw ModifiedUtf8Error(i);
+            }
+            value = (value << 6) | (next & 0x3F);
+            ++i;
+        }
+        if (value < minimum && !(first == 0xC0 && value == 0))
+        {
+            throw ModifiedUtf8Error(start);
+        }
+        result.push_back(static_cast<char16_t>(value));
+    }
+    return result;
+}

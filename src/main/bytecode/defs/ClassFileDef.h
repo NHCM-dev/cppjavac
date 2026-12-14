@@ -18,7 +18,25 @@
 namespace javac::bc
 {
     struct ClassFile;
+    class ClassFileReader;
     inline constexpr uint32_t MAGIC_NUMBER = 0xCAFEBABE;
+    inline constexpr uint16_t FIRST_CLASS_FILE_MAJOR_VERSION = 45;
+    inline constexpr uint16_t DEFAULT_CLASS_FILE_MINOR_VERSION = 0x0000;
+
+    [[nodiscard]] constexpr uint16_t classFileMajorVersion(LangLevel level) noexcept
+    {
+        return static_cast<uint16_t>(FIRST_CLASS_FILE_MAJOR_VERSION - 1 + static_cast<uint16_t>(level));
+    }
+
+    // Returns the release that introduced this major version. Java 1.0 and 1.1 share major 45.
+    [[nodiscard]] constexpr opt<uint16_t> javaReleaseForMajorVersion(uint16_t version) noexcept
+    {
+        if (version < FIRST_CLASS_FILE_MAJOR_VERSION)
+        {
+            return std::nullopt;
+        }
+        return static_cast<uint16_t>(version - FIRST_CLASS_FILE_MAJOR_VERSION + 1);
+    }
 
     // Returns an owned tag, or nullptr for an invalid JVM tag byte.
     ConstantPoolTag* ConstantPoolTagFromU1(uint8_t u1);
@@ -126,12 +144,12 @@ namespace javac::bc
 
     struct FieldInfo
     {
-        uint16_t accessFlags;
-        uint16_t nameIndex;
-        uint16_t descriptorIndex;
-        uint16_t attributesCount;
+        uint16_t accessFlags = 0;
+        uint16_t nameIndex = 0;
+        uint16_t descriptorIndex = 0;
         std::vector<AttributeInfo> attributes;
 
+        [[nodiscard]] uint16_t getAttributeCount() const;
         [[nodiscard]] opt<ustr_view> getName(const ClassFile& classFile) const;
         [[nodiscard]] opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
         [[nodiscard]] opt<ConstantValue> getConstantValue(const ClassFile& classFile, const FieldDescriptor& type) const;
@@ -144,12 +162,12 @@ namespace javac::bc
 
     struct MethodInfo
     {
-        uint16_t accessFlags;
-        uint16_t nameIndex;
-        uint16_t descriptorIndex;
-        uint16_t attributesCount;
+        uint16_t accessFlags = 0;
+        uint16_t nameIndex = 0;
+        uint16_t descriptorIndex = 0;
         std::vector<AttributeInfo> attributes;
 
+        [[nodiscard]] uint16_t getAttributeCount() const;
         [[nodiscard]] opt<ustr_view> getName(const ClassFile& classFile) const;
         [[nodiscard]] opt<ustr_view> getDescriptor(const ClassFile& classFile) const;
         [[nodiscard]] std::vector<FlagType> getModifiers() const;
@@ -202,25 +220,50 @@ namespace javac::bc
             uint16_t accessFlags;
         };
 
-        uint16_t minorVersion;
-        uint16_t majorVersion;
+    private:
+        friend class ClassFileReader;
 
-        uint16_t constantPoolCount;
+        uint16_t minorVersion = DEFAULT_CLASS_FILE_MINOR_VERSION;
+        uint16_t majorVersion = classFileMajorVersion(LangLevel::Eight);
         // JVM index n is stored at n - 1. The second slot of Long and Double is null.
         std::vector<uptr<ConstantPoolObj>> constantPool;
-
-        uint16_t accessFlags;
-        uint16_t thisClass;
-        uint16_t superClass;
-        uint16_t interfacesCount;
+        uint16_t accessFlags = 0;
+        uint16_t thisClass = 0;
+        uint16_t superClass = 0;
         std::vector<uint16_t> interfaces;
-
-        uint16_t fieldsCount;
         std::vector<FieldInfo> fields;
-        uint16_t methodsCount;
         std::vector<MethodInfo> methods;
-        uint16_t attributeCount;
         std::vector<AttributeInfo> attributes;
+
+    public:
+        [[nodiscard]] uint16_t getMinorVersion() const noexcept { return minorVersion; }
+        [[nodiscard]] uint16_t getMajorVersion() const noexcept { return majorVersion; }
+        [[nodiscard]] uint16_t getAccessFlags() const noexcept { return accessFlags; }
+        [[nodiscard]] uint16_t getThisClassIndex() const noexcept { return thisClass; }
+        [[nodiscard]] uint16_t getSuperClassIndex() const noexcept { return superClass; }
+
+        void setVersion(uint16_t major, uint16_t minor = DEFAULT_CLASS_FILE_MINOR_VERSION) noexcept;
+        void setAccessFlags(uint16_t flags) noexcept { accessFlags = flags; }
+        void setThisClassIndex(uint16_t index) noexcept { thisClass = index; }
+        void setSuperClassIndex(uint16_t index) noexcept { superClass = index; }
+
+        // Includes the implicit zero index and the reserved slots of Long and Double.
+        [[nodiscard]] uint16_t getConstantPoolCount() const noexcept;
+        [[nodiscard]] uint16_t getInterfaceCount() const noexcept;
+        [[nodiscard]] uint16_t getFieldCount() const noexcept;
+        [[nodiscard]] uint16_t getMethodCount() const noexcept;
+        [[nodiscard]] uint16_t getAttributeCount() const noexcept;
+        [[nodiscard]] const std::vector<uint16_t>& getInterfaces() const noexcept { return interfaces; }
+        [[nodiscard]] const std::vector<FieldInfo>& getFields() const noexcept { return fields; }
+        [[nodiscard]] const std::vector<MethodInfo>& getMethods() const noexcept { return methods; }
+        [[nodiscard]] const std::vector<AttributeInfo>& getClassAttributes() const noexcept { return attributes; }
+
+        // Returns the one-based index of the appended constant.
+        uint16_t addConstant(uptr<ConstantPoolObj> constant);
+        void addInterface(uint16_t index);
+        void addField(FieldInfo field);
+        void addMethod(MethodInfo method);
+        void addAttribute(AttributeInfo attribute);
 
         [[nodiscard]] bool hasAccessFlag(ClassAccessFlag flag) const;
         [[nodiscard]] bool isInterface() const;

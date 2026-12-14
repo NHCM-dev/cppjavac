@@ -111,7 +111,7 @@ namespace javac::semantic
 
     void SemanticAnalyzer::readClassSignature(SymbolId owner, const bc::ClassFile& file)
     {
-        const opt<ustr_view> text = file.getSignature(file.attributes);
+        const opt<ustr_view> text = file.getSignature(file.getClassAttributes());
         if (!text)
         {
             return;

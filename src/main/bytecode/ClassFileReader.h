@@ -33,7 +33,7 @@ namespace javac::bc
 
         AttributeInfo readAttribute();
 
-        void readConstantPool(ClassFile& result);
+        void readConstantPool(ClassFile& result, uint16_t slotCount);
         void readFields(ClassFile& result);
         void readMethods(ClassFile& result);
         void readAttributes(ClassFile& result);

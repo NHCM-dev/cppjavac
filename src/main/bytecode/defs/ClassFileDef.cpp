@@ -6,11 +6,104 @@
 #include "AttributeDef.h"
 
 #include <algorithm>
+#include <limits>
+#include <stdexcept>
 
 #include "main/tool/HexReader.h"
 
 namespace javac::bc
 {
+    static uint16_t checkedTableCount(std::size_t count)
+    {
+        if (count > std::numeric_limits<uint16_t>::max())
+        {
+            throw std::length_error("Class file table exceeds the u2 count limit");
+        }
+        return static_cast<uint16_t>(count);
+    }
+
+    uint16_t FieldInfo::getAttributeCount() const
+    {
+        return checkedTableCount(attributes.size());
+    }
+
+    uint16_t MethodInfo::getAttributeCount() const
+    {
+        return checkedTableCount(attributes.size());
+    }
+
+    void ClassFile::setVersion(uint16_t major, uint16_t minor) noexcept
+    {
+        majorVersion = major;
+        minorVersion = minor;
+    }
+
+    uint16_t ClassFile::getConstantPoolCount() const noexcept
+    {
+        return static_cast<uint16_t>(constantPool.size() + 1);
+    }
+
+    uint16_t ClassFile::getInterfaceCount() const noexcept
+    {
+        return static_cast<uint16_t>(interfaces.size());
+    }
+
+    uint16_t ClassFile::getFieldCount() const noexcept
+    {
+        return static_cast<uint16_t>(fields.size());
+    }
+
+    uint16_t ClassFile::getMethodCount() const noexcept
+    {
+        return static_cast<uint16_t>(methods.size());
+    }
+
+    uint16_t ClassFile::getAttributeCount() const noexcept
+    {
+        return static_cast<uint16_t>(attributes.size());
+    }
+
+    uint16_t ClassFile::addConstant(uptr<ConstantPoolObj> constant)
+    {
+        if (!constant)
+        {
+            throw std::invalid_argument("Cannot add an empty constant pool entry");
+        }
+        const bool wide = constant->tag == ConstantPoolTag::Long || constant->tag == ConstantPoolTag::Double;
+        const std::size_t slot = constantPool.size();
+        const std::size_t size = slot + (wide ? 2 : 1);
+        checkedTableCount(size + 1);
+        constantPool.resize(size);
+        constantPool[slot] = smove(constant);
+        return static_cast<uint16_t>(slot + 1);
+    }
+
+    void ClassFile::addInterface(uint16_t index)
+    {
+        checkedTableCount(interfaces.size() + 1);
+        interfaces.push_back(index);
+    }
+
+    void ClassFile::addField(FieldInfo field)
+    {
+        checkedTableCount(fields.size() + 1);
+        checkedTableCount(field.attributes.size());
+        fields.push_back(smove(field));
+    }
+
+    void ClassFile::addMethod(MethodInfo method)
+    {
+        checkedTableCount(methods.size() + 1);
+        checkedTableCount(method.attributes.size());
+        methods.push_back(smove(method));
+    }
+
+    void ClassFile::addAttribute(AttributeInfo attribute)
+    {
+        checkedTableCount(attributes.size() + 1);
+        attributes.push_back(smove(attribute));
+    }
+
     opt<ustr_view> ClassFile::getSignature(std::span<const AttributeInfo> entries) const
     {
         const AttributeInfo* attribute = findAttribute<SignatureAttr>(entries);
@@ -391,7 +484,7 @@ namespace javac::bc
 
     opt<ustr_view> getSuperClass(ClassFile& classFile)
     {
-        if (classFile.superClass != 0)
+        if (classFile.getSuperClassIndex() != 0)
         {
             return classFile.getSuperClassName();
         }
@@ -400,7 +493,7 @@ namespace javac::bc
 
     std::vector<ClassAccessFlag> getClassFlags(ClassFile& classFile)
     {
-        return getClassFlags(classFile.accessFlags);
+        return classFile.getFlags();
     }
 
     bool ClassFile::hasAccessFlag(ClassAccessFlag flag) const
