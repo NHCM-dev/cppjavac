@@ -6,6 +6,7 @@
 #define CPPJAVAC_BYTECODEASSEMBLER_H
 #include <map>
 
+#include "ClassFileGenerator.h"
 #include "main/ast/parser/Parser.h"
 #include "main/core/DataDef.h"
 #include "main/semantic/ClasspathReader.h"
@@ -19,17 +20,30 @@ namespace javac::bc
         const std::map<Path, ast::ParserResult>& parserResults;
         const semantic::SemanticResult& semanticResult;
 
-        std::vector<semantic::LocatedClassFile> results;
+        std::map<Path, ClassFile> results;
 
-        void processType(const ast::TypeDecl* typeDecl);
-        void processCompilationUnit(const Path& path, const ast::CompilationUnit& compilationUnit);
+
+        static ustr internalClassName(const semantic::TypeSymbol& type);
+        [[nodiscard]] ustr getClassName(semantic::TypeId type) const;
+        [[nodiscard]] ustr getDescriptor(semantic::TypeId type) const;
+        // Uses the declared formal parameters. Lowering adds any synthetic parameters.
+        [[nodiscard]] ustr getDescriptor(const semantic::ExecutableSymbol& executable) const;
+
+
+        void processField(const ast::FieldDecl* field, ClassFileGenerator& generator);
+        void processMethod(const ast::MethodDecl* method, ClassFileGenerator& generator);
+        void processConstructor(const ast::ConstructorDecl* constructor, ClassFileGenerator& generator);
+        void processInitializer(const ast::InitializerDecl* initializer, ClassFileGenerator& generator);
+
+        void processType(const ast::TypeDecl& typeDecl);
+        void processCompilationUnit(const ast::CompilationUnit& compilationUnit);
 
     public:
         BytecodeAssembler(const std::map<Path, ast::ParserResult>& parserResults,
             const semantic::SemanticResult& semanticResult,
             LangLevel sourceLevel = LangLevel::Eight);
 
-        std::vector<semantic::LocatedClassFile> assemble();
+        std::map<Path, ClassFile> assemble();
     };
 } // javac
 

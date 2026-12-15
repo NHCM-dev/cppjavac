@@ -4,6 +4,10 @@
 
 #include "BytecodeAssembler.h"
 
+#include "ClassFileGenerator.h"
+#include <algorithm>
+#include <stdexcept>
+
 namespace javac::bc
 {
     BytecodeAssembler::BytecodeAssembler(const std::map<Path, ast::ParserResult>& parserResults, const semantic::SemanticResult& semanticResult, LangLevel sourceLevel)
@@ -22,33 +26,152 @@ namespace javac::bc
         }
     }
 
-    void BytecodeAssembler::processType(const ast::TypeDecl* typeDecl)
-    {
-        if (const auto* classDecl = dynamic_cast<const ast::ClassDecl*>(typeDecl))
-        {
 
+
+    void BytecodeAssembler::processField(const ast::FieldDecl* field, ClassFileGenerator& generator)
+    {
+        for (const auto& declarator : field->declarators)
+        {
+            const auto& symbol = semanticResult.symbols.at(semanticResult.declarations.at(&declarator));
+            const auto& variable = std::get<semantic::VariableSymbol>(symbol.data);
+            generator.addField(symbol.name, getDescriptor(variable.type), makeFieldAccessFlags(symbol.modifiers));
         }
     }
 
-    void BytecodeAssembler::processCompilationUnit(const Path& path, const ast::CompilationUnit& compilationUnit)
+    void BytecodeAssembler::processMethod(const ast::MethodDecl* method, ClassFileGenerator& generator)
     {
 
-        for (const uptr<ast::Decl>& decl : compilationUnit.decls)
+    }
+
+    void BytecodeAssembler::processConstructor(const ast::ConstructorDecl* constructor, ClassFileGenerator& generator)
+    {
+
+    }
+
+    void BytecodeAssembler::processInitializer(const ast::InitializerDecl* initializer, ClassFileGenerator& generator)
+    {
+
+    }
+
+    void BytecodeAssembler::processType(const ast::TypeDecl& typeDecl)
+    {
+        const semantic::SymbolRecord& symbol = semanticResult.symbols.at(semanticResult.declarations.at(&typeDecl));
+        const auto& type = std::get<semantic::TypeSymbol>(symbol.data);
+        const ustr name = internalClassName(type);
+
+        uint16_t flags = makeClassAccessFlags(symbol.modifiers);
+        ustr superName;
+        switch (type.kind)
+        {
+            case semantic::TypeDeclarationKind::Interface:
+            case semantic::TypeDeclarationKind::Annotation:
+                flags |= makeClassAccessFlags({}, {ClassAccessFlag::INTERFACE, ClassAccessFlag::ABSTRACT});
+                if (type.kind == semantic::TypeDeclarationKind::Annotation)
+                {
+                    flags |= makeClassAccessFlags({}, {ClassAccessFlag::ANNOTATION});
+                }
+                superName = JVM_OBJECT_CLASS;
+                break;
+            case semantic::TypeDeclarationKind::Enum:
+            {
+                flags |= makeClassAccessFlags({}, {ClassAccessFlag::ENUM, ClassAccessFlag::SUPER});
+                const auto& enumDecl = dynamic_cast<const ast::EnumDecl&>(typeDecl);
+                if (std::ranges::none_of(enumDecl.constants, [](const ast::EnumConstantDecl& constant)
+                {
+                    return constant.members.has_value();
+                }))
+                {
+                    flags |= makeClassAccessFlags({}, {ClassAccessFlag::FINAL});
+                }
+                if (std::ranges::any_of(typeDecl.members, [](const auto& member)
+                {
+                    const auto* method = dynamic_cast<const ast::MethodDecl*>(member.get());
+                    return method && std::ranges::any_of(method->modifiers, [](const ast::ModifierFlag& modifier)
+                    {
+                        return modifier.flagType == FlagType::Abstract;
+                    });
+                }))
+                {
+                    flags |= makeClassAccessFlags({}, {ClassAccessFlag::ABSTRACT});
+                }
+                break;
+            }
+            case semantic::TypeDeclarationKind::Record:
+                flags |= makeClassAccessFlags({}, {ClassAccessFlag::FINAL, ClassAccessFlag::SUPER});
+                break;
+            case semantic::TypeDeclarationKind::Class:
+                flags |= makeClassAccessFlags({}, {ClassAccessFlag::SUPER});
+                break;
+        }
+        if (type.superclass != semantic::TypeId::Invalid)
+        {
+            superName = getClassName(type.superclass);
+        }
+        else if (name != JVM_OBJECT_CLASS && superName.empty())
+        {
+            throw std::logic_error("Missing superclass for class file");
+        }
+
+        ClassFileGenerator generator(sourceLevel);
+        generator.defineClass(name, flags, superName);
+        for (const semantic::TypeId interfaceType : type.interfaces)
+        {
+            generator.addInterface(getClassName(interfaceType));
+        }
+
+        for (const auto& member : typeDecl.members)
+        {
+            if (const auto* fieldDecl = dynamic_cast<const ast::FieldDecl*>(member.get()))
+            {
+                processField(fieldDecl, generator);
+                continue;
+            }
+            if (const auto* methodDecl = dynamic_cast<const ast::MethodDecl*>(member.get()))
+            {
+                processMethod(methodDecl, generator);
+                continue;
+            }
+            if (const auto* constructorDecl = dynamic_cast<const ast::ConstructorDecl*>(member.get()))
+            {
+                processConstructor(constructorDecl, generator);
+                continue;
+            }
+            if (const auto* initializerDecl = dynamic_cast<const ast::InitializerDecl*>(member.get()))
+            {
+                processInitializer(initializerDecl, generator);
+                continue;
+            }
+            if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
+            {
+                processType(*nested);
+            }
+        }
+
+        const Path outputPath{fs::path(name + u".class")};
+        if (!results.try_emplace(outputPath, smove(generator.getClassFile())).second)
+        {
+            throw std::logic_error("Duplicate class output: " + outputPath.string());
+        }
+    }
+
+    void BytecodeAssembler::processCompilationUnit(const ast::CompilationUnit& compilationUnit)
+    {
+        for (const auto& decl : compilationUnit.decls)
         {
             if (const auto* typeDecl = dynamic_cast<const ast::TypeDecl*>(decl.get()))
             {
-                processType(typeDecl);
+                processType(*typeDecl);
             }
         }
     }
 
-    std::vector<semantic::LocatedClassFile> BytecodeAssembler::assemble()
+    std::map<Path, ClassFile> BytecodeAssembler::assemble()
     {
-        results = std::vector<semantic::LocatedClassFile>();
+        results.clear();
 
-        for (const auto& [path, compilationUnit] : parserResults)
+        for (const auto& entry : parserResults)
         {
-            processCompilationUnit(path, compilationUnit.compilationUnit);
+            processCompilationUnit(entry.second.compilationUnit);
         }
 
         return smove(results);

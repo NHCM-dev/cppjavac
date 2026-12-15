@@ -286,6 +286,88 @@ namespace javac::bc
         return nullptr;
     }
 
+    template<typename AccessFlag, std::size_t N>
+    static uint16_t encodeAccessFlags(std::span<const FlagType> modifiers,
+        std::initializer_list<AccessFlag> extra, const std::pair<FlagType, AccessFlag> (&mapping)[N]) noexcept
+    {
+        uint16_t result = 0;
+        for (const auto& [modifier, flag] : mapping)
+        {
+            if (std::ranges::find(modifiers, modifier) != modifiers.end())
+            {
+                result |= static_cast<uint16_t>(flag);
+            }
+        }
+        for (AccessFlag flag : extra)
+        {
+            result |= static_cast<uint16_t>(flag);
+        }
+        return result;
+    }
+
+    uint16_t makeClassAccessFlags(std::span<const FlagType> modifiers,
+        std::initializer_list<ClassAccessFlag> extra) noexcept
+    {
+        using Flag = ClassAccessFlag;
+        constexpr std::pair<FlagType, Flag> mapping[] = {
+            {FlagType::Public, Flag::PUBLIC},
+            {FlagType::Final, Flag::FINAL},
+            {FlagType::Abstract, Flag::ABSTRACT}
+        };
+        return encodeAccessFlags(modifiers, extra, mapping);
+    }
+
+    uint16_t makeInnerClassAccessFlags(std::span<const FlagType> modifiers,
+        std::initializer_list<InnerClassAccessFlag> extra) noexcept
+    {
+        using Flag = InnerClassAccessFlag;
+        constexpr std::pair<FlagType, Flag> mapping[] = {
+            {FlagType::Public, Flag::PUBLIC},
+            {FlagType::Private, Flag::PRIVATE},
+            {FlagType::Protected, Flag::PROTECTED},
+            {FlagType::Static, Flag::STATIC},
+            {FlagType::Final, Flag::FINAL},
+            {FlagType::Abstract, Flag::ABSTRACT}
+        };
+        return encodeAccessFlags(modifiers, extra, mapping);
+    }
+
+    uint16_t makeFieldAccessFlags(std::span<const FlagType> modifiers,
+        std::initializer_list<FieldAccessFlag> extra) noexcept
+    {
+        using Flag = FieldAccessFlag;
+        constexpr std::pair<FlagType, Flag> mapping[] = {
+            {FlagType::Public, Flag::PUBLIC},
+            {FlagType::Private, Flag::PRIVATE},
+            {FlagType::Protected, Flag::PROTECTED},
+            {FlagType::Static, Flag::STATIC},
+            {FlagType::Final, Flag::FINAL},
+            {FlagType::Volatile, Flag::VOLATILE},
+            {FlagType::Transient, Flag::TRANSIENT}
+        };
+        return encodeAccessFlags(modifiers, extra, mapping);
+    }
+
+    uint16_t makeMethodAccessFlags(std::span<const FlagType> modifiers, LangLevel target,
+        std::initializer_list<MethodAccessFlag> extra) noexcept
+    {
+        using Flag = MethodAccessFlag;
+        constexpr std::pair<FlagType, Flag> mapping[] = {
+            {FlagType::Public, Flag::PUBLIC},
+            {FlagType::Private, Flag::PRIVATE},
+            {FlagType::Protected, Flag::PROTECTED},
+            {FlagType::Static, Flag::STATIC},
+            {FlagType::Final, Flag::FINAL},
+            {FlagType::Synchronized, Flag::SYNCHRONIZED},
+            {FlagType::Native, Flag::NATIVE},
+            {FlagType::Abstract, Flag::ABSTRACT},
+            {FlagType::Strictfp, Flag::STRICT}
+        };
+        const uint16_t flags = encodeAccessFlags(modifiers, extra, mapping);
+        const uint16_t major = classFileMajorVersion(target);
+        return major >= 46 && major <= 60 ? flags : flags & ~static_cast<uint16_t>(Flag::STRICT);
+    }
+
     bool hasFlag(uint16_t flags, ClassAccessFlag flag)
     {
         return (flags & static_cast<uint16_t>(flag)) != 0;

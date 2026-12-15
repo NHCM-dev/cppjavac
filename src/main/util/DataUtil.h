@@ -83,11 +83,15 @@ namespace jcutils
     }
 
     template<typename CharT>
-    std::basic_string<CharT> join(
-    const std::vector<std::basic_string<CharT>>& parts,
-    std::type_identity_t<CharT> delimiter)
+    std::basic_string<CharT> join(const std::vector<std::basic_string<CharT>>& parts, std::type_identity_t<CharT> delimiter)
     {
         return join<CharT>(parts, std::basic_string_view<CharT>(&delimiter, 1));
+    }
+
+    template<typename CharT>
+    void replace(std::basic_string<CharT> str, CharT from, CharT to)
+    {
+        std::replace(str.begin(), str.end(), from, to);
     }
 
     ustr stripSuffix(ustr_view str, ustr_view suffix);

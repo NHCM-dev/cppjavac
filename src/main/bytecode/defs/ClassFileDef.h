@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -70,9 +71,16 @@ namespace javac::bc
 
     enum class InnerClassAccessFlag : uint16_t
     {
+        PUBLIC    = 0x0001,
         PRIVATE   = 0x0002,
         PROTECTED = 0x0004,
-        STATIC    = 0x0008
+        STATIC    = 0x0008,
+        FINAL     = 0x0010,
+        INTERFACE = 0x0200,
+        ABSTRACT  = 0x0400,
+        SYNTHETIC = 0x1000,
+        ANNOTATION = 0x2000,
+        ENUM      = 0x4000
     };
 
     bool hasFlag(uint16_t flags, InnerClassAccessFlag flag);
@@ -111,6 +119,17 @@ namespace javac::bc
 
     bool hasFlag(uint16_t flags, MethodAccessFlag flag);
     std::vector<MethodAccessFlag> getMethodFlags(uint16_t flags);
+
+    // Encodes modifiers for the given class-file structure. Pass declaration-kind
+    // and generated flags through extra, after resolving Java's implicit modifiers.
+    [[nodiscard]] uint16_t makeClassAccessFlags(std::span<const FlagType> modifiers,
+        std::initializer_list<ClassAccessFlag> extra = {}) noexcept;
+    [[nodiscard]] uint16_t makeInnerClassAccessFlags(std::span<const FlagType> modifiers,
+        std::initializer_list<InnerClassAccessFlag> extra = {}) noexcept;
+    [[nodiscard]] uint16_t makeFieldAccessFlags(std::span<const FlagType> modifiers,
+        std::initializer_list<FieldAccessFlag> extra = {}) noexcept;
+    [[nodiscard]] uint16_t makeMethodAccessFlags(std::span<const FlagType> modifiers, LangLevel target,
+        std::initializer_list<MethodAccessFlag> extra = {}) noexcept;
 
     struct FieldDescriptor
     {
