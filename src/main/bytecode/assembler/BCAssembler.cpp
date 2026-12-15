@@ -2,7 +2,7 @@
 // Created by NHCM on 2026/12/13.
 //
 
-#include "BytecodeAssembler.h"
+#include "BCAssembler.h"
 
 #include "ClassFileGenerator.h"
 #include <algorithm>
@@ -10,8 +10,8 @@
 
 namespace javac::bc
 {
-    BytecodeAssembler::BytecodeAssembler(const std::map<Path, ast::ParserResult>& parserResults, const semantic::SemanticResult& semanticResult, LangLevel sourceLevel)
-    : parserResults(parserResults), semanticResult(semanticResult), sourceLevel(sourceLevel)
+    BCAssembler::BCAssembler(const std::map<Path, ast::ParserResult>& parserResults, const semantic::SemanticResult& semanticResult, LangLevel sourceLevel)
+    : parserResults(parserResults), semantics(semanticResult), targetLevel(sourceLevel)
     {
         for (const auto& entry : parserResults)
         {
@@ -26,36 +26,84 @@ namespace javac::bc
         }
     }
 
+    AttributeInfo BCAssembler::generateCodes(const ast::MethodDecl* method, ClassFileGenerator& generator)
+    {
+        const auto& symbol = semantics.symbols.at(semantics.declarations.at(method));
+        const auto& executable = std::get<semantic::ExecutableSymbol>(symbol.data);
+        const bool isStatic = std::ranges::find(symbol.modifiers, FlagType::Static) != symbol.modifiers.end();
+        InstAssembler assembler(*this, generator, isStatic);
+        for (const semantic::SymbolId parameter : executable.parameters)
+        {
+            assembler.allocateLocal(parameter);
+        }
 
+        assembler.processBlock(method->body.get());
+        const auto* returnType = std::get_if<semantic::SpecialType>(&semantics.types.at(executable.returnType));
+        if (!returnType || *returnType != semantic::SpecialType::Void)
+        {
+            throw std::logic_error("Generating a value return is not implemented");
+        }
+        assembler.emit(Opcode::RETURN);
 
-    void BytecodeAssembler::processField(const ast::FieldDecl* field, ClassFileGenerator& generator)
+        return generator.makeCodeAttribute(
+            assembler.maxStack,
+            assembler.maxLocals,
+            assembler.bytes(),
+            assembler.attributes,
+            assembler.exceptionTables);
+    }
+
+    void BCAssembler::processField(const ast::FieldDecl* field, ClassFileGenerator& generator)
     {
         for (const auto& declarator : field->declarators)
         {
-            const auto& symbol = semanticResult.symbols.at(semanticResult.declarations.at(&declarator));
+            const auto& symbol = semantics.symbols.at(semantics.declarations.at(&declarator));
             const auto& variable = std::get<semantic::VariableSymbol>(symbol.data);
-            generator.addField(symbol.name, getDescriptor(variable.type), makeFieldAccessFlags(symbol.modifiers));
+
+            std::vector<AttributeInfo> attributes;
+
+            generator.addField(symbol.name, getDescriptor(variable.type), makeFieldAccessFlags(symbol.modifiers), attributes);
         }
     }
 
-    void BytecodeAssembler::processMethod(const ast::MethodDecl* method, ClassFileGenerator& generator)
+    void BCAssembler::processMethod(const ast::MethodDecl* method, ClassFileGenerator& generator)
+    {
+        const semantic::SymbolRecord symbol = semantics.symbols.at(semantics.declarations.at(method));
+        const auto& execSymbol = std::get<semantic::ExecutableSymbol>(symbol.data);
+
+        std::vector<AttributeInfo> attributes;
+
+        if (method->defaultValue != nullptr)
+        {
+            //TODO: if there is default value
+        }
+
+        if (method->body != nullptr)
+        {
+            attributes.push_back(generateCodes(method, generator));
+        }
+
+        if (auto exceptions = makeExceptionsAttribute(execSymbol, generator))
+        {
+            attributes.push_back(smove(*exceptions));
+        }
+
+        generator.addMethod(method->name, getDescriptor(execSymbol), makeMethodAccessFlags(symbol.modifiers, targetLevel), attributes);
+    }
+
+    void BCAssembler::processConstructor(const ast::ConstructorDecl* constructor, ClassFileGenerator& generator)
     {
 
     }
 
-    void BytecodeAssembler::processConstructor(const ast::ConstructorDecl* constructor, ClassFileGenerator& generator)
+    void BCAssembler::processInitializer(const ast::InitializerDecl* initializer, ClassFileGenerator& generator)
     {
 
     }
 
-    void BytecodeAssembler::processInitializer(const ast::InitializerDecl* initializer, ClassFileGenerator& generator)
+    void BCAssembler::processType(const ast::TypeDecl& typeDecl)
     {
-
-    }
-
-    void BytecodeAssembler::processType(const ast::TypeDecl& typeDecl)
-    {
-        const semantic::SymbolRecord& symbol = semanticResult.symbols.at(semanticResult.declarations.at(&typeDecl));
+        const semantic::SymbolRecord& symbol = semantics.symbols.at(semantics.declarations.at(&typeDecl));
         const auto& type = std::get<semantic::TypeSymbol>(symbol.data);
         const ustr name = internalClassName(type);
 
@@ -112,7 +160,7 @@ namespace javac::bc
             throw std::logic_error("Missing superclass for class file");
         }
 
-        ClassFileGenerator generator(sourceLevel);
+        ClassFileGenerator generator(targetLevel);
         generator.defineClass(name, flags, superName);
         for (const semantic::TypeId interfaceType : type.interfaces)
         {
@@ -154,7 +202,7 @@ namespace javac::bc
         }
     }
 
-    void BytecodeAssembler::processCompilationUnit(const ast::CompilationUnit& compilationUnit)
+    void BCAssembler::processCompilationUnit(const ast::CompilationUnit& compilationUnit)
     {
         for (const auto& decl : compilationUnit.decls)
         {
@@ -165,7 +213,7 @@ namespace javac::bc
         }
     }
 
-    std::map<Path, ClassFile> BytecodeAssembler::assemble()
+    std::map<Path, ClassFile> BCAssembler::assemble()
     {
         results.clear();
 

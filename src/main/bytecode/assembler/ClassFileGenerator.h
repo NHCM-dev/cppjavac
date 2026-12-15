@@ -4,7 +4,8 @@
 
 #ifndef CPPJAVAC_CLASSFILEGENERATOR_H
 #define CPPJAVAC_CLASSFILEGENERATOR_H
-#include "main/bytecode/defs/ClassFileDef.h"
+#include "main/bytecode/defs/AttributeDef.h"
+#include "main/bytecode/defs/BytecodeDef.h"
 #include "main/core/def/JavaDef.h"
 #include "main/tool/HexGenerator.h"
 
@@ -50,8 +51,21 @@ namespace javac::bc
         uint16_t addMethodRef(ustr_view owner, ustr_view name, ustr_view descriptor, bool interfaceOwner = false);
 
         [[nodiscard]] AttributeInfo makeAttribute(ustr_view name, ByteArray bytes);
+        [[nodiscard]] AttributeInfo makeAttribute(AttributeType type, ByteArray bytes = {});
+        [[nodiscard]] AttributeInfo makeConstantValueAttribute(uint16_t constantIndex);
+        [[nodiscard]] AttributeInfo makeSourceFileAttribute(ustr_view fileName);
+        [[nodiscard]] AttributeInfo makeSignatureAttribute(ustr_view signature);
+        [[nodiscard]] AttributeInfo makeExceptionsAttribute(std::span<const ustr_view> classNames);
+        [[nodiscard]] AttributeInfo makeLineNumberTableAttribute(std::span<const LineNumberEntry> entries);
+        [[nodiscard]] AttributeInfo makeLocalVariableTableAttribute(std::span<const LocalVariableEntry> entries,
+            bool genericSignatures = false);
+        [[nodiscard]] AttributeInfo makeInnerClassesAttribute(std::span<const InnerClassEntry> entries);
+        [[nodiscard]] AttributeInfo makeMethodParametersAttribute(std::span<const MethodParameterEntry> entries);
+        [[nodiscard]] AttributeInfo makeStackMapTableAttribute(std::span<const StackMapFullFrame> frames);
         [[nodiscard]] AttributeInfo makeCodeAttribute(uint16_t maxStack, uint16_t maxLocals,
-            std::span<const std::byte> code, std::span<const AttributeInfo> attributes = {});
+            std::span<const std::byte> code, std::span<const AttributeInfo> attributes = {},
+            std::span<const ExceptionTable> handlers = {});
+        void addAttribute(AttributeInfo attribute);
         void addAttribute(ustr_view name, ByteArray bytes);
         void addField(ustr_view name, ustr_view descriptor, uint16_t flags, std::vector<AttributeInfo> attributes = {});
         void addMethod(ustr_view name, ustr_view descriptor, uint16_t flags, std::vector<AttributeInfo> attributes = {});

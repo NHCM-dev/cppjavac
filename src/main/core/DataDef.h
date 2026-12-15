@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <optional>
 
 enum class DfsState : bool
 {

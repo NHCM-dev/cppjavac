@@ -100,6 +100,110 @@ namespace javac::bc
 
     using AttrType = AttributeType;
 
+    [[nodiscard]] constexpr ustr_view attributeName(AttributeType type) noexcept
+    {
+        switch (type)
+        {
+            case AttributeType::ConstantValue: return CONSTANT_VALUE_ATTRIBUTE_NAME;
+            case AttributeType::Code: return CODE_ATTRIBUTE_NAME;
+            case AttributeType::Exceptions: return EXCEPTIONS_ATTRIBUTE_NAME;
+            case AttributeType::SourceFile: return SOURCE_FILE_ATTRIBUTE_NAME;
+            case AttributeType::LineNumberTable: return LINE_NUMBER_TABLE_ATTRIBUTE_NAME;
+            case AttributeType::LocalVariableTable: return LOCAL_VARIABLE_TABLE_ATTRIBUTE_NAME;
+            case AttributeType::InnerClasses: return INNER_CLASSES_ATTRIBUTE_NAME;
+            case AttributeType::Synthetic: return SYNTHETIC_ATTRIBUTE_NAME;
+            case AttributeType::Deprecated: return DEPRECATED_ATTRIBUTE_NAME;
+            case AttributeType::EnclosingMethod: return ENCLOSING_METHOD_ATTRIBUTE_NAME;
+            case AttributeType::Signature: return SIGNATURE_ATTRIBUTE_NAME;
+            case AttributeType::SourceDebugExtension: return SOURCE_DEBUG_EXTENSION_ATTRIBUTE_NAME;
+            case AttributeType::LocalVariableTypeTable: return LOCAL_VARIABLE_TYPE_TABLE_ATTRIBUTE_NAME;
+            case AttributeType::RuntimeVisibleAnnotations: return RUNTIME_VISIBLE_ANNOTATIONS_ATTRIBUTE_NAME;
+            case AttributeType::RuntimeInvisibleAnnotations: return RUNTIME_INVISIBLE_ANNOTATIONS_ATTRIBUTE_NAME;
+            case AttributeType::RuntimeVisibleParameterAnnotations: return RUNTIME_VISIBLE_PARAMETER_ANNOTATIONS_ATTRIBUTE_NAME;
+            case AttributeType::RuntimeInvisibleParameterAnnotations: return RUNTIME_INVISIBLE_PARAMETER_ANNOTATIONS_ATTRIBUTE_NAME;
+            case AttributeType::AnnotationDefault: return ANNOTATION_DEFAULT_ATTRIBUTE_NAME;
+            case AttributeType::StackMapTable: return STACK_MAP_TABLE_ATTRIBUTE_NAME;
+            case AttributeType::BootstrapMethods: return BOOTSTRAP_METHODS_ATTRIBUTE_NAME;
+            case AttributeType::RuntimeVisibleTypeAnnotations: return RUNTIME_VISIBLE_TYPE_ANNOTATIONS_ATTRIBUTE_NAME;
+            case AttributeType::RuntimeInvisibleTypeAnnotations: return RUNTIME_INVISIBLE_TYPE_ANNOTATIONS_ATTRIBUTE_NAME;
+            case AttributeType::MethodParameters: return METHOD_PARAMETERS_ATTRIBUTE_NAME;
+            case AttributeType::Module: return MODULE_ATTRIBUTE_NAME;
+            case AttributeType::ModulePackages: return MODULE_PACKAGES_ATTRIBUTE_NAME;
+            case AttributeType::ModuleMainClass: return MODULE_MAIN_CLASS_ATTRIBUTE_NAME;
+            case AttributeType::NestHost: return NEST_HOST_ATTRIBUTE_NAME;
+            case AttributeType::NestMembers: return NEST_MEMBERS_ATTRIBUTE_NAME;
+            case AttributeType::Record: return RECORD_ATTRIBUTE_NAME;
+            case AttributeType::PermittedSubclasses: return PERMITTED_SUBCLASSES_ATTRIBUTE_NAME;
+            case AttributeType::Unknown: break;
+        }
+        return {};
+    }
+
+    inline constexpr uint8_t STACK_MAP_FULL_FRAME = 255;
+    inline constexpr uint16_t CODE_CATCH_ALL = 0;
+
+    enum class VerificationTypeTag : uint8_t
+    {
+        Top = 0,
+        Integer = 1,
+        Float = 2,
+        Double = 3,
+        Long = 4,
+        Null = 5,
+        UninitializedThis = 6,
+        Object = 7,
+        Uninitialized = 8
+    };
+
+    enum class MethodParameterAccessFlag : uint16_t
+    {
+        FINAL = 0x0010,
+        SYNTHETIC = 0x1000,
+        MANDATED = 0x8000
+    };
+
+    struct LineNumberEntry
+    {
+        uint16_t startPc;
+        uint16_t lineNumber;
+    };
+
+    struct LocalVariableEntry
+    {
+        uint16_t startPc;
+        uint16_t length;
+        uint16_t nameIndex;
+        uint16_t typeIndex; // Utf8 descriptor or generic signature, according to the attribute.
+        uint16_t slot;
+    };
+
+    struct InnerClassEntry
+    {
+        uint16_t innerClassIndex;
+        uint16_t outerClassIndex = 0;
+        uint16_t innerNameIndex = 0;
+        uint16_t accessFlags = 0;
+    };
+
+    struct MethodParameterEntry
+    {
+        uint16_t nameIndex = 0;
+        uint16_t accessFlags = 0;
+    };
+
+    struct VerificationTypeInfo
+    {
+        VerificationTypeTag tag;
+        uint16_t operand = 0; // Class constant index for Object, new instruction offset for Uninitialized.
+    };
+
+    struct StackMapFullFrame
+    {
+        uint16_t offsetDelta;
+        std::span<const VerificationTypeInfo> locals;
+        std::span<const VerificationTypeInfo> stack;
+    };
+
     struct AttrBase : AttributeInfo
     {
         AttributeType type = AttributeType::Unknown;

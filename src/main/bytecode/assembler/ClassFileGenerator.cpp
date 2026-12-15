@@ -125,34 +125,184 @@ namespace javac::bc
         return AttributeInfo(addUtf8(name), smove(bytes));
     }
 
+    AttributeInfo ClassFileGenerator::makeAttribute(AttributeType type, ByteArray bytes)
+    {
+        const ustr_view name = attributeName(type);
+        if (name.empty())
+        {
+            throw std::invalid_argument("Unknown attribute type requires an explicit name");
+        }
+        return makeAttribute(name, smove(bytes));
+    }
+
+    static ByteArray attributeIndex(uint16_t index)
+    {
+        HexGenerator output;
+        output.writeU2(index);
+        return smove(output).takeBytes();
+    }
+
+    static void writeAttributeCount(HexGenerator& output, std::size_t count)
+    {
+        if (count > std::numeric_limits<uint16_t>::max())
+        {
+            throw std::length_error("Attribute table exceeds the u2 count limit");
+        }
+        output.writeU2(static_cast<uint16_t>(count));
+    }
+
+    AttributeInfo ClassFileGenerator::makeConstantValueAttribute(uint16_t constantIndex)
+    {
+        return makeAttribute(AttributeType::ConstantValue, attributeIndex(constantIndex));
+    }
+
+    AttributeInfo ClassFileGenerator::makeSourceFileAttribute(ustr_view fileName)
+    {
+        return makeAttribute(AttributeType::SourceFile, attributeIndex(addUtf8(fileName)));
+    }
+
+    AttributeInfo ClassFileGenerator::makeSignatureAttribute(ustr_view signature)
+    {
+        return makeAttribute(AttributeType::Signature, attributeIndex(addUtf8(signature)));
+    }
+
+    AttributeInfo ClassFileGenerator::makeExceptionsAttribute(std::span<const ustr_view> classNames)
+    {
+        HexGenerator output;
+        writeAttributeCount(output, classNames.size());
+        for (ustr_view name : classNames)
+        {
+            output.writeU2(addClass(name));
+        }
+        return makeAttribute(AttributeType::Exceptions, smove(output).takeBytes());
+    }
+
+    AttributeInfo ClassFileGenerator::makeLineNumberTableAttribute(std::span<const LineNumberEntry> entries)
+    {
+        HexGenerator output;
+        writeAttributeCount(output, entries.size());
+        for (const auto& entry : entries)
+        {
+            output.writeU2(entry.startPc);
+            output.writeU2(entry.lineNumber);
+        }
+        return makeAttribute(AttributeType::LineNumberTable, smove(output).takeBytes());
+    }
+
+    AttributeInfo ClassFileGenerator::makeLocalVariableTableAttribute(std::span<const LocalVariableEntry> entries,
+        bool genericSignatures)
+    {
+        HexGenerator output;
+        writeAttributeCount(output, entries.size());
+        for (const auto& entry : entries)
+        {
+            output.writeU2(entry.startPc);
+            output.writeU2(entry.length);
+            output.writeU2(entry.nameIndex);
+            output.writeU2(entry.typeIndex);
+            output.writeU2(entry.slot);
+        }
+        return makeAttribute(genericSignatures ? AttributeType::LocalVariableTypeTable
+                                               : AttributeType::LocalVariableTable, smove(output).takeBytes());
+    }
+
+    AttributeInfo ClassFileGenerator::makeInnerClassesAttribute(std::span<const InnerClassEntry> entries)
+    {
+        HexGenerator output;
+        writeAttributeCount(output, entries.size());
+        for (const auto& entry : entries)
+        {
+            output.writeU2(entry.innerClassIndex);
+            output.writeU2(entry.outerClassIndex);
+            output.writeU2(entry.innerNameIndex);
+            output.writeU2(entry.accessFlags);
+        }
+        return makeAttribute(AttributeType::InnerClasses, smove(output).takeBytes());
+    }
+
+    AttributeInfo ClassFileGenerator::makeMethodParametersAttribute(std::span<const MethodParameterEntry> entries)
+    {
+        if (entries.size() > std::numeric_limits<uint8_t>::max())
+        {
+            throw std::length_error("MethodParameters attribute exceeds the u1 count limit");
+        }
+        HexGenerator output;
+        output.writeU1(static_cast<uint8_t>(entries.size()));
+        for (const auto& entry : entries)
+        {
+            output.writeU2(entry.nameIndex);
+            output.writeU2(entry.accessFlags);
+        }
+        return makeAttribute(AttributeType::MethodParameters, smove(output).takeBytes());
+    }
+
+    AttributeInfo ClassFileGenerator::makeStackMapTableAttribute(std::span<const StackMapFullFrame> frames)
+    {
+        HexGenerator output;
+        writeAttributeCount(output, frames.size());
+        const auto writeTypes = [&](std::span<const VerificationTypeInfo> types)
+        {
+            writeAttributeCount(output, types.size());
+            for (const auto& type : types)
+            {
+                output.writeU1(static_cast<uint8_t>(type.tag));
+                if (type.tag == VerificationTypeTag::Object || type.tag == VerificationTypeTag::Uninitialized)
+                {
+                    output.writeU2(type.operand);
+                }
+            }
+        };
+        for (const auto& frame : frames)
+        {
+            output.writeU1(STACK_MAP_FULL_FRAME);
+            output.writeU2(frame.offsetDelta);
+            writeTypes(frame.locals);
+            writeTypes(frame.stack);
+        }
+        return makeAttribute(AttributeType::StackMapTable, smove(output).takeBytes());
+    }
+
     AttributeInfo ClassFileGenerator::makeCodeAttribute(uint16_t maxStack, uint16_t maxLocals,
-        std::span<const std::byte> code, std::span<const AttributeInfo> attributes)
+        std::span<const std::byte> code, std::span<const AttributeInfo> attributes,
+        std::span<const ExceptionTable> handlers)
     {
         if (code.empty() || code.size() > std::numeric_limits<uint16_t>::max())
         {
             throw std::length_error("Code attribute must contain between 1 and 65535 instruction bytes");
-        }
-        if (attributes.size() > std::numeric_limits<uint16_t>::max())
-        {
-            throw std::length_error("Code attribute exceeds the u2 nested attribute count limit");
         }
         HexGenerator output;
         output.writeU2(maxStack);
         output.writeU2(maxLocals);
         output.writeU4(static_cast<uint32_t>(code.size()));
         output.writeBytes(code);
-        output.writeU2(0); // exception_table_length
-        output.writeU2(static_cast<uint16_t>(attributes.size()));
+        writeAttributeCount(output, handlers.size());
+        for (const auto& handler : handlers)
+        {
+            if (handler.startPc >= handler.endPc || handler.endPc > code.size() || handler.handlerPc >= code.size())
+            {
+                throw std::invalid_argument("Code exception handler is outside the instruction range");
+            }
+            output.writeU2(handler.startPc);
+            output.writeU2(handler.endPc);
+            output.writeU2(handler.handlerPc);
+            output.writeU2(handler.catchTypeIndex);
+        }
+        writeAttributeCount(output, attributes.size());
         for (const AttributeInfo& attribute : attributes)
         {
             writeAttribute(output, attribute);
         }
-        return makeAttribute(u"Code", smove(output).takeBytes());
+        return makeAttribute(AttributeType::Code, smove(output).takeBytes());
+    }
+
+    void ClassFileGenerator::addAttribute(AttributeInfo attribute)
+    {
+        classFile.addAttribute(smove(attribute));
     }
 
     void ClassFileGenerator::addAttribute(ustr_view name, ByteArray bytes)
     {
-        classFile.addAttribute(makeAttribute(name, smove(bytes)));
+        addAttribute(makeAttribute(name, smove(bytes)));
     }
 
     void ClassFileGenerator::addField(ustr_view name, ustr_view descriptor, uint16_t flags,
