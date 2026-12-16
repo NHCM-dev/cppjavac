@@ -29,6 +29,7 @@ namespace javac
         void insertImplicitVarInit(ast::ParserResult& parserResult);
 
         void castAndBoxNumbers(ast::ParserResult& parserResult);
+        void promoteOperatorOperands(ast::ParserResult& parserResult);
 
     public:
         ASTDowngrader(

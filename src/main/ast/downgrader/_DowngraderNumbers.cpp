@@ -9,8 +9,13 @@ namespace javac
 {
     class NumberConversionLowering
     {
+    public:
+        enum class Phase { Context, Operators };
+
+    private:
         using TypeId = semantic::TypeId;
         semantic::SemanticResult& semantics;
+        const Phase phase;
         uint32_t lastTypeId = 0;
 
         template<class Record>
@@ -19,18 +24,23 @@ namespace javac
         [[nodiscard]] const semantic::DeclaredType* declaredType(TypeId type) const;
         [[nodiscard]] TypeId erasureBound(TypeId type) const;
         [[nodiscard]] opt<PrimitiveType> wrapperPrimitive(TypeId type) const;
+        [[nodiscard]] opt<PrimitiveType> operandPrimitive(TypeId type) const;
+        void binaryOperands(ast::BinaryExpr& binary, TypeId result);
         void wrap(uptr<ast::Expr>& expr, ast::ConversionKind kind, TypeId target);
         void convert(uptr<ast::Expr>& expr, TypeId target);
         [[nodiscard]] bool needsCheckCast(TypeId runtime, TypeId resolved) const;
         void arguments(const ast::ASTNode& call, std::vector<uptr<ast::Expr>>& args);
         void arrayInitializer(ast::ArrayInitializerExpr& init, TypeId type);
         void switchCases(std::vector<ast::SwitchCase>& cases, TypeId returnType, TypeId yieldType, TypeId ruleType);
-        void expression(uptr<ast::Expr>& expr, TypeId target = TypeId::Invalid);
+        void expression(uptr<ast::Expr>& expr, TypeId target = TypeId::Invalid,
+            Phase targetPhase = Phase::Context);
+        void operatorOperand(uptr<ast::Expr>& expr, PrimitiveType target);
         void statement(ast::Statement* node, TypeId returnType = TypeId::Invalid, TypeId yieldType = TypeId::Invalid);
         void declaration(ast::Decl& node);
 
     public:
-        explicit NumberConversionLowering(semantic::SemanticResult& semantics) : semantics(semantics) {}
+        NumberConversionLowering(semantic::SemanticResult& semantics, Phase phase)
+            : semantics(semantics), phase(phase) {}
         void lower(ast::ParserResult& parserResult);
     };
 
@@ -102,6 +112,65 @@ namespace javac
         if (const auto* declared = declaredType(erasureBound(type)))
             return unboxedPrimitiveType(semantics.requireTypeSymbol(declared->declaration).canonicalName);
         return std::nullopt;
+    }
+
+    opt<PrimitiveType> NumberConversionLowering::operandPrimitive(TypeId type) const
+    {
+        const auto* record = semantics.findType(type);
+        if (const auto* primitive = record ? std::get_if<PrimitiveType>(record) : nullptr)
+            return *primitive;
+        return wrapperPrimitive(type);
+    }
+
+    void NumberConversionLowering::binaryOperands(ast::BinaryExpr& binary, TypeId result)
+    {
+        if (const auto* assignment = dynamic_cast<const ast::AssignExpr*>(&binary))
+        {
+            expression(binary.left);
+            expression(binary.right, assignment->op == ast::AssignOp::Assign
+                ? expressionType(*binary.left) : TypeId::Invalid);
+            return;
+        }
+        if (phase != Phase::Operators)
+        {
+            expression(binary.left);
+            expression(binary.right);
+            return;
+        }
+
+        TypeId leftTarget = TypeId::Invalid;
+        TypeId rightTarget = TypeId::Invalid;
+        if (const auto* compare = dynamic_cast<const ast::CompareExpr*>(&binary))
+        {
+            const TypeId left = expressionType(*binary.left);
+            const TypeId right = expressionType(*binary.right);
+            const auto a = operandPrimitive(left);
+            const auto b = operandPrimitive(right);
+            const bool equality = compare->op == ast::CompareOp::Equal || compare->op == ast::CompareOp::NotEqual;
+            const auto* leftRecord = semantics.findType(left);
+            const auto* rightRecord = semantics.findType(right);
+            const bool hasPrimitive = (leftRecord && std::holds_alternative<PrimitiveType>(*leftRecord))
+                || (rightRecord && std::holds_alternative<PrimitiveType>(*rightRecord));
+            if (a && b && (!equality || hasPrimitive))
+            {
+                if (*a == PrimitiveType::Boolean && *b == PrimitiveType::Boolean)
+                    leftTarget = rightTarget = internType(PrimitiveType::Boolean);
+                else if (*a != PrimitiveType::Boolean && *b != PrimitiveType::Boolean)
+                    leftTarget = rightTarget = internType(std::max({*a, *b, PrimitiveType::Int}));
+            }
+        } else if (dynamic_cast<const ast::ShiftExpr*>(&binary))
+        {
+            leftTarget = result;
+            if (const auto distance = operandPrimitive(expressionType(*binary.right)))
+                rightTarget = internType(std::max(*distance, PrimitiveType::Int));
+        } else if (const auto* record = semantics.findType(result);
+            record && std::holds_alternative<PrimitiveType>(*record))
+        {
+            // Arithmetic, bitwise and logical operators have the promoted operand type as their result.
+            leftTarget = rightTarget = result;
+        }
+        expression(binary.left, leftTarget, Phase::Operators);
+        expression(binary.right, rightTarget, Phase::Operators);
     }
 
     void NumberConversionLowering::wrap(uptr<ast::Expr>& expr, ast::ConversionKind kind, TypeId target)
@@ -205,7 +274,8 @@ namespace javac
             {
                 for (auto& value : label.caseExprs)
                     expression(value);
-                expression(label.guardExpr);
+                if (label.guardExpr)
+                    operatorOperand(label.guardExpr, PrimitiveType::Boolean);
             }
             expression(arm.ruleExpr, ruleType);
             statement(arm.ruleStatement.get(), returnType, yieldType);
@@ -214,17 +284,26 @@ namespace javac
         }
     }
 
-    void NumberConversionLowering::expression(uptr<ast::Expr>& expr, TypeId target)
+    void NumberConversionLowering::operatorOperand(uptr<ast::Expr>& expr, PrimitiveType target)
     {
-        if (!expr || dynamic_cast<ast::ConversionExpr*>(expr.get()))
+        expression(expr, phase == Phase::Operators ? internType(target) : TypeId::Invalid, Phase::Operators);
+    }
+
+    void NumberConversionLowering::expression(uptr<ast::Expr>& expr, TypeId target, Phase targetPhase)
+    {
+        if (!expr)
             return;
         const TypeId type = expressionType(*expr);
-        if (auto* call = dynamic_cast<ast::CallExpr*>(expr.get()))
+        if (auto* conversion = dynamic_cast<ast::ConversionExpr*>(expr.get()))
+        {
+            if (phase == Phase::Operators)
+                expression(conversion->value);
+        } else if (auto* call = dynamic_cast<ast::CallExpr*>(expr.get()))
         {
             expression(call->callee);
             arguments(*call, call->arguments);
             if (const auto bound = semantics.findExecutableCall(*call);
-                bound && needsCheckCast(bound->executable.returnType, type))
+                phase == Phase::Context && bound && needsCheckCast(bound->executable.returnType, type))
             {
                 wrap(expr, ast::ConversionKind::CheckCast, type);
             }
@@ -233,22 +312,19 @@ namespace javac
             expression(paren->expression);
         } else if (auto* binary = dynamic_cast<ast::BinaryExpr*>(expr.get()))
         {
-            expression(binary->left);
-            const auto* assignment = dynamic_cast<ast::AssignExpr*>(binary);
-            expression(binary->right, assignment && assignment->op == ast::AssignOp::Assign
-                ? expressionType(*binary->left) : TypeId::Invalid);
+            binaryOperands(*binary, type);
         } else if (auto* member = dynamic_cast<ast::MemberAccessExpr*>(expr.get()))
         {
             expression(member->receiver);
         } else if (auto* access = dynamic_cast<ast::ArrayAccessExpr*>(expr.get()))
         {
             expression(access->arrayExpr);
-            expression(access->indexExpr);
+            operatorOperand(access->indexExpr, PrimitiveType::Int);
         } else if (auto* conditional = dynamic_cast<ast::ConditionalExpr*>(expr.get()))
         {
-            expression(conditional->condition);
-            expression(conditional->whenTrue, type);
-            expression(conditional->whenFalse, type);
+            operatorOperand(conditional->condition, PrimitiveType::Boolean);
+            expression(conditional->whenTrue, type, Phase::Operators);
+            expression(conditional->whenFalse, type, Phase::Operators);
         } else if (auto* creation = dynamic_cast<ast::NewExpr*>(expr.get()))
         {
             expression(creation->qualifier);
@@ -259,7 +335,8 @@ namespace javac
         } else if (auto* array = dynamic_cast<ast::NewArrayExpr*>(expr.get()))
         {
             for (auto& dimension : array->dimensions)
-                expression(dimension.sizeExpr);
+                if (dimension.sizeExpr)
+                    operatorOperand(dimension.sizeExpr, PrimitiveType::Int);
             if (array->initializer)
                 arrayInitializer(*array->initializer, type);
         } else if (auto* initializer = dynamic_cast<ast::ArrayInitializerExpr*>(expr.get()))
@@ -273,7 +350,7 @@ namespace javac
             expression(instanceOf->value);
         } else if (auto* unary = dynamic_cast<ast::UnaryExpr*>(expr.get()))
         {
-            expression(unary->operand);
+            expression(unary->operand, type, Phase::Operators);
         } else if (auto* inc = dynamic_cast<ast::IncDecExpr*>(expr.get()))
         {
             expression(inc->operand);
@@ -289,7 +366,8 @@ namespace javac
             expression(selection->selectorExpr);
             switchCases(selection->cases, TypeId::Invalid, type, type);
         }
-        convert(expr, target);
+        if (phase == targetPhase && target != TypeId::Invalid)
+            convert(expr, target);
     }
 
     void NumberConversionLowering::statement(ast::Statement* node, TypeId returnType,
@@ -318,24 +396,25 @@ namespace javac
             expression(yield->value, yieldType);
         } else if (auto* branch = dynamic_cast<ast::IfStatement*>(node))
         {
-            expression(branch->condition);
+            operatorOperand(branch->condition, PrimitiveType::Boolean);
             visit(branch->thenBranch.get());
             visit(branch->elseBranch.get());
         } else if (auto* loop = dynamic_cast<ast::WhileStatement*>(node))
         {
-            expression(loop->condition);
+            operatorOperand(loop->condition, PrimitiveType::Boolean);
             visit(loop->body.get());
         } else if (auto* loop = dynamic_cast<ast::DoWhileStatement*>(node))
         {
             visit(loop->body.get());
-            expression(loop->condition);
+            operatorOperand(loop->condition, PrimitiveType::Boolean);
         } else if (auto* loop = dynamic_cast<ast::ForStatement*>(node))
         {
             if (loop->initializerDecl)
                 declaration(*loop->initializerDecl);
             for (auto& expr : loop->initializerExprs)
                 expression(expr);
-            expression(loop->condition);
+            if (loop->condition)
+                operatorOperand(loop->condition, PrimitiveType::Boolean);
             for (auto& expr : loop->updateExprs)
                 expression(expr);
             visit(loop->body.get());
@@ -371,7 +450,7 @@ namespace javac
             visit(sync->body.get());
         } else if (auto* check = dynamic_cast<ast::AssertStatement*>(node))
         {
-            expression(check->condition);
+            operatorOperand(check->condition, PrimitiveType::Boolean);
             expression(check->message);
         }
     }
@@ -425,6 +504,11 @@ namespace javac
 
     void ASTDowngrader::castAndBoxNumbers(ast::ParserResult& parserResult)
     {
-        NumberConversionLowering(semantics).lower(parserResult);
+        NumberConversionLowering(semantics, NumberConversionLowering::Phase::Context).lower(parserResult);
+    }
+
+    void ASTDowngrader::promoteOperatorOperands(ast::ParserResult& parserResult)
+    {
+        NumberConversionLowering(semantics, NumberConversionLowering::Phase::Operators).lower(parserResult);
     }
 }
