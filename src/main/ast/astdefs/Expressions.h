@@ -174,7 +174,7 @@ namespace javac::ast
 
     inline const Expr* unparenthesizedExpr(const Expr* input)
     {
-        while (const ParenExpr* paren = dynamic_cast<const ParenExpr*>(input))
+        while (const auto* paren = dynamic_cast<const ParenExpr*>(input))
         {
             input = paren->expression.get();
         }
@@ -257,6 +257,15 @@ namespace javac::ast
         TypeNode castType; // First type in the cast.
         std::vector<TypeNode> additionalBounds; // Remaining types in an intersection cast: B in (A & B).
         uptr<Expr> value; // Expression being converted.
+    };
+
+    // An implicit conversion made explicit by the downgrader.
+    enum class ConversionKind { Primitive, Box, Unbox, CheckCast };
+
+    struct ConversionExpr : Expr
+    {
+        ConversionKind kind = ConversionKind::Primitive;
+        uptr<Expr> value;
     };
 
     // Type test or pattern match: value instanceof String [s].

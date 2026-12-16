@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "main/bytecode/defs/ClassFileDef.h"
 #include "main/util/DataUtil.h"
@@ -31,9 +32,9 @@ namespace javac
 
     ASTDowngrader::ASTDowngrader(
             std::map<Path, ast::ParserResult> parserResults,
-            const semantic::SemanticResult& semanticResult,
+            semantic::SemanticResult semanticResult,
             LangLevel targetLevel)
-    : parserResults(smove(parserResults)), semantics(semanticResult), targetLevel(targetLevel)
+    : parserResults(smove(parserResults)), semantics(smove(semanticResult)), targetLevel(targetLevel)
     {
 
     }
@@ -381,6 +382,7 @@ namespace javac
             insertImplicitConstructor(parserResult);
             insertImplicitSuper(parserResult);
             insertImplicitVarInit(parserResult);
+            castAndBoxNumbers(parserResult);
         }
 
         return {smove(parserResults), smove(semantics), targetLevel};

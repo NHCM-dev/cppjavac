@@ -22,26 +22,19 @@ namespace javac::bc
         {
             return ustr(JVM_OBJECT_CLASS);
         }
-        const auto* declared = std::get_if<semantic::DeclaredType>(&semantics.types.at(*erased));
-        if (!declared)
-        {
-            throw std::logic_error("Type has no JVM internal class name");
-        }
-        const auto& symbol = semantics.symbols.at(declared->declaration);
-        return internalClassName(std::get<semantic::TypeSymbol>(symbol.data));
+        return internalClassName(semantics.requireDeclaredTypeSymbol(*erased));
     }
 
     ustr BCAssembler::getClassName(const ast::TypeNode& node) const
     {
-        return getClassName(semantics.writtenTypes.at(&node));
+        return getClassName(semantics.requireWrittenTypeId(node));
     }
 
     opt<semantic::TypeId> BCAssembler::eraseTypeVariable(semantic::TypeId type) const
     {
-        while (const auto* variable = std::get_if<semantic::TypeVariable>(&semantics.types.at(type)))
+        while (const auto* variable = std::get_if<semantic::TypeVariable>(&semantics.requireType(type)))
         {
-            const auto& parameter = std::get<semantic::TypeParameterSymbol>(
-                semantics.symbols.at(variable->declaration).data);
+            const auto& parameter = semantics.requireTypeParameter(variable->declaration);
             if (parameter.upperBounds.empty())
             {
                 return std::nullopt; // Implicit java.lang.Object bound.
@@ -58,7 +51,7 @@ namespace javac::bc
         {
             return u"L" + ustr(JVM_OBJECT_CLASS) + u";";
         }
-        const auto& record = semantics.types.at(*erased);
+        const auto& record = semantics.requireType(*erased);
         if (const auto* primitive = std::get_if<PrimitiveType>(&record))
         {
             return ustr(1, primitiveDescriptorCode(*primitive));
@@ -84,7 +77,7 @@ namespace javac::bc
         ustr descriptor = u"(";
         for (const semantic::SymbolId parameter : executable.parameters)
         {
-            const auto& variable = std::get<semantic::VariableSymbol>(semantics.symbols.at(parameter).data);
+            const auto& variable = semantics.requireVariable(parameter);
             descriptor += getDescriptor(variable.type);
         }
         descriptor += u')';

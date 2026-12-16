@@ -22,6 +22,12 @@ namespace javac::ast
         std::vector<uptr<Statement>> statements; // Statements in execution/source order.
     };
 
+    // Lowered constructor step. The owning class keeps the shared initializer block.
+    struct InstanceInitStatement : Statement
+    {
+        const BlockStatement* body = nullptr;
+    };
+
     // Wrap a local variable or local type declaration as a statement.
     struct DeclStatement : Statement
     {

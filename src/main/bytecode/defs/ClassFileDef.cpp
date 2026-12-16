@@ -6,6 +6,7 @@
 #include "AttributeDef.h"
 
 #include <algorithm>
+#include "main/util/DataUtil.h"
 #include <limits>
 #include <stdexcept>
 
@@ -293,7 +294,7 @@ namespace javac::bc
         uint16_t result = 0;
         for (const auto& [modifier, flag] : mapping)
         {
-            if (std::ranges::find(modifiers, modifier) != modifiers.end())
+            if (jcutils::contains(modifiers, modifier))
             {
                 result |= static_cast<uint16_t>(flag);
             }

@@ -28,10 +28,12 @@ namespace javac
         void insertImplicitSuper(ast::ParserResult& parserResult);
         void insertImplicitVarInit(ast::ParserResult& parserResult);
 
+        void castAndBoxNumbers(ast::ParserResult& parserResult);
+
     public:
         ASTDowngrader(
             std::map<Path, ast::ParserResult> parserResults,
-            const semantic::SemanticResult& semanticResult,
+            semantic::SemanticResult  semanticResult,
             LangLevel targetLevel = LangLevel::Eight);
 
         LoweringResult lower();

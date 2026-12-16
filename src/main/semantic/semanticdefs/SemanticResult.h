@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "ScopeDef.h"
-#include "SymbolDef.h"
+#include "SemanticLookup.h"
 
 namespace javac::ast
 {
@@ -184,6 +184,49 @@ namespace javac::semantic
         std::unordered_map<const ast::ASTNode*, InvocationInfo> invocations; // Includes explicit constructor calls.
 
         std::vector<SemanticError> errors;
+
+        // find returns nullptr or nullopt for missing bindings or a different symbol kind.
+        // require throws std::logic_error when its semantic precondition is not met.
+        [[nodiscard]] const SymbolRecord* findSymbol(SymbolId key) const;
+        [[nodiscard]] const SymbolRecord& requireSymbol(SymbolId key) const;
+        [[nodiscard]] const TypeRecord* findType(TypeId key) const;
+        [[nodiscard]] const TypeRecord& requireType(TypeId key) const;
+        [[nodiscard]] const ScopeRecord* findScope(ScopeId key) const;
+        [[nodiscard]] const ScopeRecord& requireScope(ScopeId key) const;
+        [[nodiscard]] const SourceUnit* findSourceUnit(SourceUnitId key) const;
+        [[nodiscard]] const SourceUnit& requireSourceUnit(SourceUnitId key) const;
+        [[nodiscard]] const ExpressionInfo* findExpression(const ast::Expr& key) const;
+        [[nodiscard]] const ExpressionInfo& requireExpression(const ast::Expr& key) const;
+        [[nodiscard]] const InvocationInfo* findInvocation(const ast::ASTNode& key) const;
+        [[nodiscard]] const InvocationInfo& requireInvocation(const ast::ASTNode& key) const;
+        [[nodiscard]] opt<SymbolId> findDeclarationId(const ast::ASTNode& node) const;
+        [[nodiscard]] SymbolId requireDeclarationId(const ast::ASTNode& node) const;
+        [[nodiscard]] opt<SymbolId> findReferenceId(const ast::ASTNode& node) const;
+        [[nodiscard]] SymbolId requireReferenceId(const ast::ASTNode& node) const;
+        [[nodiscard]] opt<TypeId> findWrittenTypeId(const ast::TypeNode& node) const;
+        [[nodiscard]] TypeId requireWrittenTypeId(const ast::TypeNode& node) const;
+        [[nodiscard]] opt<ScopeId> findIntroducedScopeId(const ast::ASTNode& node) const;
+        [[nodiscard]] ScopeId requireIntroducedScopeId(const ast::ASTNode& node) const;
+        [[nodiscard]] const TypeSymbol* findTypeSymbol(SymbolId id) const;
+        [[nodiscard]] const TypeSymbol& requireTypeSymbol(SymbolId id) const;
+        [[nodiscard]] const VariableSymbol* findVariable(SymbolId id) const;
+        [[nodiscard]] const VariableSymbol& requireVariable(SymbolId id) const;
+        [[nodiscard]] const ExecutableSymbol* findExecutable(SymbolId id) const;
+        [[nodiscard]] const ExecutableSymbol& requireExecutable(SymbolId id) const;
+        [[nodiscard]] const TypeParameterSymbol* findTypeParameter(SymbolId id) const;
+        [[nodiscard]] const TypeParameterSymbol& requireTypeParameter(SymbolId id) const;
+        [[nodiscard]] const PackageSymbol* findPackage(SymbolId id) const;
+        [[nodiscard]] const PackageSymbol& requirePackage(SymbolId id) const;
+        [[nodiscard]] const ModuleSymbol* findModule(SymbolId id) const;
+        [[nodiscard]] const ModuleSymbol& requireModule(SymbolId id) const;
+        [[nodiscard]] const SymbolRecord& requireDeclaredSymbol(const ast::ASTNode& node) const;
+        [[nodiscard]] const SymbolRecord& requireReferencedSymbol(const ast::ASTNode& node) const;
+        [[nodiscard]] const TypeSymbol& requireDeclaredTypeSymbol(TypeId id) const;
+        [[nodiscard]] const TypeSymbol& requireOwningType(const SymbolRecord& member) const;
+        [[nodiscard]] const VariableSymbol& requireParameter(const ExecutableSymbol& executable, std::size_t index) const;
+        [[nodiscard]] TypeId requireExpressionType(const ast::Expr& expr) const;
+        [[nodiscard]] opt<ResolvedExecutableCall> findExecutableCall(const ast::ASTNode& node) const;
+        [[nodiscard]] ResolvedExecutableCall requireExecutableCall(const ast::ASTNode& node) const;
     };
 } // javac::semantic
 

@@ -12,6 +12,7 @@
 #include "cppjavac.h"
 #include "core/JavacConfig.h"
 #include "lexer/Lexer.h"
+#include "ast/downgrader/ASTDowngrader.h"
 #include "ast/parser/Parser.h"
 #include "semantic/analyzer/SemanticAnalyzer.h"
 #include "tool/EncodingTool.h"
@@ -30,7 +31,7 @@ namespace javac
 
     bool Compiler::compile()
     {
-        if (!inspect())
+        if (!inspect() || !lower())
         {
             return false;
         }
@@ -39,89 +40,13 @@ namespace javac
             return true;
         }
 
-        noticeError("Semantic analysis succeeded, but class file generation is not implemented");
+        noticeError("Lowering succeeded, but class file generation is not implemented");
         return false;
     }
 
     bool Compiler::inspect()
     {
         return lex() && parse() && analyze();
-    }
-
-    bool Compiler::analyze()
-    {
-        if (verbose())
-        {
-            jcutils::printDebugCustom("Analyzing " + std::to_string(compileRtData->parserResults.size())
-                + " source file(s)", SEMANTIC);
-        }
-
-        std::function errorCallback = [&](semantic::SemanticError& error, semantic::SemanticResult& result)
-        {
-            const std::string message = error.message(result);
-            const auto unit = result.sourceUnits.find(error.unit);
-            if (unit == result.sourceUnits.end())
-            {
-                noticeError(message, SEMANTIC);
-                return;
-            }
-
-            const Path& file = unit->second.file;
-            jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error.range,
-                compileRtData->sourceCodes.at(file));
-            compileRtData->errors.push_back(message);
-
-            using enum semantic::SemanticErrorKind;
-            if (error.kind != DuplicateDeclaration && error.kind != AmbiguousName
-                && error.kind != AmbiguousOverload && error.kind != NoApplicableOverload)
-            {
-                return;
-            }
-            const std::string_view note = error.kind == DuplicateDeclaration
-                ? "conflicting declaration is here" : "candidate declared here";
-            for (semantic::SymbolId id : error.involvedSymbols)
-            {
-                const auto symbol = result.symbols.find(id);
-                if (symbol == result.symbols.end())
-                {
-                    continue;
-                }
-                const auto* declaration = std::get_if<semantic::SourceDeclaration>(&symbol->second.origin);
-                if (!declaration || !declaration->node || !declaration->node->range)
-                {
-                    continue;
-                }
-                if (declaration->unit == error.unit && error.range
-                    && declaration->node->range->begin.offsetInFile == error.range->begin.offsetInFile)
-                {
-                    continue;
-                }
-                const auto related = result.sourceUnits.find(declaration->unit);
-                if (related != result.sourceUnits.end())
-                {
-                    const Path& declarationFile = related->second.file;
-                    jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Note, declarationFile, note,
-                        declaration->node->range, compileRtData->sourceCodes.at(declarationFile));
-                }
-            }
-        };
-
-        try
-        {
-            semantic::SemanticAnalyzer analyzer(
-                compileRtData->parserResults,
-                compilerConfig.classPaths,
-                compilerConfig.modulePaths,
-                compilerConfig.sourceLangLevel);
-            compileRtData->semanticResult = analyzer.analyze(&errorCallback);
-        }
-        catch (const std::runtime_error& error)
-        {
-            noticeError(error.what(), SEMANTIC);
-            return false;
-        }
-
-        return compileRtData->semanticResult.errors.empty();
     }
 
     bool Compiler::lex()
@@ -209,6 +134,106 @@ namespace javac
             compileRtData->parserResults.emplace(file, smove(result));
         }
         return !hasError;
+    }
+
+    bool Compiler::analyze()
+    {
+        if (verbose())
+        {
+            jcutils::printDebugCustom("Analyzing " + std::to_string(compileRtData->parserResults.size())
+                + " source file(s)", SEMANTIC);
+        }
+
+        std::function errorCallback = [&](semantic::SemanticError& error, semantic::SemanticResult& result)
+        {
+            const std::string message = error.message(result);
+            const auto unit = result.sourceUnits.find(error.unit);
+            if (unit == result.sourceUnits.end())
+            {
+                noticeError(message, SEMANTIC);
+                return;
+            }
+
+            const Path& file = unit->second.file;
+            jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Error, file, message, error.range,
+                compileRtData->sourceCodes.at(file));
+            compileRtData->errors.push_back(message);
+
+            using enum semantic::SemanticErrorKind;
+            if (error.kind != DuplicateDeclaration && error.kind != AmbiguousName
+                && error.kind != AmbiguousOverload && error.kind != NoApplicableOverload)
+            {
+                return;
+            }
+            const std::string_view note = error.kind == DuplicateDeclaration
+                ? "conflicting declaration is here" : "candidate declared here";
+            for (semantic::SymbolId id : error.involvedSymbols)
+            {
+                const auto symbol = result.symbols.find(id);
+                if (symbol == result.symbols.end())
+                {
+                    continue;
+                }
+                const auto* declaration = std::get_if<semantic::SourceDeclaration>(&symbol->second.origin);
+                if (!declaration || !declaration->node || !declaration->node->range)
+                {
+                    continue;
+                }
+                if (declaration->unit == error.unit && error.range
+                    && declaration->node->range->begin.offsetInFile == error.range->begin.offsetInFile)
+                {
+                    continue;
+                }
+                const auto related = result.sourceUnits.find(declaration->unit);
+                if (related != result.sourceUnits.end())
+                {
+                    const Path& declarationFile = related->second.file;
+                    jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Note, declarationFile, note,
+                        declaration->node->range, compileRtData->sourceCodes.at(declarationFile));
+                }
+            }
+        };
+
+        try
+        {
+            semantic::SemanticAnalyzer analyzer(
+                compileRtData->parserResults,
+                compilerConfig.classPaths,
+                compilerConfig.modulePaths,
+                compilerConfig.sourceLangLevel);
+            compileRtData->semanticResult = analyzer.analyze(&errorCallback);
+        }
+        catch (const std::runtime_error& error)
+        {
+            noticeError(error.what(), SEMANTIC);
+            return false;
+        }
+
+        return compileRtData->semanticResult.errors.empty();
+    }
+
+    bool Compiler::lower()
+    {
+        constexpr std::string_view stage = "lowering";
+        if (verbose())
+        {
+            jcutils::printDebugCustom("Lowering " + std::to_string(compileRtData->parserResults.size())
+                + " source file(s)", stage);
+        }
+        try
+        {
+            ASTDowngrader downgrader(smove(compileRtData->parserResults), smove(compileRtData->semanticResult),
+                compilerConfig.targetLangLevel);
+            auto lowered = downgrader.lower();
+            compileRtData->parserResults = smove(lowered.parserResults);
+            compileRtData->semanticResult = smove(lowered.semanticResult);
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            noticeError(error.what(), stage);
+            return false;
+        }
     }
 
     bool Compiler::transformToUtf16()

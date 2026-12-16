@@ -5,7 +5,9 @@
 #include "BCAssembler.h"
 
 #include "ClassFileGenerator.h"
+#include "InstAssembler.h"
 #include <algorithm>
+#include "main/util/DataUtil.h"
 #include <stdexcept>
 
 namespace javac::bc
@@ -28,9 +30,10 @@ namespace javac::bc
 
     AttributeInfo BCAssembler::generateCodes(const ast::MethodDecl* method, ClassFileGenerator& generator)
     {
-        const auto& symbol = semantics.symbols.at(semantics.declarations.at(method));
-        const auto& executable = std::get<semantic::ExecutableSymbol>(symbol.data);
-        const bool isStatic = std::ranges::find(symbol.modifiers, FlagType::Static) != symbol.modifiers.end();
+        const auto id = semantics.requireDeclarationId(*method);
+        const auto& symbol = semantics.requireSymbol(id);
+        const auto& executable = semantics.requireExecutable(id);
+        const bool isStatic = jcutils::contains(symbol.modifiers, FlagType::Static);
         InstAssembler assembler(*this, generator, isStatic);
         for (const semantic::SymbolId parameter : executable.parameters)
         {
@@ -38,7 +41,7 @@ namespace javac::bc
         }
 
         assembler.processBlock(method->body.get());
-        const auto* returnType = std::get_if<semantic::SpecialType>(&semantics.types.at(executable.returnType));
+        const auto* returnType = std::get_if<semantic::SpecialType>(&semantics.requireType(executable.returnType));
         if (!returnType || *returnType != semantic::SpecialType::Void)
         {
             throw std::logic_error("Generating a value return is not implemented");
@@ -57,8 +60,9 @@ namespace javac::bc
     {
         for (const auto& declarator : field->declarators)
         {
-            const auto& symbol = semantics.symbols.at(semantics.declarations.at(&declarator));
-            const auto& variable = std::get<semantic::VariableSymbol>(symbol.data);
+            const auto id = semantics.requireDeclarationId(declarator);
+            const auto& symbol = semantics.requireSymbol(id);
+            const auto& variable = semantics.requireVariable(id);
 
             std::vector<AttributeInfo> attributes;
 
@@ -68,8 +72,9 @@ namespace javac::bc
 
     void BCAssembler::processMethod(const ast::MethodDecl* method, ClassFileGenerator& generator)
     {
-        const semantic::SymbolRecord symbol = semantics.symbols.at(semantics.declarations.at(method));
-        const auto& execSymbol = std::get<semantic::ExecutableSymbol>(symbol.data);
+        const auto id = semantics.requireDeclarationId(*method);
+        const auto& symbol = semantics.requireSymbol(id);
+        const auto& execSymbol = semantics.requireExecutable(id);
 
         std::vector<AttributeInfo> attributes;
 
@@ -103,8 +108,9 @@ namespace javac::bc
 
     void BCAssembler::processType(const ast::TypeDecl& typeDecl)
     {
-        const semantic::SymbolRecord& symbol = semantics.symbols.at(semantics.declarations.at(&typeDecl));
-        const auto& type = std::get<semantic::TypeSymbol>(symbol.data);
+        const auto id = semantics.requireDeclarationId(typeDecl);
+        const auto& symbol = semantics.requireSymbol(id);
+        const auto& type = semantics.requireTypeSymbol(id);
         const ustr name = internalClassName(type);
 
         uint16_t flags = makeClassAccessFlags(symbol.modifiers);

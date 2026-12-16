@@ -3,6 +3,7 @@
 //
 
 #include <algorithm>
+#include "main/util/DataUtil.h"
 
 #include "SemanticAnalyzer.h"
 
@@ -1083,7 +1084,7 @@ namespace javac::semantic
             {
                 parameters.push_back(queryAsVariableSymbol(parameter).type);
             }
-            if (std::ranges::find(parameters, TypeId::Invalid) != parameters.end())
+            if (jcutils::contains(parameters, TypeId::Invalid))
             {
                 return std::nullopt;
             }

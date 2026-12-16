@@ -86,6 +86,8 @@ namespace javac
 
         bool analyze();
 
+        bool lower();
+
         bool classFileExperimental();
 
         bool transformToUtf16();

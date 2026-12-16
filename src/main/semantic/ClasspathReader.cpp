@@ -5,6 +5,7 @@
 #include "ClasspathReader.h"
 
 #include <algorithm>
+#include "main/util/DataUtil.h"
 #include <cctype>
 #include <charconv>
 #include <stdexcept>
@@ -225,7 +226,7 @@ namespace javac::semantic
 
     void ClasspathReader::appendClasspath(const Path& path)
     {
-        if (std::ranges::find(classpaths, path) == classpaths.end())
+        if (!jcutils::contains(classpaths, path))
         {
             classpaths.push_back(path);
             missingClasses.clear();
