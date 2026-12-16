@@ -1,0 +1,41 @@
+//
+// Created by NHCM on 2026/12/15.
+//
+
+#ifndef CPPJAVAC_ASTDOWNGRADER_H
+#define CPPJAVAC_ASTDOWNGRADER_H
+#include <map>
+
+#include "main/ast/parser/Parser.h"
+#include "main/semantic/semanticdefs/SemanticResult.h"
+
+namespace javac
+{
+    struct LoweringResult
+    {
+        std::map<Path, ast::ParserResult> parserResults;
+        semantic::SemanticResult semanticResult;
+        LangLevel targetLevel;
+    };
+
+    class ASTDowngrader
+    {
+        std::map<Path, ast::ParserResult> parserResults;
+        semantic::SemanticResult semantics;
+        const LangLevel targetLevel;
+
+        void insertImplicitConstructor(ast::ParserResult& parserResult);
+        void insertImplicitSuper(ast::ParserResult& parserResult);
+
+    public:
+        ASTDowngrader(
+            std::map<Path, ast::ParserResult> parserResults,
+            const semantic::SemanticResult& semanticResult,
+            LangLevel targetLevel = LangLevel::Eight);
+
+        LoweringResult lower();
+    };
+
+} // javac
+
+#endif //CPPJAVAC_ASTDOWNGRADER_H

@@ -1,0 +1,190 @@
+//
+// Created by NHCM on 2026/12/15.
+//
+
+#include "ASTDowngrader.h"
+
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
+
+namespace javac
+{
+    template<class Table>
+    static typename Table::key_type nextId(const Table& table)
+    {
+        using Id = typename Table::key_type;
+        uint32_t maximum = 0;
+        for (const auto& entry : table)
+        {
+            maximum = std::max(maximum, static_cast<uint32_t>(entry.first));
+        }
+        if (maximum == std::numeric_limits<uint32_t>::max())
+        {
+            throw std::length_error("No semantic IDs available for a default constructor");
+        }
+        return static_cast<Id>(maximum + 1);
+    }
+
+    ASTDowngrader::ASTDowngrader(
+            std::map<Path, ast::ParserResult> parserResults,
+            const semantic::SemanticResult& semanticResult,
+            LangLevel targetLevel)
+    : parserResults(smove(parserResults)), semantics(semanticResult), targetLevel(targetLevel)
+    {
+
+    }
+
+    void ASTDowngrader::insertImplicitConstructor(ast::ParserResult& parserResult)
+    {
+        const auto visit = [&](auto&& self, ast::Decl& declaration) -> void
+        {
+            auto* type = dynamic_cast<ast::TypeDecl*>(&declaration);
+            if (!type)
+            {
+                return;
+            }
+            if (auto* classDecl = dynamic_cast<ast::ClassDecl*>(type);
+                classDecl && std::ranges::none_of(classDecl->members, [](const auto& member)
+                {
+                    return dynamic_cast<const ast::ConstructorDecl*>(member.get()) != nullptr;
+                }))
+            {
+                auto constructor = makeUniq<ast::ConstructorDecl>();
+                constructor->name = classDecl->name;
+                constructor->body = makeUniq<ast::BlockStatement>();
+                std::vector<FlagType> visibility;
+                for (const auto& modifier : classDecl->modifiers)
+                {
+                    if (modifier.flagType == FlagType::Public || modifier.flagType == FlagType::Protected
+                        || modifier.flagType == FlagType::Private)
+                    {
+                        constructor->modifiers.emplace_back().flagType = modifier.flagType;
+                        visibility.push_back(*modifier.flagType);
+                    }
+                }
+                if (const auto owner = semantics.findDeclarationId(*classDecl))
+                {
+                    auto& typeSymbol = std::get<semantic::TypeSymbol>(semantics.symbols.at(*owner).data);
+                    semantic::SymbolId id;
+                    if (!typeSymbol.constructors.empty())
+                    {
+                        id = typeSymbol.constructors.front();
+                        semantics.symbols.at(id).modifiers = smove(visibility);
+                    }
+                    else
+                    {
+                        const auto origin = std::get<semantic::SourceDeclaration>(semantics.requireSymbol(*owner).origin);
+                        auto voidType = std::ranges::find_if(semantics.types, [](const auto& entry)
+                        {
+                            const auto* special = std::get_if<semantic::SpecialType>(&entry.second);
+                            return special && *special == semantic::SpecialType::Void;
+                        });
+                        if (voidType == semantics.types.end())
+                        {
+                            const auto typeId = nextId(semantics.types);
+                            voidType = semantics.types.emplace(typeId, semantic::SpecialType::Void).first;
+                        }
+                        id = nextId(semantics.symbols);
+                        semantics.symbols.emplace(id, semantic::SymbolRecord{
+                            .name = constructor->name,
+                            .owner = *owner,
+                            .origin = origin,
+                            .modifiers = smove(visibility),
+                            .data = semantic::ExecutableSymbol{
+                                .kind = semantic::ExecutableKind::Constructor, .returnType = voidType->first
+                            }
+                        });
+                        typeSymbol.constructors.push_back(id);
+                    }
+                    auto& symbol = semantics.symbols.at(id);
+                    const auto unit = std::get<semantic::SourceDeclaration>(semantics.requireSymbol(*owner).origin).unit;
+                    symbol.origin = semantic::SourceDeclaration{.unit = unit, .node = constructor.get()};
+                    semantics.declarations.emplace(constructor.get(), id);
+                }
+                classDecl->members.insert(classDecl->members.begin(), smove(constructor));
+            }
+            for (auto& member : type->members)
+            {
+                self(self, *member);
+            }
+        };
+
+        for (auto& declaration : parserResult.compilationUnit.decls)
+        {
+            visit(visit, *declaration);
+        }
+    }
+
+    void ASTDowngrader::insertImplicitSuper(ast::ParserResult& parserResult)
+    {
+        const auto visit = [&](auto&& self, ast::Decl& declaration) -> void
+        {
+            auto* type = dynamic_cast<ast::TypeDecl*>(&declaration);
+            if (!type)
+            {
+                return;
+            }
+
+            if (auto* classDecl = dynamic_cast<ast::ClassDecl*>(type))
+            {
+                const auto owner = semantics.findDeclarationId(*classDecl);
+                const bool isObject = owner && semantics.requireTypeSymbol(*owner).canonicalName == JAVA_LANG_OBJECT;
+                if (!isObject)
+                {
+                    for (auto& member : classDecl->members)
+                    {
+                        auto* constructor = dynamic_cast<ast::ConstructorDecl*>(member.get());
+                        if (!constructor || !constructor->body)
+                        {
+                            continue;
+                        }
+                        if (std::ranges::any_of(constructor->body->statements, [](const auto& statement)
+                        {
+                            return dynamic_cast<const ast::ConstructorCallStatement*>(statement.get()) != nullptr;
+                        }))
+                        {
+                            continue;
+                        }
+
+                        uptr<ast::ConstructorCallStatement> call = makeUniq<ast::ConstructorCallStatement>();
+                        call->isSuper = true;
+                        // Semantic analysis keys implicit calls by the original constructor or class.
+                        const semantic::InvocationInfo* invocation = semantics.findInvocation(*constructor);
+                        if (!invocation)
+                        {
+                            invocation = semantics.findInvocation(*classDecl);
+                        }
+                        if (invocation)
+                        {
+                            const semantic::InvocationInfo binding = *invocation;
+                            semantics.invocations.emplace(call.get(), binding);
+                        }
+                        constructor->body->statements.insert(constructor->body->statements.begin(), smove(call));
+                    }
+                }
+            }
+
+            for (auto& member : type->members)
+            {
+                self(self, *member);
+            }
+        };
+
+        for (auto& declaration : parserResult.compilationUnit.decls)
+        {
+            visit(visit, *declaration);
+        }
+    }
+
+    LoweringResult ASTDowngrader::lower()
+    {
+        for (auto& [path, parserResult] : parserResults)
+        {
+            insertImplicitConstructor(parserResult);
+            insertImplicitSuper(parserResult);
+        }
+
+        return {smove(parserResults), smove(semantics), targetLevel};
+    }
+} // javac
