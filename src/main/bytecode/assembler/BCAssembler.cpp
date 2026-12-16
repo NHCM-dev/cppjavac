@@ -93,7 +93,12 @@ namespace javac::bc
             attributes.push_back(smove(*exceptions));
         }
 
-        generator.addMethod(method->name, getDescriptor(execSymbol), makeMethodAccessFlags(symbol.modifiers, targetLevel), attributes);
+        uint16_t flags = makeMethodAccessFlags(symbol.modifiers, targetLevel);
+        if (execSymbol.isVarargs)
+        {
+            flags |= static_cast<uint16_t>(MethodAccessFlag::VARARGS);
+        }
+        generator.addMethod(method->name, getDescriptor(execSymbol), flags, attributes);
     }
 
     void BCAssembler::processConstructor(const ast::ConstructorDecl* constructor, ClassFileGenerator& generator)

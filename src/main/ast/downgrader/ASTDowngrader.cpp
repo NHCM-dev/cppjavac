@@ -385,6 +385,7 @@ namespace javac
             castAndBoxNumbers(parserResult);
             promoteOperatorOperands(parserResult);
         }
+        alterVarargs();
 
         return {smove(parserResults), smove(semantics), targetLevel};
     }

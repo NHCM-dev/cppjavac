@@ -31,6 +31,8 @@ namespace javac
         void castAndBoxNumbers(ast::ParserResult& parserResult);
         void promoteOperatorOperands(ast::ParserResult& parserResult);
 
+        void alterVarargs();
+
     public:
         ASTDowngrader(
             std::map<Path, ast::ParserResult> parserResults,
