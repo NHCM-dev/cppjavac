@@ -8,6 +8,9 @@
 #include <limits>
 #include <stdexcept>
 
+#include "main/bytecode/defs/ClassFileDef.h"
+#include "main/util/DataUtil.h"
+
 namespace javac
 {
     template<class Table>
@@ -101,6 +104,16 @@ namespace javac
                     const auto unit = std::get<semantic::SourceDeclaration>(semantics.requireSymbol(*owner).origin).unit;
                     symbol.origin = semantic::SourceDeclaration{.unit = unit, .node = constructor.get()};
                     semantics.declarations.emplace(constructor.get(), id);
+                    const auto scope = nextId(semantics.scopes);
+                    semantics.scopes.emplace(scope, semantic::ScopeRecord{
+                        .kind = semantic::ScopeKind::Executable, .parent = typeSymbol.memberScope, .owner = id
+                    });
+                    semantics.introducedScopes.emplace(constructor.get(), scope);
+                    const auto bodyScope = nextId(semantics.scopes);
+                    semantics.scopes.emplace(bodyScope, semantic::ScopeRecord{
+                        .kind = semantic::ScopeKind::Block, .parent = scope, .owner = id
+                    });
+                    semantics.introducedScopes.emplace(constructor->body.get(), bodyScope);
                 }
                 classDecl->members.insert(classDecl->members.begin(), smove(constructor));
             }
@@ -155,12 +168,196 @@ namespace javac
                         {
                             invocation = semantics.findInvocation(*classDecl);
                         }
+                        if (!invocation && owner
+                            && semantics.requireTypeSymbol(*owner).superclass != semantic::TypeId::Invalid)
+                        {
+                            throw std::logic_error("Missing semantic binding for implicit super()");
+                        }
                         if (invocation)
                         {
                             const semantic::InvocationInfo binding = *invocation;
                             semantics.invocations.emplace(call.get(), binding);
+                            semantics.references.emplace(call.get(), std::get<semantic::SymbolId>(binding.target));
                         }
                         constructor->body->statements.insert(constructor->body->statements.begin(), smove(call));
+                    }
+                }
+            }
+
+            for (auto& member : type->members)
+            {
+                self(self, *member);
+            }
+        };
+
+        for (auto& declaration : parserResult.compilationUnit.decls)
+        {
+            visit(visit, *declaration);
+        }
+    }
+
+    void ASTDowngrader::insertImplicitVarInit(ast::ParserResult& parserResult)
+    {
+        const auto visit = [&](auto&& self, ast::Decl& declaration) -> void
+        {
+            auto* type = dynamic_cast<ast::TypeDecl*>(&declaration);
+            if (!type)
+            {
+                return;
+            }
+
+            if (auto* classDecl = dynamic_cast<ast::ClassDecl*>(type))
+            {
+                const auto owner = semantics.requireDeclarationId(*classDecl);
+                const auto& typeSymbol = semantics.requireTypeSymbol(owner);
+                const auto unit = std::get<semantic::SourceDeclaration>(semantics.requireSymbol(owner).origin).unit;
+                opt<semantic::TypeId> receiverType;
+                std::vector<uptr<ast::Statement>> instanceStmt;
+                std::vector<uptr<ast::Statement>> staticStmt;
+                for (auto& member : type->members)
+                {
+                    if (auto* fieldDecl = dynamic_cast<ast::FieldDecl*>(member.get()))
+                    {
+                        for (auto& declarator : fieldDecl->declarators)
+                        {
+                            if (declarator.initializer != nullptr)
+                            {
+                                const auto fieldId = semantics.requireDeclarationId(declarator);
+                                const auto& field = semantics.requireSymbol(fieldId);
+                                const auto& variable = semantics.requireVariable(fieldId);
+                                const bool isStatic = jcutils::contains(field.modifiers, FlagType::Static);
+
+                                // A constant variable is still available to the ConstantValue emitter.
+                                if (isStatic && variable.constantValue && jcutils::contains(field.modifiers, FlagType::Final))
+                                {
+                                    continue;
+                                }
+
+                                if (!receiverType)
+                                {
+                                    receiverType = nextId(semantics.types);
+                                    semantics.types.emplace(*receiverType, semantic::DeclaredType{.declaration = owner});
+                                }
+
+                                uptr<ast::AssignExpr> assign = makeUniq<ast::AssignExpr>();
+                                assign->op = ast::AssignOp::Assign;
+                                assign->right = smove(declarator.initializer);
+                                uptr<ast::MemberAccessExpr> fieldAccess = makeUniq<ast::MemberAccessExpr>();
+                                fieldAccess->name = declarator.name;
+                                if (isStatic)
+                                {
+                                    uptr<ast::NameExpr> className = makeUniq<ast::NameExpr>();
+                                    className->name = classDecl->name;
+                                    semantics.references.emplace(className.get(), owner);
+                                    fieldAccess->receiver = smove(className);
+                                } else
+                                {
+                                    fieldAccess->receiver = makeUniq<ast::ThisExpr>();
+                                }
+                                semantics.expressions.emplace(fieldAccess->receiver.get(), semantic::ExpressionInfo{.type = *receiverType});
+                                semantics.references.emplace(fieldAccess.get(), fieldId);
+                                semantics.expressions.emplace(fieldAccess.get(), semantic::ExpressionInfo{.type = variable.type});
+                                assign->left = smove(fieldAccess);
+                                semantics.expressions.emplace(assign.get(), semantic::ExpressionInfo{.type = variable.type});
+
+                                uptr<ast::ExprStatement> expr = makeUniq<ast::ExprStatement>();
+                                expr->expression = smove(assign);
+                                if (isStatic)
+                                {
+                                    staticStmt.push_back(smove(expr));
+                                } else
+                                {
+                                    instanceStmt.push_back(smove(expr));
+                                }
+                            }
+                        }
+                    } else if (auto* initializer = dynamic_cast<ast::InitializerDecl*>(member.get());
+                        initializer && initializer->body)
+                    {
+                        auto& statements = initializer->isStatic ? staticStmt : instanceStmt;
+                        statements.push_back(smove(initializer->body));
+                        semantics.introducedScopes.erase(initializer);
+                        member.reset();
+                    }
+                }
+                std::erase(type->members, nullptr);
+
+                const auto appendInitializer = [&](std::vector<uptr<ast::Statement>> statements, bool isStatic)
+                {
+                    auto initializer = makeUniq<ast::InitializerDecl>();
+                    initializer->isStatic = isStatic;
+                    initializer->body = makeUniq<ast::BlockStatement>();
+                    initializer->body->statements = smove(statements);
+
+                    const auto scope = nextId(semantics.scopes);
+                    semantics.scopes.emplace(scope, semantic::ScopeRecord{
+                        .kind = semantic::ScopeKind::Initializer, .parent = typeSymbol.memberScope,
+                        .owner = owner, .staticContext = isStatic
+                    });
+                    semantics.introducedScopes.emplace(initializer.get(), scope);
+                    const auto bodyScope = nextId(semantics.scopes);
+                    semantics.scopes.emplace(bodyScope, semantic::ScopeRecord{
+                        .kind = semantic::ScopeKind::Block, .parent = scope, .owner = owner,
+                        .staticContext = isStatic
+                    });
+                    semantics.introducedScopes.emplace(initializer->body.get(), bodyScope);
+                    auto* result = initializer.get();
+                    type->members.push_back(smove(initializer));
+                    return result;
+                };
+
+                if (!staticStmt.empty())
+                {
+                    auto* initializer = appendInitializer(smove(staticStmt), true);
+                    auto voidType = std::ranges::find_if(semantics.types, [](const auto& entry)
+                    {
+                        const auto* special = std::get_if<semantic::SpecialType>(&entry.second);
+                        return special && *special == semantic::SpecialType::Void;
+                    });
+                    if (voidType == semantics.types.end())
+                    {
+                        voidType = semantics.types.emplace(nextId(semantics.types), semantic::SpecialType::Void).first;
+                    }
+                    const auto id = nextId(semantics.symbols);
+                    semantics.symbols.emplace(id, semantic::SymbolRecord{
+                        .name = ustr(bc::CLINIT_METHOD),
+                        .owner = owner,
+                        .origin = semantic::SourceDeclaration{.unit = unit, .node = initializer},
+                        .modifiers = {FlagType::Static},
+                        .data = semantic::ExecutableSymbol{.returnType = voidType->first}
+                    });
+                    semantics.declarations.emplace(initializer, id);
+                }
+                if (!instanceStmt.empty())
+                {
+                    const auto* initializer = appendInitializer(smove(instanceStmt), false);
+                    for (auto& member : type->members)
+                    {
+                        auto* constructor = dynamic_cast<ast::ConstructorDecl*>(member.get());
+                        if (!constructor || !constructor->body)
+                        {
+                            continue;
+                        }
+                        auto& statements = constructor->body->statements;
+                        auto call = std::ranges::find_if(statements, [](const auto& statement)
+                        {
+                            return dynamic_cast<const ast::ConstructorCallStatement*>(statement.get()) != nullptr;
+                        });
+                        if (call != statements.end())
+                        {
+                            if (!static_cast<const ast::ConstructorCallStatement&>(**call).isSuper)
+                            {
+                                continue;
+                            }
+                            ++call;
+                        } else
+                        {
+                            call = statements.begin(); // java.lang.Object has no superclass constructor.
+                        }
+                        auto step = makeUniq<ast::InstanceInitStatement>();
+                        step->body = initializer->body.get();
+                        semantics.introducedScopes.emplace(step.get(), semantics.requireIntroducedScopeId(*initializer->body));
+                        statements.insert(call, smove(step));
                     }
                 }
             }
@@ -183,6 +380,7 @@ namespace javac
         {
             insertImplicitConstructor(parserResult);
             insertImplicitSuper(parserResult);
+            insertImplicitVarInit(parserResult);
         }
 
         return {smove(parserResults), smove(semantics), targetLevel};

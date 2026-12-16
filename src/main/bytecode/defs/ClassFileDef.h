@@ -24,6 +24,9 @@ namespace javac::bc
     inline constexpr uint16_t FIRST_CLASS_FILE_MAJOR_VERSION = 45;
     inline constexpr uint16_t DEFAULT_CLASS_FILE_MINOR_VERSION = 0x0000;
 
+    inline constexpr ustr_view INIT_METHOD = u"<init>";
+    inline constexpr ustr_view CLINIT_METHOD = u"<clinit>";
+
     [[nodiscard]] constexpr uint16_t classFileMajorVersion(LangLevel level) noexcept
     {
         return static_cast<uint16_t>(FIRST_CLASS_FILE_MAJOR_VERSION - 1 + static_cast<uint16_t>(level));

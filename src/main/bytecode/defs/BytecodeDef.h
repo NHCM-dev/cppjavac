@@ -13,8 +13,6 @@
 
 namespace javac::bc
 {
-    inline constexpr ustr_view INIT_METHOD = u"<init>";
-
     enum class Opcode : uint8_t
     {
         NOP = 0x00,

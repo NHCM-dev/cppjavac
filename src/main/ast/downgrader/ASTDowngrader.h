@@ -26,6 +26,7 @@ namespace javac
 
         void insertImplicitConstructor(ast::ParserResult& parserResult);
         void insertImplicitSuper(ast::ParserResult& parserResult);
+        void insertImplicitVarInit(ast::ParserResult& parserResult);
 
     public:
         ASTDowngrader(
