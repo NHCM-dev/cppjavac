@@ -101,7 +101,7 @@ namespace javac::semantic
         return std::nullopt;
     }
 
-    ScopeId SemanticAnalyzer::fieldInitializerScope(SymbolId field, const ast::VariableDeclarator& declaration)
+    ScopeId SemanticAnalyzer::fieldInitializerScope(SymbolId field, const ast::ASTNode& declaration)
     {
         if (const auto entry = result.introducedScopes.find(&declaration); entry != result.introducedScopes.end())
         {
@@ -182,8 +182,21 @@ namespace javac::semantic
             checkAnnotations(type.modifiers, unitId, scope, {u"TYPE", u"TYPE_USE"}, id);
         if (const auto* enumeration = dynamic_cast<const ast::EnumDecl*>(&type))
         {
+            ensureConstructors(id);
             for (const auto& constant : enumeration->constants)
+            {
                 checkAnnotations(constant.annotations, unitId, scope, {u"FIELD"});
+                const auto field = result.declarations.at(&constant);
+                const auto base = queryAsVariableSymbol(field).type;
+                const auto initializer = fieldInitializerScope(field, constant);
+                resolveConstructor(constant, base, {}, constant.constructorArgs, unitId, initializer, false);
+                if (constant.members)
+                {
+                    // The declaration belongs to the field. The anonymous body has its own type scope.
+                    result.introducedScopes.erase(&constant);
+                    analyzeAnonymousBody(constant, *constant.members, base, unitId, scope);
+                }
+            }
         }
         if (const auto* record = dynamic_cast<const ast::RecordDecl*>(&type))
         {
@@ -1188,6 +1201,11 @@ namespace javac::semantic
                         noticeError(allowed ? SemanticErrorKind::DuplicateConstructorInvocation
                                             : SemanticErrorKind::MisplacedConstructorInvocation,
                                     sourceUnitId, call->range);
+                        return;
+                    }
+                    if (call->isSuper && queryAsTypeSymbol(symbol.owner).kind == TypeDeclarationKind::Enum)
+                    {
+                        noticeError(SemanticErrorKind::MisplacedConstructorInvocation, sourceUnitId, call->range);
                         return;
                     }
                     TypeId target;

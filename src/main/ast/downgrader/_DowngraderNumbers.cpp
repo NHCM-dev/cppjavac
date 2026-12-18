@@ -23,6 +23,8 @@ namespace javac
         [[nodiscard]] opt<PrimitiveType> wrapperPrimitive(TypeId type) const;
         [[nodiscard]] opt<PrimitiveType> operandPrimitive(TypeId type) const;
         void binaryOperands(ast::BinaryExpr& binary, TypeId result);
+        void update(uptr<ast::Expr>& expr, uptr<ast::Expr> target, uptr<ast::Expr> right,
+            ast::AssignOp op, bool postfix);
         void wrap(uptr<ast::Expr>& expr, ast::ConversionKind kind, TypeId target);
         void convert(uptr<ast::Expr>& expr, TypeId target);
         [[nodiscard]] bool needsCheckCast(TypeId runtime, TypeId resolved) const;
@@ -103,8 +105,9 @@ namespace javac
         } else if (dynamic_cast<const ast::ShiftExpr*>(&binary))
         {
             leftTarget = result;
-            if (const auto distance = operandPrimitive(expressionType(*binary.right)))
-                rightTarget = internType(std::max(*distance, PrimitiveType::Int));
+            // The JVM shift instruction consumes an int distance. Truncation preserves the masked low bits.
+            if (operandPrimitive(expressionType(*binary.right)))
+                rightTarget = internType(PrimitiveType::Int);
         } else if (const auto* record = semantics.findType(result);
             record && std::holds_alternative<PrimitiveType>(*record))
         {
@@ -113,6 +116,77 @@ namespace javac
         }
         expression(binary.left, leftTarget, Phase::Operators);
         expression(binary.right, rightTarget, Phase::Operators);
+    }
+
+    void NumberConversionLowering::update(uptr<ast::Expr>& expr, uptr<ast::Expr> target,
+        uptr<ast::Expr> right, ast::AssignOp op, bool postfix)
+    {
+        using enum ast::AssignOp;
+        uptr<ast::BinaryExpr> operation;
+        switch (op)
+        {
+            case PlusAssign: case MinusAssign: case StarAssign: case SlashAssign: case PercentAssign:
+            {
+                auto arithmetic = makeUniq<ast::ArithmeticExpr>();
+                constexpr ast::ArithmeticOp operators[]{ast::ArithmeticOp::Add, ast::ArithmeticOp::Minus,
+                    ast::ArithmeticOp::Multiply, ast::ArithmeticOp::Divide, ast::ArithmeticOp::Modulo};
+                arithmetic->op = operators[static_cast<unsigned>(op) - static_cast<unsigned>(PlusAssign)];
+                operation = smove(arithmetic);
+                break;
+            }
+            case AmpersandAssign: case PipeAssign: case CaretAssign:
+            {
+                auto bitwise = makeUniq<ast::BitwiseExpr>();
+                constexpr ast::BitwiseOp operators[]{ast::BitwiseOp::And, ast::BitwiseOp::Or, ast::BitwiseOp::Xor};
+                bitwise->op = operators[static_cast<unsigned>(op) - static_cast<unsigned>(AmpersandAssign)];
+                operation = smove(bitwise);
+                break;
+            }
+            case LeftShiftAssign: case RightShiftAssign: case UnsignedRightShiftAssign:
+            {
+                auto shift = makeUniq<ast::ShiftExpr>();
+                constexpr ast::ShiftOp operators[]{ast::ShiftOp::Left, ast::ShiftOp::Right, ast::ShiftOp::UnsignedRight};
+                shift->op = operators[static_cast<unsigned>(op) - static_cast<unsigned>(LeftShiftAssign)];
+                operation = smove(shift);
+                break;
+            }
+            case Assign:
+                throw std::logic_error("Simple assignment is not a read-modify-write");
+        }
+
+        auto original = semantics.expressions.extract(expr.get());
+        const TypeId type = original.mapped().type;
+        const auto leftPrimitive = operandPrimitive(type);
+        TypeId operationType = type;
+        if (leftPrimitive)
+        {
+            if (*leftPrimitive == PrimitiveType::Boolean)
+                operationType = internType(PrimitiveType::Boolean);
+            else if (dynamic_cast<const ast::ShiftExpr*>(operation.get()))
+                operationType = internType(std::max(*leftPrimitive, PrimitiveType::Int));
+            else
+                operationType = internType(std::max({*leftPrimitive, operandPrimitive(expressionType(*right)).value(),
+                    PrimitiveType::Int}));
+        }
+
+        auto oldValue = makeUniq<ast::UpdateValueExpr>();
+        oldValue->range = target->range;
+        semantics.expressions.emplace(oldValue.get(), semantic::ExpressionInfo{.type = type});
+        operation->left = smove(oldValue);
+        operation->right = smove(right);
+        operation->range = expr->range;
+        semantics.expressions.emplace(operation.get(), semantic::ExpressionInfo{.type = operationType});
+
+        auto result = makeUniq<ast::UpdateExpr>();
+        result->range = expr->range;
+        result->target = smove(target);
+        result->value = smove(operation);
+        result->returnOldValue = postfix;
+        original.key() = result.get();
+        semantics.expressions.insert(smove(original));
+        expr = smove(result);
+        LoweringWalker::expression(expr);
+        convert(static_cast<ast::UpdateExpr&>(*expr).value, type);
     }
 
     void NumberConversionLowering::wrap(uptr<ast::Expr>& expr, ast::ConversionKind kind, TypeId target)
@@ -235,8 +309,7 @@ namespace javac
         const TypeId type = expressionType(*expr);
         if (auto* conversion = dynamic_cast<ast::ConversionExpr*>(expr.get()))
         {
-            if (phase == Phase::Operators)
-                expression(conversion->value);
+            expression(conversion->value);
         } else if (auto* call = dynamic_cast<ast::CallExpr*>(expr.get()))
         {
             LoweringWalker::expression(expr);
@@ -245,6 +318,20 @@ namespace javac
             {
                 wrap(expr, ast::ConversionKind::CheckCast, type);
             }
+        } else if (auto* assignment = dynamic_cast<ast::AssignExpr*>(expr.get());
+            phase == Phase::Context && assignment && assignment->op != ast::AssignOp::Assign && type != TypeId::Invalid)
+        {
+            update(expr, smove(assignment->left), smove(assignment->right), assignment->op, false);
+        } else if (auto* increment = dynamic_cast<ast::IncDecExpr*>(expr.get());
+            phase == Phase::Context && increment && type != TypeId::Invalid)
+        {
+            auto one = makeUniq<ast::IntExpr>();
+            one->value = 1;
+            semantics.expressions.emplace(one.get(), semantic::ExpressionInfo{
+                .type = internType(PrimitiveType::Int), .constantValue = jint{1}
+            });
+            const auto op = increment->op == ast::IncDecOp::PlusPlus ? ast::AssignOp::PlusAssign : ast::AssignOp::MinusAssign;
+            update(expr, smove(increment->operand), smove(one), op, increment->isPostfix);
         } else if (auto* binary = dynamic_cast<ast::BinaryExpr*>(expr.get()))
         {
             binaryOperands(*binary, type);

@@ -118,6 +118,8 @@ namespace javac::semantic
         std::vector<SymbolId> permittedSubtypes;
         std::vector<SymbolId> constructors;
         std::vector<SymbolId> enumConstants; // Declaration order.
+        SymbolId enumValuesMethod = SymbolId::Invalid;
+        SymbolId enumValueOfMethod = SymbolId::Invalid;
         std::vector<RecordComponentSymbols> recordComponents; // Header order.
     };
 

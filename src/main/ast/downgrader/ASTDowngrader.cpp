@@ -207,9 +207,9 @@ namespace javac
                 return;
             }
 
-            if (auto* classDecl = dynamic_cast<ast::ClassDecl*>(type))
+            if (dynamic_cast<ast::ClassDecl*>(type) || dynamic_cast<ast::EnumDecl*>(type))
             {
-                const auto owner = semantics.requireDeclarationId(*classDecl);
+                const auto owner = semantics.requireDeclarationId(*type);
                 const auto& typeSymbol = semantics.requireTypeSymbol(owner);
                 const auto unit = std::get<semantic::SourceDeclaration>(semantics.requireSymbol(owner).origin).unit;
                 opt<semantic::TypeId> receiverType;
@@ -248,7 +248,7 @@ namespace javac
                                 if (isStatic)
                                 {
                                     uptr<ast::NameExpr> className = makeUniq<ast::NameExpr>();
-                                    className->name = classDecl->name;
+                                    className->name = type->name;
                                     semantics.references.emplace(className.get(), owner);
                                     fieldAccess->receiver = smove(className);
                                 } else
@@ -381,6 +381,7 @@ namespace javac
         {
             insertImplicitConstructor(parserResult);
             insertImplicitSuper(parserResult);
+            lowerEnums(parserResult);
             insertImplicitVarInit(parserResult);
             enhancedFor(parserResult);
             tryWithResources(parserResult);

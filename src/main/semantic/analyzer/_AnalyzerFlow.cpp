@@ -748,8 +748,8 @@ namespace javac::semantic
         void analyzeScopedClass(const ast::ASTNode& type, std::span<const uptr<ast::Decl>> members,
                                 const AssignmentState& entry)
         {
-            const auto binding = result.declarations.find(&type);
-            if (binding == result.declarations.end())
+            const auto binding = result.introducedScopes.find(&type);
+            if (binding == result.introducedScopes.end())
             {
                 return;
             }
@@ -758,7 +758,7 @@ namespace javac::semantic
             auto enclosingFields = std::exchange(blankFields, {});
             JumpTarget* enclosingExit = std::exchange(constructorExit, nullptr);
             const SymbolId enclosingLambda = std::exchange(lambdaOwner, SymbolId::Invalid);
-            const SymbolId enclosingClass = std::exchange(capturingClass, binding->second);
+            const SymbolId enclosingClass = std::exchange(capturingClass, result.scopes.at(binding->second).owner);
 
             analyzeType(type, members, entry);
 
@@ -796,6 +796,16 @@ namespace javac::semantic
                 }
 
                 AssignmentState initial = entry;
+                if (const auto* enumeration = dynamic_cast<const ast::EnumDecl*>(&type); isStatic && enumeration)
+                {
+                    for (const auto& constant : enumeration->constants)
+                    {
+                        for (const auto& argument : constant.constructorArgs)
+                            expression(argument.get(), initial);
+                        if (constant.members)
+                            analyzeScopedClass(constant, *constant.members, initial);
+                    }
+                }
                 std::vector<const ast::ConstructorDecl*> constructors;
                 for (const auto& member : members)
                 {

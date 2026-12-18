@@ -66,7 +66,10 @@ namespace javac::bc
 
             std::vector<AttributeInfo> attributes;
 
-            generator.addField(symbol.name, getDescriptor(variable.type), makeFieldAccessFlags(symbol.modifiers), attributes);
+            auto flags = makeFieldAccessFlags(symbol.modifiers);
+            if (variable.kind == semantic::VariableKind::EnumConstant)
+                flags |= static_cast<uint16_t>(FieldAccessFlag::ENUM);
+            generator.addField(symbol.name, getDescriptor(variable.type), flags, attributes);
         }
     }
 

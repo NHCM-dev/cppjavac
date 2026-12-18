@@ -799,6 +799,15 @@ namespace
         return tree;
     }
 
+    AstTree nodeTree(const UpdateExpr& node)
+    {
+        auto tree = makeTree("Read-modify-write");
+        tree.add("Target", node.target);
+        tree.add("Value", node.value);
+        tree.add("Returns original value", node.returnOldValue);
+        return tree;
+    }
+
     AstTree nodeTree(const CompareExpr& node)
     {
         auto tree = makeTree("Compare");
@@ -1223,6 +1232,14 @@ namespace
         if (const auto* value = dynamic_cast<const AssignExpr*>(&node))
         {
             return nodeTree(*value);
+        }
+        if (const auto* value = dynamic_cast<const UpdateExpr*>(&node))
+        {
+            return nodeTree(*value);
+        }
+        if (dynamic_cast<const UpdateValueExpr*>(&node))
+        {
+            return makeTree("Original update value");
         }
         if (const auto* value = dynamic_cast<const CompareExpr*>(&node))
         {

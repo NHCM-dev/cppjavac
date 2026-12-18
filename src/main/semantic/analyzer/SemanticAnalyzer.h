@@ -283,6 +283,8 @@ namespace javac::semantic
         void registerMemberType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner);
         void registerLocalType(const ast::TypeDecl& declaration, SourceUnitId unitId, ScopeId scope);
         TypeId analyzeAnonymousClass(const ast::NewExpr& expression, TypeId base, SourceUnitId unitId, ScopeId scope);
+        SymbolId analyzeAnonymousBody(const ast::ASTNode& node, std::span<const uptr<ast::Decl>> members,
+            TypeId base, SourceUnitId unitId, ScopeId scope);
         SymbolId enclosingType(ScopeId scope);
         void readTypeFields(const ast::ASTNode& declaration, std::span<const uptr<ast::Decl>> members,
             SymbolId owner, SourceUnitId unitId);
@@ -488,7 +490,7 @@ namespace javac::semantic
         TypeId resolveExpressionType(const ast::Expr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
             TypeId expected = TypeId::Invalid, bool assignmentTarget = false);
 
-        ScopeId fieldInitializerScope(SymbolId field, const ast::VariableDeclarator& declaration);
+        ScopeId fieldInitializerScope(SymbolId field, const ast::ASTNode& declaration);
         bool isStaticContext(const ScopeRecord& scope);
         bool hasEnclosingInstance(SymbolId owner, ScopeId scope);
         bool requiresEnclosingInstance(SymbolId type);

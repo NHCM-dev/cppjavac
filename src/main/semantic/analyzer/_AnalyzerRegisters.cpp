@@ -108,7 +108,19 @@ namespace javac::semantic
             return addType(DeclaredType{.declaration = existing->second});
         }
 
-        const std::size_t errorsBefore = result.errors.size();
+        const auto errorsBefore = result.errors.size();
+        const auto id = analyzeAnonymousBody(expression, *expression.members, base, unitId, scope);
+        if (result.errors.size() != errorsBefore)
+        {
+            anonymousClassErrors.emplace(&expression,
+                std::vector<SemanticError>(result.errors.begin() + errorsBefore, result.errors.end()));
+        }
+        return addType(DeclaredType{.declaration = id});
+    }
+
+    SymbolId SemanticAnalyzer::analyzeAnonymousBody(const ast::ASTNode& node,
+        std::span<const uptr<ast::Decl>> members, TypeId base, SourceUnitId unitId, ScopeId scope)
+    {
         const SymbolId owner = enclosingType(scope);
         const SymbolId baseId = std::get<DeclaredType>(queryType(base)).declaration;
         const ustr index = EncodingTool::utf8ToUtf16(std::to_string(symbolIdCounter));
@@ -131,14 +143,15 @@ namespace javac::semantic
 
         const SymbolId id = addSymbol(SymbolRecord{
             .name = binaryName, .owner = owner,
-            .origin = SourceDeclaration{.unit = unitId, .node = &expression},
+            .origin = SourceDeclaration{.unit = unitId, .node = &node},
             .data = smove(type)
         });
         queryScope(classScope).owner = id;
-        result.declarations.emplace(&expression, id);
-        result.introducedScopes.emplace(&expression, classScope);
+        if (dynamic_cast<const ast::NewExpr*>(&node))
+            result.declarations.emplace(&node, id);
+        result.introducedScopes.emplace(&node, classScope);
 
-        for (const uptr<ast::Decl>& member : *expression.members)
+        for (const uptr<ast::Decl>& member : members)
         {
             if (const ast::TypeDecl* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
             {
@@ -146,15 +159,10 @@ namespace javac::semantic
                 resolveTypeHeader(*nested, unitId);
             }
         }
-        readTypeFields(expression, *expression.members, id, unitId);
-        readTypeMethods(*expression.members, id, unitId);
-        analyzeMemberBodies(expression, *expression.members, id, unitId, false);
-        if (result.errors.size() != errorsBefore)
-        {
-            anonymousClassErrors.emplace(&expression,
-                std::vector<SemanticError>(result.errors.begin() + errorsBefore, result.errors.end()));
-        }
-        return addType(DeclaredType{.declaration = id});
+        readTypeFields(node, members, id, unitId);
+        readTypeMethods(members, id, unitId);
+        analyzeMemberBodies(node, members, id, unitId, false);
+        return id;
     }
 
     void SemanticAnalyzer::registerField(const ast::FieldDecl* fieldDecl, SourceUnitId unitId, SymbolId owner)

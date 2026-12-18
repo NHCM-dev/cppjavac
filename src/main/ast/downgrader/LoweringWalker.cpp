@@ -64,6 +64,10 @@ namespace javac
         {
             expression(call->callee);
             arguments(*call, call->arguments);
+        } else if (auto* update = dynamic_cast<ast::UpdateExpr*>(expr.get()))
+        {
+            expression(update->target);
+            expression(update->value);
         } else if (auto* paren = dynamic_cast<ast::ParenExpr*>(expr.get()))
         {
             expression(paren->expression);

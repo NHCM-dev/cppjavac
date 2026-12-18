@@ -687,6 +687,37 @@ namespace javac::semantic
 
     void SemanticAnalyzer::readTypeMethods(std::span<const uptr<ast::Decl>> members, SymbolId owner, SourceUnitId unitId)
     {
+        auto& type = queryAsTypeSymbol(owner);
+        if (type.kind == TypeDeclarationKind::Enum && type.enumValuesMethod == SymbolId::Invalid)
+        {
+            const auto text = resolveTypeSymbol(JAVA_LANG_STRING, unitId);
+            const TypeId enumType = addType(DeclaredType{.declaration = owner});
+            const TypeId array = addType(ArrayType{.component = enumType});
+            const TypeId stringType = text == SymbolId::Invalid ? TypeId::Invalid
+                : addType(DeclaredType{.declaration = text});
+            auto& names = queryScope(type.memberScope).methods;
+            const auto method = [&](ustr name, TypeId returns)
+            {
+                const auto id = addSymbol(SymbolRecord{.name = name, .owner = owner,
+                    .origin = querySymbol(owner).origin, .modifiers = {FlagType::Public, FlagType::Static},
+                    .data = ExecutableSymbol{.returnType = returns}});
+                names[name].push_back(ScopeEntry{.symbol = id});
+                return id;
+            };
+            type.enumValuesMethod = method(u"values", array);
+            type.enumValueOfMethod = method(u"valueOf", enumType);
+            queryAsExecutableSymbol(type.enumValueOfMethod).parameters.push_back(addSymbol(SymbolRecord{
+                .name = u"name", .owner = type.enumValueOfMethod,
+                .data = VariableSymbol{.kind = VariableKind::Parameter, .type = stringType}
+            }));
+
+            const auto runtime = resolveTypeSymbol(JAVA_LANG_SYSTEM, unitId);
+            if (runtime != SymbolId::Invalid)
+                loadExternalMembers(runtime);
+            const auto base = resolveTypeSymbol(JAVA_LANG_ENUM, unitId);
+            if (base != SymbolId::Invalid)
+                loadExternalMembers(base);
+        }
         for (const auto& member : members)
         {
             if (const auto* method = dynamic_cast<const ast::MethodDecl*>(member.get()))

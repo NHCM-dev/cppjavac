@@ -34,6 +34,7 @@ namespace javac
         void tryWithResources(ast::ParserResult& parserResult);
         void lowerSwitches(ast::ParserResult& parserResult);
         void lowerAssertions(ast::ParserResult& parserResult);
+        void lowerEnums(ast::ParserResult& parserResult);
 
         void alterVarargs();
 

@@ -916,14 +916,16 @@ namespace javac::semantic
     {
         loadExternalMembers(owner);
         TypeSymbol& type = queryAsTypeSymbol(owner);
-        if (type.constructors.empty() && type.kind == TypeDeclarationKind::Class
+        if (type.constructors.empty()
+            && (type.kind == TypeDeclarationKind::Class || type.kind == TypeDeclarationKind::Enum)
             && std::holds_alternative<SourceDeclaration>(querySymbol(owner).origin))
         {
             const SymbolRecord& declaringClass = querySymbol(owner);
             type.constructors.push_back(addSymbol(SymbolRecord{
                 .name = declaringClass.name,
                 .owner = owner,
-                .modifiers = declaringClass.modifiers,
+                .modifiers = type.kind == TypeDeclarationKind::Enum
+                    ? std::vector{FlagType::Private} : declaringClass.modifiers,
                 .data = ExecutableSymbol{.kind = ExecutableKind::Constructor, .returnType = typeVoid()}
             }));
         }

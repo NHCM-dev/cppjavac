@@ -122,6 +122,18 @@ namespace javac::ast
     };
 
     // Comparison: ==, !=, <, <=, > or >=.
+    // Lowered read-modify-write. Resolve the target once and read it before evaluating value.
+    // The result is the stored value, or the original value for a postfix update.
+    struct UpdateExpr : Expr
+    {
+        uptr<Expr> target;
+        uptr<Expr> value;
+        bool returnOldValue = false;
+    };
+
+    // The value read from the target of the innermost enclosing UpdateExpr.
+    struct UpdateValueExpr : Expr {};
+
     struct CompareExpr : BinaryExpr
     {
         CompareOp op = CompareOp::Equal; // Operation applied to the operand(s).
