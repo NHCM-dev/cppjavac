@@ -382,6 +382,7 @@ namespace javac
             insertImplicitConstructor(parserResult);
             insertImplicitSuper(parserResult);
             insertImplicitVarInit(parserResult);
+            enhancedFor(parserResult);
             castAndBoxNumbers(parserResult);
             promoteOperatorOperands(parserResult);
         }

@@ -481,7 +481,7 @@ namespace javac::semantic
         void checkDefiniteAssignment(SourceUnitId unitId);
         void analyzeStatement(const ast::Statement* input, SourceUnitId sourceUnitId, ScopeId scopeId);
         void analyzeLocal(const ast::VariableDecl& declaration, SourceUnitId sourceUnitId, ScopeId scopeId);
-        TypeId enhancedForElement(TypeId iterable, SourceUnitId sourceUnitId);
+        TypeId enhancedForElement(const ast::EnhancedForStatement& loop, TypeId iterable, SourceUnitId sourceUnitId);
 
         TypeId analyzeExpression(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId,
             TypeId expected = TypeId::Invalid, bool assignmentTarget = false);

@@ -163,6 +163,7 @@ namespace javac
         if (runtime == resolved)
             return false;
         runtime = erasureBound(runtime);
+        resolved = erasureBound(resolved);
         const auto* want = semantics.findType(resolved);
         const auto* have = semantics.findType(runtime);
         if (const auto* declared = want ? std::get_if<semantic::DeclaredType>(want) : nullptr)

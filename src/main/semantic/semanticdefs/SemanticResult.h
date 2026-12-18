@@ -17,6 +17,7 @@
 namespace javac::ast
 {
     struct CompilationUnit;
+    struct EnhancedForStatement;
     struct Expr;
     struct ImportDecl;
     struct TypeNode;
@@ -58,6 +59,13 @@ namespace javac::semantic
         TypeId receiverType = TypeId::Invalid;
         ExecutableSignature signature; // Signature after replacing type parameters at this use site.
         bool usesVariableArity = false; // Whether this invocation packs arguments into a varargs array.
+    };
+
+    struct EnhancedForInvocations
+    {
+        InvocationInfo iterator;
+        InvocationInfo hasNext;
+        InvocationInfo next;
     };
 
     enum class SemanticErrorKind : std::uint8_t
@@ -182,6 +190,8 @@ namespace javac::semantic
         std::unordered_map<const ast::TypeNode*, TypeId> writtenTypes;
         std::unordered_map<const ast::Expr*, ExpressionInfo> expressions;
         std::unordered_map<const ast::ASTNode*, InvocationInfo> invocations; // Includes explicit constructor calls.
+
+        std::unordered_map<const ast::EnhancedForStatement*, EnhancedForInvocations> enhancedForInvocations;
 
         std::vector<SemanticError> errors;
 

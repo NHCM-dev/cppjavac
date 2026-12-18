@@ -641,7 +641,8 @@ namespace javac::semantic
         }
     }
 
-    TypeId SemanticAnalyzer::enhancedForElement(TypeId iterable, SourceUnitId sourceUnitId)
+    TypeId SemanticAnalyzer::enhancedForElement(const ast::EnhancedForStatement& loop,
+        TypeId iterable, SourceUnitId sourceUnitId)
     {
         if (iterable == TypeId::Invalid)
         {
@@ -657,17 +658,38 @@ namespace javac::semantic
         {
             return TypeId::Invalid;
         }
-        const DeclaredType& type = std::get<DeclaredType>(queryType(projected));
-        if (!type.arguments.empty())
+        const auto bind = [&](TypeId receiver, const ustr& name)
         {
-            return type.arguments.front();
-        }
-        const SymbolId object = resolveTypeSymbol(JAVA_LANG_OBJECT, sourceUnitId);
-        if (object == SymbolId::Invalid)
-        {
+            const auto owner = std::get<DeclaredType>(queryType(receiver)).declaration;
+            for (SymbolId method : findMembers(owner, name, MemberKind::Method))
+            {
+                const auto& executable = queryAsExecutableSymbol(method);
+                if (executable.parameters.empty() && querySymbol(method).owner == owner
+                    && !jcutils::contains(querySymbol(method).modifiers, FlagType::Static))
+                {
+                    return InvocationInfo{
+                        .target = method,
+                        .receiverType = receiver,
+                        .signature = {.returnType = substituteType(executable.returnType, receiverBindings(receiver))}
+                    };
+                }
+            }
+            return InvocationInfo{};
+        };
+
+        const TypeId receiver = captureConversion(*loop.iterableExpr, projected);
+        auto iterator = bind(receiver, u"iterator");
+        if (iterator.signature.returnType == TypeId::Invalid)
             return TypeId::Invalid;
-        }
-        return addType(DeclaredType{.declaration = object});
+        auto hasNext = bind(iterator.signature.returnType, u"hasNext");
+        auto next = bind(iterator.signature.returnType, u"next");
+        const TypeId element = next.signature.returnType;
+        if (element != TypeId::Invalid && hasNext.signature.returnType != TypeId::Invalid)
+            result.enhancedForInvocations.insert_or_assign(&loop,
+                EnhancedForInvocations{smove(iterator), smove(hasNext), smove(next)});
+        else
+            return TypeId::Invalid;
+        return element;
     }
 
     void SemanticAnalyzer::analyzeStatement(const ast::Statement* input, SourceUnitId sourceUnitId, ScopeId scopeId)
@@ -873,7 +895,7 @@ namespace javac::semantic
         } else if (const auto* loop = dynamic_cast<const ast::EnhancedForStatement*>(input))
         {
             const TypeId iterable = analyzeExpression(loop->iterableExpr.get(), sourceUnitId, scopeId);
-            const TypeId element = enhancedForElement(iterable, sourceUnitId);
+            const TypeId element = enhancedForElement(*loop, iterable, sourceUnitId);
             if (iterable != TypeId::Invalid && element == TypeId::Invalid)
             {
                 noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, loop->iterableExpr->range,

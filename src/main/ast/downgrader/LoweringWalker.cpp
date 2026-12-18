@@ -30,6 +30,11 @@ namespace javac
         expression(expr);
     }
 
+    void LoweringWalker::rewriteStatement(uptr<ast::Statement>& node)
+    {
+        statement(node.get());
+    }
+
     void LoweringWalker::switchCases(std::vector<ast::SwitchCase>& cases)
     {
         for (auto& arm : cases)
@@ -42,9 +47,9 @@ namespace javac
                     condition(label.guardExpr);
             }
             expression(arm.ruleExpr);
-            statement(arm.ruleStatement.get());
+            rewriteStatement(arm.ruleStatement);
             for (auto& child : arm.statements)
-                statement(child.get());
+                rewriteStatement(child);
         }
     }
 
@@ -126,11 +131,10 @@ namespace javac
 
     void LoweringWalker::statement(ast::Statement* node)
     {
-        const auto visit = [&](ast::Statement* child) { statement(child); };
         if (auto* block = dynamic_cast<ast::BlockStatement*>(node))
         {
             for (auto& child : block->statements)
-                visit(child.get());
+                rewriteStatement(child);
         } else if (auto* decl = dynamic_cast<ast::DeclStatement*>(node))
         {
             declaration(*decl->declaration);
@@ -150,15 +154,15 @@ namespace javac
         } else if (auto* branch = dynamic_cast<ast::IfStatement*>(node))
         {
             condition(branch->condition);
-            visit(branch->thenBranch.get());
-            visit(branch->elseBranch.get());
+            rewriteStatement(branch->thenBranch);
+            rewriteStatement(branch->elseBranch);
         } else if (auto* loop = dynamic_cast<ast::WhileStatement*>(node))
         {
             condition(loop->condition);
-            visit(loop->body.get());
+            rewriteStatement(loop->body);
         } else if (auto* loop = dynamic_cast<ast::DoWhileStatement*>(node))
         {
-            visit(loop->body.get());
+            rewriteStatement(loop->body);
             condition(loop->condition);
         } else if (auto* loop = dynamic_cast<ast::ForStatement*>(node))
         {
@@ -170,14 +174,14 @@ namespace javac
                 condition(loop->condition);
             for (auto& expr : loop->updateExprs)
                 expression(expr);
-            visit(loop->body.get());
+            rewriteStatement(loop->body);
         } else if (auto* loop = dynamic_cast<ast::EnhancedForStatement*>(node))
         {
             expression(loop->iterableExpr);
-            visit(loop->body.get());
+            rewriteStatement(loop->body);
         } else if (auto* labeled = dynamic_cast<ast::LabeledStatement*>(node))
         {
-            visit(labeled->statement.get());
+            rewriteStatement(labeled->statement);
         } else if (auto* selection = dynamic_cast<ast::SwitchStatement*>(node))
         {
             expression(selection->selectorExpr);
@@ -190,17 +194,17 @@ namespace javac
                     declaration(*resource.resourceDecl);
                 expression(resource.referenceExpr);
             }
-            visit(guarded->tryBlock.get());
+            statement(guarded->tryBlock.get());
             for (auto& handler : guarded->catches)
-                visit(handler.body.get());
-            visit(guarded->finallyBlock.get());
+                statement(handler.body.get());
+            statement(guarded->finallyBlock.get());
         } else if (auto* thrown = dynamic_cast<ast::ThrowStatement*>(node))
         {
             expression(thrown->value);
         } else if (auto* sync = dynamic_cast<ast::SynchronizedStatement*>(node))
         {
             expression(sync->monitorExpr);
-            visit(sync->body.get());
+            statement(sync->body.get());
         } else if (auto* check = dynamic_cast<ast::AssertStatement*>(node))
         {
             condition(check->condition);
