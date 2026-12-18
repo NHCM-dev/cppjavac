@@ -1149,6 +1149,12 @@ namespace javac::semantic
             }
         } else if (const auto* assertion = dynamic_cast<const ast::AssertStatement*>(input))
         {
+            for (ustr_view name : {JAVA_LANG_CLASS, JAVA_LANG_ASSERTION_ERROR})
+            {
+                const SymbolId runtimeType = resolveTypeSymbol(name, sourceUnitId);
+                if (runtimeType != SymbolId::Invalid)
+                    loadExternalMembers(runtimeType);
+            }
             analyzeCondition(assertion->condition.get(), sourceUnitId, scopeId);
             if (assertion->message && analyzeExpression(assertion->message.get(), sourceUnitId, scopeId) == typeVoid())
             {
@@ -1424,7 +1430,7 @@ namespace javac::semantic
                     return TypeId::Invalid;
                 type = addType(DeclaredType{.declaration = wrapper});
             }
-            const SymbolId classType = resolveTypeSymbol(u"java.lang.Class", sourceUnitId);
+            const SymbolId classType = resolveTypeSymbol(JAVA_LANG_CLASS, sourceUnitId);
             return classType == SymbolId::Invalid ? TypeId::Invalid
                 : addType(DeclaredType{.declaration = classType, .arguments = {type}});
         }

@@ -56,15 +56,21 @@ namespace javac
         return bindVariable(variable, scope, variable.name, semantic::VariableSymbol{.type = type}, smove(modifiers));
     }
 
+    semantic::SymbolId TypedLoweringWalker::bindSymbol(const ast::ASTNode& node, semantic::SymbolRecord symbol)
+    {
+        const semantic::SymbolId id = nextId(semantics.symbols, lastSymbolId);
+        semantics.symbols.emplace(id, smove(symbol));
+        semantics.declarations.emplace(&node, id);
+        return id;
+    }
+
     semantic::SymbolId TypedLoweringWalker::bindVariable(const ast::ASTNode& node, semantic::ScopeId scope,
         const ustr& name, semantic::VariableSymbol variable, std::vector<FlagType> modifiers)
     {
-        const semantic::SymbolId id = nextId(semantics.symbols, lastSymbolId);
         auto& lexicalScope = semantics.scopes.at(scope);
-        semantics.symbols.emplace(id, semantic::SymbolRecord{
+        const auto id = bindSymbol(node, semantic::SymbolRecord{
             .name = name, .owner = lexicalScope.owner, .modifiers = smove(modifiers), .data = smove(variable)
         });
-        semantics.declarations.emplace(&node, id);
         lexicalScope.variables[name].push_back(semantic::ScopeEntry{.symbol = id});
         return id;
     }

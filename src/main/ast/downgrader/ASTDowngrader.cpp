@@ -385,6 +385,7 @@ namespace javac
             enhancedFor(parserResult);
             tryWithResources(parserResult);
             lowerSwitches(parserResult);
+            lowerAssertions(parserResult);
             castAndBoxNumbers(parserResult);
             promoteOperatorOperands(parserResult);
         }

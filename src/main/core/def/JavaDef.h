@@ -81,6 +81,8 @@ namespace javac
     inline constexpr ustr_view JAVA_LANG_ENUM = u"java.lang.Enum";
     inline constexpr ustr_view JAVA_LANG_RECORD = u"java.lang.Record";
     inline constexpr ustr_view JAVA_LANG_STRING = u"java.lang.String";
+    inline constexpr ustr_view JAVA_LANG_CLASS = u"java.lang.Class";
+    inline constexpr ustr_view JAVA_LANG_ASSERTION_ERROR = u"java.lang.AssertionError";
     inline constexpr ustr_view JAVA_LANG_THROWABLE = u"java.lang.Throwable";
     inline constexpr ustr_view JAVA_LANG_EXCEPTION = u"java.lang.Exception";
     inline constexpr ustr_view JAVA_LANG_AUTO_CLOSEABLE = u"java.lang.AutoCloseable";

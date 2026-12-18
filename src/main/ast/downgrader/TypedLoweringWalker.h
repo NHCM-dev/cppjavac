@@ -25,6 +25,7 @@ namespace javac
         [[nodiscard]] TypeId erasureBound(TypeId type) const;
         semantic::ScopeId addScope(const ast::ASTNode& node, semantic::ScopeKind kind, semantic::ScopeId parent,
             const ast::Statement* jumpTarget = nullptr);
+        semantic::SymbolId bindSymbol(const ast::ASTNode& node, semantic::SymbolRecord symbol);
         semantic::SymbolId bindVariable(const ast::ASTNode& node, semantic::ScopeId scope, const ustr& name,
             semantic::VariableSymbol variable, std::vector<FlagType> modifiers = {});
         semantic::SymbolId declareLocal(ast::VariableDecl& declaration, semantic::ScopeId scope, ustr name,

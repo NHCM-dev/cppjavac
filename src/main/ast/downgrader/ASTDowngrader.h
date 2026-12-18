@@ -33,6 +33,7 @@ namespace javac
         void enhancedFor(ast::ParserResult& parserResult);
         void tryWithResources(ast::ParserResult& parserResult);
         void lowerSwitches(ast::ParserResult& parserResult);
+        void lowerAssertions(ast::ParserResult& parserResult);
 
         void alterVarargs();
 
