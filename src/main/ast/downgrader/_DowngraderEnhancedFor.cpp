@@ -8,95 +8,14 @@ namespace javac
     class EnhancedForLowering : public TypedLoweringWalker
     {
     public:
-        explicit EnhancedForLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics)
-        {
-            for (const auto& entry : semantics.symbols)
-                lastSymbol = std::max(lastSymbol, static_cast<uint32_t>(entry.first));
-            for (const auto& entry : semantics.scopes)
-                lastScope = std::max(lastScope, static_cast<uint32_t>(entry.first));
-        }
+        explicit EnhancedForLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
 
     private:
-        uint32_t lastSymbol = 0;
-        uint32_t lastScope = 0;
-
         void rewriteStatement(uptr<ast::Statement>& node) override;
-        semantic::ScopeId addScope(const ast::Statement& node, semantic::ScopeKind kind, semantic::ScopeId parent);
-        semantic::SymbolId declareLocal(ast::VariableDecl& declaration, semantic::ScopeId scope, ustr name,
-            TypeId type, uptr<ast::Expr> initializer);
-        uptr<ast::NameExpr> local(semantic::SymbolId symbol);
-        uptr<ast::CallExpr> call(semantic::InvocationInfo invocation, uptr<ast::Expr> receiver, TypeId resultType);
         uptr<ast::Expr> arrayLoop(ast::ForStatement& loop, semantic::ScopeId scope, semantic::SymbolId array, TypeId element);
         uptr<ast::Expr> iterableLoop(ast::ForStatement& loop, semantic::ScopeId scope,
             ast::EnhancedForStatement& source, TypeId target);
     };
-
-    semantic::ScopeId EnhancedForLowering::addScope(const ast::Statement& node, semantic::ScopeKind kind, semantic::ScopeId parent)
-    {
-        const semantic::ScopeId id{++lastScope};
-        const auto& enclosing = semantics.requireScope(parent);
-        semantics.scopes.emplace(id, semantic::ScopeRecord{
-            .kind = kind, .parent = parent, .owner = enclosing.owner,
-            .staticContext = enclosing.staticContext,
-            .jumpTarget = kind == semantic::ScopeKind::For ? &node : nullptr
-        });
-        semantics.introducedScopes.emplace(&node, id);
-        return id;
-    }
-
-    semantic::SymbolId EnhancedForLowering::declareLocal(ast::VariableDecl& declaration, semantic::ScopeId scope, ustr name,
-        TypeId type, uptr<ast::Expr> initializer)
-    {
-        if (const auto* primitive = std::get_if<PrimitiveType>(&semantics.requireType(type)))
-        {
-            declaration.type.objectType = ast::ObjectType::Primitive;
-            declaration.type.primitiveType = *primitive;
-        } else
-        {
-            declaration.type.objectType = ast::ObjectType::Inferred;
-        }
-        semantics.writtenTypes.emplace(&declaration.type, type);
-        auto& variable = declaration.declarators.emplace_back();
-        variable.name = smove(name);
-        variable.initializer = smove(initializer);
-
-        const semantic::SymbolId id{++lastSymbol};
-        auto& lexicalScope = semantics.scopes.at(scope);
-        semantics.symbols.emplace(id, semantic::SymbolRecord{
-            .name = variable.name, .owner = lexicalScope.owner,
-            .data = semantic::VariableSymbol{.type = type}
-        });
-        semantics.declarations.emplace(&variable, id);
-        lexicalScope.variables[variable.name].push_back(semantic::ScopeEntry{.symbol = id});
-        return id;
-    }
-
-    uptr<ast::NameExpr> EnhancedForLowering::local(semantic::SymbolId symbol)
-    {
-        auto reference = makeUniq<ast::NameExpr>();
-        reference->name = semantics.requireSymbol(symbol).name;
-        semantics.references.emplace(reference.get(), symbol);
-        semantics.expressions.emplace(reference.get(), semantic::ExpressionInfo{.type = semantics.requireVariable(symbol).type});
-        return reference;
-    }
-
-    uptr<ast::CallExpr> EnhancedForLowering::call(semantic::InvocationInfo invocation, uptr<ast::Expr> receiver,
-        TypeId resultType)
-    {
-        const auto target = std::get<semantic::SymbolId>(invocation.target);
-        auto member = makeUniq<ast::MemberAccessExpr>();
-        member->receiver = smove(receiver);
-        member->name = semantics.requireSymbol(target).name;
-        semantics.references.emplace(member.get(), target);
-
-        auto result = makeUniq<ast::CallExpr>();
-        result->range = member->receiver->range;
-        result->callee = smove(member);
-        semantics.references.emplace(result.get(), target);
-        semantics.invocations.emplace(result.get(), smove(invocation));
-        semantics.expressions.emplace(result.get(), semantic::ExpressionInfo{.type = resultType});
-        return result;
-    }
 
     uptr<ast::Expr> EnhancedForLowering::arrayLoop(ast::ForStatement& loop, semantic::ScopeId scope,
         semantic::SymbolId array, TypeId element)
@@ -201,13 +120,8 @@ namespace javac
             enclosing->statements.push_back(smove(declaration));
         }
 
-        const semantic::ScopeId loopScope = addScope(*loop, semantic::ScopeKind::For, loopParent);
-        auto variable = makeUniq<ast::VariableDecl>(smove(source->variableDecl));
-        if (auto written = semantics.writtenTypes.extract(&source->variableDecl.type); !written.empty())
-        {
-            written.key() = &variable->type;
-            semantics.writtenTypes.insert(smove(written));
-        }
+        const semantic::ScopeId loopScope = addScope(*loop, semantic::ScopeKind::For, loopParent, loop.get());
+        auto variable = moveVariableDecl(source->variableDecl);
         auto& declarator = variable->declarators.front();
         const TypeId target = semantics.requireVariable(semantics.requireDeclarationId(declarator)).type;
         declarator.initializer = array ? arrayLoop(*loop, loopScope, arrayLocal, array->component)

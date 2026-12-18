@@ -31,6 +31,7 @@ namespace javac
         void castAndBoxNumbers(ast::ParserResult& parserResult);
         void promoteOperatorOperands(ast::ParserResult& parserResult);
         void enhancedFor(ast::ParserResult& parserResult);
+        void tryWithResources(ast::ParserResult& parserResult);
 
         void alterVarargs();
 

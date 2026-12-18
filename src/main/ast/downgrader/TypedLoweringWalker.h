@@ -14,6 +14,8 @@ namespace javac
     class TypedLoweringWalker : public LoweringWalker
     {
         uint32_t lastTypeId = 0;
+        uint32_t lastScopeId = 0;
+        uint32_t lastSymbolId = 0;
 
     protected:
         using TypeId = semantic::TypeId;
@@ -21,6 +23,15 @@ namespace javac
 
         explicit TypedLoweringWalker(semantic::SemanticResult& semantics);
         [[nodiscard]] TypeId erasureBound(TypeId type) const;
+        semantic::ScopeId addScope(const ast::ASTNode& node, semantic::ScopeKind kind, semantic::ScopeId parent,
+            const ast::Statement* jumpTarget = nullptr);
+        semantic::SymbolId bindVariable(const ast::ASTNode& node, semantic::ScopeId scope, const ustr& name,
+            semantic::VariableSymbol variable, std::vector<FlagType> modifiers = {});
+        semantic::SymbolId declareLocal(ast::VariableDecl& declaration, semantic::ScopeId scope, ustr name,
+            TypeId type, uptr<ast::Expr> initializer, std::vector<FlagType> modifiers = {});
+        uptr<ast::VariableDecl> moveVariableDecl(ast::VariableDecl& source);
+        uptr<ast::NameExpr> local(semantic::SymbolId symbol);
+        uptr<ast::CallExpr> call(semantic::InvocationInfo invocation, uptr<ast::Expr> receiver, TypeId resultType);
 
         template<class Record>
         TypeId internType(Record record);
@@ -34,6 +45,10 @@ namespace javac
             if (const auto* existing = std::get_if<Record>(&type))
             {
                 if constexpr (std::is_same_v<Record, PrimitiveType>)
+                {
+                    if (*existing == record)
+                        return id;
+                } else if constexpr (std::is_same_v<Record, semantic::SpecialType>)
                 {
                     if (*existing == record)
                         return id;

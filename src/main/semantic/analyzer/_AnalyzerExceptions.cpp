@@ -113,6 +113,8 @@ namespace javac::semantic
             return;
         }
 
+        // The lowered cleanup invokes the interface method regardless of which declaration supplies throws.
+        loadExternalMembers(closeable);
         std::vector<std::vector<TypeId>> signatures;
         for (SymbolId method : findReceiverMembers(type, u"close", MemberKind::Method))
         {
@@ -197,6 +199,8 @@ namespace javac::semantic
         std::vector<TypeId> earlier;
         const std::vector<TypeId>& thrown = queryScope(resourceScope).thrownExceptions;
         const SymbolId throwable = resolveTypeSymbol(JAVA_LANG_THROWABLE, sourceUnitId);
+        if (!statement.resources.empty() && throwable != SymbolId::Invalid)
+            loadExternalMembers(throwable);
         const SymbolId exception = resolveTypeSymbol(JAVA_LANG_EXCEPTION, sourceUnitId);
         for (const ast::CatchClause& clause : statement.catches)
         {

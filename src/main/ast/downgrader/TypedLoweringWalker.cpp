@@ -1,11 +1,110 @@
 #include "TypedLoweringWalker.h"
 
+#include <utility>
+
 namespace javac
 {
     TypedLoweringWalker::TypedLoweringWalker(semantic::SemanticResult& semantics) : semantics(semantics)
     {
         for (const auto& entry : semantics.types)
             lastTypeId = std::max(lastTypeId, static_cast<uint32_t>(entry.first));
+    }
+
+    template<class Table>
+    static typename Table::key_type nextId(const Table& table, uint32_t& last)
+    {
+        if (last == 0)
+        {
+            for (const auto& entry : table)
+                last = std::max(last, static_cast<uint32_t>(entry.first));
+        }
+        if (last == std::numeric_limits<uint32_t>::max())
+            throw std::length_error("No semantic IDs available for lowering");
+        return typename Table::key_type{++last};
+    }
+
+    semantic::ScopeId TypedLoweringWalker::addScope(const ast::ASTNode& node, semantic::ScopeKind kind,
+        semantic::ScopeId parent, const ast::Statement* jumpTarget)
+    {
+        const semantic::ScopeId id = nextId(semantics.scopes, lastScopeId);
+        const auto& enclosing = semantics.requireScope(parent);
+        semantics.scopes.emplace(id, semantic::ScopeRecord{
+            .kind = kind, .parent = parent, .owner = enclosing.owner,
+            .staticContext = enclosing.staticContext,
+            .jumpTarget = jumpTarget
+        });
+        semantics.introducedScopes.emplace(&node, id);
+        return id;
+    }
+
+    semantic::SymbolId TypedLoweringWalker::declareLocal(ast::VariableDecl& declaration, semantic::ScopeId scope, ustr name,
+        TypeId type, uptr<ast::Expr> initializer, std::vector<FlagType> modifiers)
+    {
+        if (const auto* primitive = std::get_if<PrimitiveType>(&semantics.requireType(type)))
+        {
+            declaration.type.objectType = ast::ObjectType::Primitive;
+            declaration.type.primitiveType = *primitive;
+        } else
+        {
+            declaration.type.objectType = ast::ObjectType::Inferred;
+        }
+        semantics.writtenTypes.emplace(&declaration.type, type);
+        auto& variable = declaration.declarators.emplace_back();
+        variable.name = smove(name);
+        variable.initializer = smove(initializer);
+
+        return bindVariable(variable, scope, variable.name, semantic::VariableSymbol{.type = type}, smove(modifiers));
+    }
+
+    semantic::SymbolId TypedLoweringWalker::bindVariable(const ast::ASTNode& node, semantic::ScopeId scope,
+        const ustr& name, semantic::VariableSymbol variable, std::vector<FlagType> modifiers)
+    {
+        const semantic::SymbolId id = nextId(semantics.symbols, lastSymbolId);
+        auto& lexicalScope = semantics.scopes.at(scope);
+        semantics.symbols.emplace(id, semantic::SymbolRecord{
+            .name = name, .owner = lexicalScope.owner, .modifiers = smove(modifiers), .data = smove(variable)
+        });
+        semantics.declarations.emplace(&node, id);
+        lexicalScope.variables[name].push_back(semantic::ScopeEntry{.symbol = id});
+        return id;
+    }
+
+    uptr<ast::VariableDecl> TypedLoweringWalker::moveVariableDecl(ast::VariableDecl& source)
+    {
+        auto variable = makeUniq<ast::VariableDecl>(smove(source));
+        if (auto written = semantics.writtenTypes.extract(&source.type); !written.empty())
+        {
+            written.key() = &variable->type;
+            semantics.writtenTypes.insert(smove(written));
+        }
+        return variable;
+    }
+
+    uptr<ast::NameExpr> TypedLoweringWalker::local(semantic::SymbolId symbol)
+    {
+        auto reference = makeUniq<ast::NameExpr>();
+        reference->name = semantics.requireSymbol(symbol).name;
+        semantics.references.emplace(reference.get(), symbol);
+        semantics.expressions.emplace(reference.get(), semantic::ExpressionInfo{.type = semantics.requireVariable(symbol).type});
+        return reference;
+    }
+
+    uptr<ast::CallExpr> TypedLoweringWalker::call(semantic::InvocationInfo invocation, uptr<ast::Expr> receiver,
+        TypeId resultType)
+    {
+        const auto target = std::get<semantic::SymbolId>(invocation.target);
+        auto member = makeUniq<ast::MemberAccessExpr>();
+        member->receiver = smove(receiver);
+        member->name = semantics.requireSymbol(target).name;
+        semantics.references.emplace(member.get(), target);
+
+        auto result = makeUniq<ast::CallExpr>();
+        result->range = member->receiver->range;
+        result->callee = smove(member);
+        semantics.references.emplace(result.get(), target);
+        semantics.invocations.emplace(result.get(), smove(invocation));
+        semantics.expressions.emplace(result.get(), semantic::ExpressionInfo{.type = resultType});
+        return result;
     }
 
     semantic::TypeId TypedLoweringWalker::erasureBound(TypeId type) const
