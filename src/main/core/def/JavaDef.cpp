@@ -5,6 +5,7 @@
 #include "JavaDef.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <map>
 #include <type_traits>
@@ -12,6 +13,14 @@
 
 namespace javac
 {
+    jint javaStringHash(ustr_view text)
+    {
+        uint32_t hash = 0;
+        for (char16_t unit : text)
+            hash = hash * 31u + static_cast<uint32_t>(unit);
+        return std::bit_cast<jint>(hash);
+    }
+
     bool canWidenPrimitive(PrimitiveType source, PrimitiveType target)
     {
         using enum PrimitiveType;

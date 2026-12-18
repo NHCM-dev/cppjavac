@@ -107,6 +107,24 @@ namespace javac
         return result;
     }
 
+    semantic::InvocationInfo TypedLoweringWalker::runtimeMethod(ustr_view owner, const ustr& name, std::size_t arity)
+    {
+        const auto ownerId = semantics.classes.at(ustr(owner));
+        const auto& scope = semantics.requireScope(semantics.requireTypeSymbol(ownerId).memberScope);
+        for (const auto& entry : scope.methods.at(name))
+        {
+            const auto& method = semantics.requireExecutable(entry.symbol);
+            if (method.parameters.size() != arity)
+                continue;
+            semantic::ExecutableSignature signature{.returnType = method.returnType, .thrownTypes = method.thrownTypes};
+            for (auto parameter : method.parameters)
+                signature.parameterTypes.push_back(semantics.requireVariable(parameter).type);
+            return {.target = entry.symbol, .receiverType = internType(semantic::DeclaredType{.declaration = ownerId}),
+                    .signature = smove(signature)};
+        }
+        throw std::logic_error("Missing runtime method for lowering");
+    }
+
     semantic::TypeId TypedLoweringWalker::erasureBound(TypeId type) const
     {
         // Type variables and captures have at most one leftmost erasure bound.

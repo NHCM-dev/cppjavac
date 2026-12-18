@@ -33,6 +33,8 @@ namespace javac
         uptr<ast::NameExpr> local(semantic::SymbolId symbol);
         uptr<ast::CallExpr> call(semantic::InvocationInfo invocation, uptr<ast::Expr> receiver, TypeId resultType);
 
+        semantic::InvocationInfo runtimeMethod(ustr_view owner, const ustr& name, std::size_t arity);
+
         template<class Record>
         TypeId internType(Record record);
     };

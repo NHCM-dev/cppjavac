@@ -21,7 +21,6 @@ namespace javac
 
         void rewriteStatement(uptr<ast::Statement>& node) override;
         void expression(uptr<ast::Expr>& expr) override;
-        semantic::InvocationInfo runtimeMethod(ustr_view owner, const ustr& name, std::size_t arity);
         uptr<ast::NullExpr> nullLiteral();
         uptr<ast::CompareExpr> nonNull(SymbolId symbol);
         SymbolId appendResource(ast::TryResource& resource, ast::BlockStatement& block,
@@ -30,24 +29,6 @@ namespace javac
         uptr<ast::ExprStatement> closeResource(SymbolId resource);
         uptr<ast::TryStatement> protectResource(ScopeId scope, SymbolId resource, SymbolId primary);
     };
-
-    semantic::InvocationInfo TryWithResourcesLowering::runtimeMethod(ustr_view owner, const ustr& name, std::size_t arity)
-    {
-        const auto ownerId = semantics.classes.at(ustr(owner));
-        const auto& scope = semantics.requireScope(semantics.requireTypeSymbol(ownerId).memberScope);
-        for (const auto& entry : scope.methods.at(name))
-        {
-            const auto& method = semantics.requireExecutable(entry.symbol);
-            if (method.parameters.size() != arity)
-                continue;
-            semantic::ExecutableSignature signature{.returnType = method.returnType, .thrownTypes = method.thrownTypes};
-            for (auto parameter : method.parameters)
-                signature.parameterTypes.push_back(semantics.requireVariable(parameter).type);
-            return {.target = entry.symbol, .receiverType = internType(semantic::DeclaredType{.declaration = ownerId}),
-                    .signature = smove(signature)};
-        }
-        throw std::logic_error("Missing runtime method for try-with-resources");
-    }
 
     uptr<ast::NullExpr> TryWithResourcesLowering::nullLiteral()
     {

@@ -92,6 +92,8 @@ namespace javac
     inline constexpr ustr_view JVM_OBJECT_CLASS = u"java/lang/Object";
     inline constexpr ustr_view JVM_STRING_CLASS = u"java/lang/String";
 
+    [[nodiscard]] jint javaStringHash(ustr_view text);
+
     [[nodiscard]] bool canWidenPrimitive(PrimitiveType source, PrimitiveType target);
     [[nodiscard]] ustr_view boxedPrimitiveName(PrimitiveType type);
     [[nodiscard]] opt<PrimitiveType> unboxedPrimitiveType(ustr_view name);

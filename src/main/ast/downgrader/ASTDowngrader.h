@@ -32,6 +32,7 @@ namespace javac
         void promoteOperatorOperands(ast::ParserResult& parserResult);
         void enhancedFor(ast::ParserResult& parserResult);
         void tryWithResources(ast::ParserResult& parserResult);
+        void lowerSwitches(ast::ParserResult& parserResult);
 
         void alterVarargs();
 

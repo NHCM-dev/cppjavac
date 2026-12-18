@@ -1032,6 +1032,19 @@ namespace javac::semantic
                 }
             }
 
+            if (enumeration != SymbolId::Invalid)
+            {
+                const SymbolId base = resolveTypeSymbol(JAVA_LANG_ENUM, sourceUnitId);
+                if (base != SymbolId::Invalid)
+                    loadExternalMembers(base);
+            }
+            if (enumeration != SymbolId::Invalid || string)
+            {
+                const SymbolId text = resolveTypeSymbol(JAVA_LANG_STRING, sourceUnitId);
+                if (text != SymbolId::Invalid)
+                    loadExternalMembers(text);
+            }
+
             std::vector<ConstantValue> seenValues;
             std::unordered_set<SymbolId> seenConstants;
             bool sawDefault = false;
@@ -1091,6 +1104,7 @@ namespace javac::semantic
                             noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, value->range);
                         } else
                         {
+                            result.expressions[value.get()].constantValue = constant;
                             seenValues.push_back(std::move(*constant));
                         }
                     }

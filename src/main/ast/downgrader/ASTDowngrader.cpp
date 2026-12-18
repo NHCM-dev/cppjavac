@@ -384,6 +384,7 @@ namespace javac
             insertImplicitVarInit(parserResult);
             enhancedFor(parserResult);
             tryWithResources(parserResult);
+            lowerSwitches(parserResult);
             castAndBoxNumbers(parserResult);
             promoteOperatorOperands(parserResult);
         }
