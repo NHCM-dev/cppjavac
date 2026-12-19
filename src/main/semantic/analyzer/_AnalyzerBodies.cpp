@@ -463,7 +463,8 @@ namespace javac::semantic
             return TypeId::Invalid;
         };
         const TypeId ground = lambdaTargetType(input, target, sourceUnitId, scopeId);
-        const opt<ExecutableSignature> signature = functionalSignature(ground);
+        std::vector<SymbolId> contracts;
+        const opt<ExecutableSignature> signature = functionalSignature(ground, &contracts);
         if (!signature || signature->parameterTypes.size() != input.parameters.size())
         {
             return invalid();
@@ -568,6 +569,8 @@ namespace javac::semantic
         }
 
         result.expressions[&input] = ExpressionInfo{.type = target, .targetType = target};
+        result.functionalTargets.insert_or_assign(&input,
+            FunctionalTarget{.groundType = ground, .signature = *signature, .contracts = smove(contracts)});
         return target;
     }
 

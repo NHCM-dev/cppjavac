@@ -389,7 +389,7 @@ namespace javac::semantic
     {
         // The ordinary body analyzer computes escaping exceptions, including catches, rethrows and resource closing.
         auto state = std::make_tuple(result.declarations, result.references, result.introducedScopes,
-            result.lookupContexts, result.writtenTypes, result.expressions, result.invocations, result.enhancedForInvocations, result.methodBridges,
+            result.lookupContexts, result.writtenTypes, result.expressions, result.invocations, result.enhancedForInvocations, result.functionalTargets, result.methodBridges,
             catchRethrows,
             statementCompletion, reachableBreaks, reachableContinues, anonymousClassErrors);
         const std::size_t errorCount = result.errors.size();
@@ -412,7 +412,7 @@ namespace javac::semantic
         });
         std::erase_if(sourceTypesByBinaryName, [&](const auto& entry) { return entry.second > lastSymbol; });
         std::tie(result.declarations, result.references, result.introducedScopes, result.lookupContexts,
-                 result.writtenTypes, result.expressions, result.invocations, result.enhancedForInvocations, result.methodBridges,
+                 result.writtenTypes, result.expressions, result.invocations, result.enhancedForInvocations, result.functionalTargets, result.methodBridges,
                  catchRethrows, statementCompletion,
                  reachableBreaks, reachableContinues, anonymousClassErrors) = smove(state);
         return thrown;
@@ -977,7 +977,8 @@ namespace javac::semantic
             }
             return TypeId::Invalid;
         };
-        const opt<ExecutableSignature> signature = functionalSignature(target);
+        std::vector<SymbolId> contracts;
+        const opt<ExecutableSignature> signature = functionalSignature(target, reportErrors ? &contracts : nullptr);
         if (!signature)
         {
             return invalid();
@@ -1022,6 +1023,9 @@ namespace javac::semantic
                 }
                 result.invocations.insert_or_assign(&input, smove(invocation));
                 result.expressions[&input] = ExpressionInfo{.type = target, .targetType = target};
+                result.functionalTargets.insert_or_assign(&input,
+                    FunctionalTarget{.groundType = target, .signature = *signature,
+                        .contracts = smove(contracts), .boundReference = !typeName});
             } else if (binding)
             {
                 *binding = smove(invocation);
@@ -1245,7 +1249,7 @@ namespace javac::semantic
         return grounded;
     }
 
-    opt<ExecutableSignature> SemanticAnalyzer::functionalSignature(TypeId target)
+    opt<ExecutableSignature> SemanticAnalyzer::functionalSignature(TypeId target, std::vector<SymbolId>* contracts)
     {
         if (target == TypeId::Invalid)
         {
@@ -1256,7 +1260,7 @@ namespace javac::semantic
             opt<ExecutableSignature> signature;
             for (TypeId bound : intersection->bounds)
             {
-                opt<ExecutableSignature> candidate = functionalSignature(bound);
+                opt<ExecutableSignature> candidate = functionalSignature(bound, contracts);
                 if (!candidate) continue;
                 if (signature && (!sameInvocationType(signature->returnType, candidate->returnType)
                     || !std::ranges::equal(signature->parameterTypes, candidate->parameterTypes,
@@ -1319,6 +1323,8 @@ namespace javac::semantic
                 {
                     continue;
                 }
+                if (contracts && !jcutils::contains(*contracts, method))
+                    contracts->push_back(method);
                 if (sam != SymbolId::Invalid && !hidesMethod(sam, method))
                 {
                     const SymbolRecord& previous = querySymbol(sam);

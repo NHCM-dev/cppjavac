@@ -919,7 +919,15 @@ namespace javac::semantic
             reportErrors();
         }
         if (result.errors.empty())
+        {
+            if (!result.functionalTargets.empty())
+            {
+                const auto object = resolveTypeSymbol(JAVA_LANG_OBJECT, SourceUnitId::Invalid);
+                if (object != SymbolId::Invalid)
+                    ensureConstructors(object);
+            }
             prepareStringConcatClasses();
+        }
         checkTypeAnnotations();
         checkWrittenTypeArguments();
 

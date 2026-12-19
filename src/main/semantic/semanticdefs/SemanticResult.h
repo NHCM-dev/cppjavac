@@ -63,6 +63,14 @@ namespace javac::semantic
         bool usesVariableArity = false; // Whether this invocation packs arguments into a varargs array.
     };
 
+    struct FunctionalTarget
+    {
+        TypeId groundType = TypeId::Invalid;
+        ExecutableSignature signature;
+        std::vector<SymbolId> contracts;
+        bool boundReference = false;
+    };
+
     struct EnhancedForInvocations
     {
         InvocationInfo iterator;
@@ -222,6 +230,7 @@ namespace javac::semantic
         std::unordered_map<const ast::ASTNode*, InvocationInfo> invocations; // Includes explicit constructor calls.
 
         std::unordered_map<const ast::EnhancedForStatement*, EnhancedForInvocations> enhancedForInvocations;
+        std::unordered_map<const ast::Expr*, FunctionalTarget> functionalTargets;
 
         std::vector<SemanticError> errors;
 

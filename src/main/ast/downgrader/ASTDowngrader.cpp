@@ -387,6 +387,7 @@ namespace javac
             insertImplicitVarInit(parserResult);
         }
         lowerEnclosingInstances();
+        lowerLambdas();
         for (auto& [path, parserResult] : parserResults)
         {
             enhancedFor(parserResult);

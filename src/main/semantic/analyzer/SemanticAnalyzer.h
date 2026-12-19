@@ -389,7 +389,7 @@ namespace javac::semantic
         bool canProjectInvocationArgument(const ast::Expr* input, TypeId target, SourceUnitId unit, ScopeId scope,
             bool loose, std::span<const TypeId> explicitTypes);
         TypeId analyzeProjectedInvocationArgument(const ast::Expr* input, TypeId target, SourceUnitId unit, ScopeId scope);
-        opt<ExecutableSignature> functionalSignature(TypeId target);
+        opt<ExecutableSignature> functionalSignature(TypeId target, std::vector<SymbolId>* contracts = nullptr);
         TypeId lambdaTargetType(const ast::LambdaExpr& lambda, TypeId target, SourceUnitId unit, ScopeId scope);
         TypeId writtenLambdaParameterType(const ast::ParameterDecl& parameter, SourceUnitId unit, ScopeId scope);
         TypeId analyzeMethodReference(const ast::MethodRefExpr& input, TypeId target, SourceUnitId sourceUnitId,
