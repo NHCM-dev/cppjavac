@@ -389,7 +389,7 @@ namespace javac::semantic
     {
         // The ordinary body analyzer computes escaping exceptions, including catches, rethrows and resource closing.
         auto state = std::make_tuple(result.declarations, result.references, result.introducedScopes,
-            result.lookupContexts, result.writtenTypes, result.expressions, result.invocations, result.enhancedForInvocations,
+            result.lookupContexts, result.writtenTypes, result.expressions, result.invocations, result.enhancedForInvocations, result.methodBridges,
             catchRethrows,
             statementCompletion, reachableBreaks, reachableContinues, anonymousClassErrors);
         const std::size_t errorCount = result.errors.size();
@@ -412,7 +412,7 @@ namespace javac::semantic
         });
         std::erase_if(sourceTypesByBinaryName, [&](const auto& entry) { return entry.second > lastSymbol; });
         std::tie(result.declarations, result.references, result.introducedScopes, result.lookupContexts,
-                 result.writtenTypes, result.expressions, result.invocations, result.enhancedForInvocations,
+                 result.writtenTypes, result.expressions, result.invocations, result.enhancedForInvocations, result.methodBridges,
                  catchRethrows, statementCompletion,
                  reachableBreaks, reachableContinues, anonymousClassErrors) = smove(state);
         return thrown;

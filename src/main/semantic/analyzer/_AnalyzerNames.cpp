@@ -193,7 +193,17 @@ namespace javac::semantic
                     {
                         return std::ranges::any_of(all, [&](SymbolId other)
                         {
-                            return hidesMethod(other, member);
+                            if (hidesMethod(other, member))
+                                return true;
+                            const auto& candidate = querySymbol(other);
+                            const auto& contract = querySymbol(member);
+                            // A superclass method may implement an interface in the subclass's type context.
+                            return queryAsTypeSymbol(candidate.owner).kind != TypeDeclarationKind::Interface
+                                && queryAsTypeSymbol(contract.owner).kind == TypeDeclarationKind::Interface
+                                && jcutils::contains(candidate.modifiers, FlagType::Public)
+                                && !jcutils::contains(candidate.modifiers, FlagType::Static)
+                                && !jcutils::contains(contract.modifiers, FlagType::Static)
+                                && isSubsignature(other, member, id);
                         });
                     });
             }
@@ -230,6 +240,7 @@ namespace javac::semantic
         const ScopeNames& declared = queryScope(type.memberScope).methods;
         std::unordered_set<SymbolId> visited{owner};
         std::unordered_set<ustr> inheritedNames;
+        std::unordered_map<ustr, std::vector<SymbolId>> inheritedContracts;
         const auto collectNames = [&](auto&& self, TypeId parent) -> void
         {
             if (parent == TypeId::Invalid)
@@ -249,6 +260,14 @@ namespace javac::semantic
                 for (const auto& [name, methods] : queryScope(symbol.memberScope).methods)
                 {
                     inheritedNames.insert(name);
+                    for (const auto& entry : methods)
+                    {
+                        const auto& member = querySymbol(entry.symbol);
+                        if (!jcutils::contains(member.modifiers, FlagType::Static)
+                            && !jcutils::contains(member.modifiers, FlagType::Private)
+                            && isMemberAccessible(entry.symbol, unitId, type.memberScope))
+                            inheritedContracts[name].push_back(entry.symbol);
+                    }
                 }
             }
             self(self, symbol.superclass);
@@ -301,6 +320,14 @@ namespace javac::semantic
                 {
                     const SymbolRecord& method = querySymbol(entry.symbol);
                     const SourceDeclaration& source = std::get<SourceDeclaration>(method.origin);
+                    if (!jcutils::contains(method.modifiers, FlagType::Static)
+                        && !jcutils::contains(method.modifiers, FlagType::Private))
+                    {
+                        if (const auto contracts = inheritedContracts.find(name); contracts != inheritedContracts.end())
+                            for (const auto contract : contracts->second)
+                                if (hidesMethod(entry.symbol, contract))
+                                    result.methodBridges.push_back({owner, entry.symbol, contract});
+                    }
                     for (SymbolId id : inherited)
                     {
                         if (!hidesMethod(entry.symbol, id))
@@ -381,11 +408,54 @@ namespace javac::semantic
                 }
             }
 
+            // A superclass implementation can satisfy an interface newly introduced by this class.
+            if (type.superclass != TypeId::Invalid && !type.interfaces.empty())
+            {
+                const auto inheritedClassMethods = findReceiverMembers(type.superclass, name, MemberKind::Method);
+                for (const auto interface : type.interfaces)
+                {
+                    for (const auto contract : findReceiverMembers(interface, name, MemberKind::Method))
+                    {
+                        const auto& contractSymbol = querySymbol(contract);
+                        if (jcutils::contains(contractSymbol.modifiers, FlagType::Static)
+                            || jcutils::contains(contractSymbol.modifiers, FlagType::Private))
+                            continue;
+                        if (entries != declared.end() && std::ranges::any_of(entries->second, [&](const auto& entry)
+                            { return hidesMethod(entry.symbol, contract); }))
+                            continue;
+
+                        for (const auto implementation : inheritedClassMethods)
+                        {
+                            const auto& symbol = querySymbol(implementation);
+                            if (!jcutils::contains(symbol.modifiers, FlagType::Public)
+                                || jcutils::contains(symbol.modifiers, FlagType::Static)
+                                || jcutils::contains(symbol.modifiers, FlagType::Abstract)
+                                || !isSubsignature(implementation, contract, owner))
+                                continue;
+                            const auto implementationBindings = inheritedMethodBindings(implementation, implementation, owner);
+                            const auto contractBindings = inheritedMethodBindings(implementation, contract, owner);
+                            const auto actual = substituteType(queryAsExecutableSymbol(implementation).returnType, implementationBindings);
+                            const auto expected = substituteType(queryAsExecutableSymbol(contract).returnType, contractBindings);
+                            if (sameInvocationType(actual, expected)
+                                || (actual != TypeId::Invalid && expected != TypeId::Invalid
+                                    && canInvokeWith(actual, expected, false)))
+                                result.methodBridges.push_back({owner, implementation, contract});
+                            break;
+                        }
+                    }
+                }
+            }
+
             const std::vector<SymbolId> methods = findMembers(owner, name, MemberKind::Method);
             for (std::size_t i = 0; i < methods.size(); ++i)
             {
                 const SymbolRecord& method = querySymbol(methods[i]);
-                if (concrete && jcutils::contains(method.modifiers, FlagType::Abstract))
+                if (concrete && jcutils::contains(method.modifiers, FlagType::Abstract)
+                    && std::ranges::none_of(result.methodBridges, [&](const auto& bridge)
+                    {
+                        return bridge.owner == owner && bridge.contract == methods[i]
+                            && !jcutils::contains(querySymbol(bridge.implementation).modifiers, FlagType::Abstract);
+                    }))
                 {
                     noticeError(SemanticErrorKind::UnimplementedAbstractMethod, unitId, declaration.range,
                                 {owner, methods[i]});

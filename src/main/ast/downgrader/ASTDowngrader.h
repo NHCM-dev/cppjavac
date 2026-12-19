@@ -30,6 +30,7 @@ namespace javac
         void materializeLocalClasses();
         void lowerEnclosingInstances();
         void lowerPrivateAccess();
+        void lowerGenericBridges();
         void insertImplicitConstructor(ast::ParserResult& parserResult);
         void insertImplicitSuper(ast::ParserResult& parserResult);
         void insertImplicitVarInit(ast::ParserResult& parserResult);

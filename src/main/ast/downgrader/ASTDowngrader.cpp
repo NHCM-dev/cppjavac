@@ -399,6 +399,7 @@ namespace javac
         }
         alterVarargs();
         lowerPrivateAccess();
+        lowerGenericBridges();
 
         return {smove(parserResults), smove(semantics), targetLevel};
     }

@@ -32,16 +32,27 @@ namespace javac::bc
 
     opt<semantic::TypeId> BCAssembler::eraseTypeVariable(semantic::TypeId type) const
     {
-        while (const auto* variable = std::get_if<semantic::TypeVariable>(&semantics.requireType(type)))
+        for (std::size_t i = 0; i < semantics.types.size(); ++i)
         {
-            const auto& parameter = semantics.requireTypeParameter(variable->declaration);
-            if (parameter.upperBounds.empty())
+            const auto* record = semantics.findType(type);
+            if (!record)
+                return std::nullopt;
+            if (const auto* variable = std::get_if<semantic::TypeVariable>(record))
             {
-                return std::nullopt; // Implicit java.lang.Object bound.
+                const auto& bounds = semantics.requireTypeParameter(variable->declaration).upperBounds;
+                type = bounds.empty() ? semantic::TypeId::Invalid : bounds.front();
+            } else if (const auto* capture = std::get_if<semantic::CapturedType>(record))
+            {
+                type = capture->upperBound;
+            } else if (const auto* intersection = std::get_if<semantic::IntersectionType>(record))
+            {
+                type = intersection->bounds.empty() ? semantic::TypeId::Invalid : intersection->bounds.front();
+            } else
+            {
+                return type;
             }
-            type = parameter.upperBounds.front();
         }
-        return type;
+        return std::nullopt;
     }
 
     ustr BCAssembler::getDescriptor(semantic::TypeId type) const

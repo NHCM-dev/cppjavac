@@ -172,6 +172,25 @@ namespace javac::semantic
         [[nodiscard]] std::string message(const SemanticResult& result) const;
     };
 
+    struct MethodBridge
+    {
+        SymbolId owner;
+        SymbolId implementation;
+        SymbolId contract;
+    };
+
+    struct EnclosingClass
+    {
+        SymbolId outerField = SymbolId::Invalid;
+        std::vector<std::pair<SymbolId, SymbolId>> captures; // Original variable and generated field, in constructor order.
+    };
+
+    struct FieldAccessors
+    {
+        SymbolId read = SymbolId::Invalid;
+        SymbolId write = SymbolId::Invalid;
+    };
+
     // The tables and AST bindings of one compilation.
     // The input AST nodes must stay alive at stable addresses while this result is in use.
     struct SemanticResult
@@ -181,19 +200,11 @@ namespace javac::semantic
         ScopeTable scopes;
         std::unordered_map<SourceUnitId, SourceUnit> sourceUnits;
         std::map<Path, ast::ParserResult> generatedUnits;
-        struct EnclosingClass
-        {
-            SymbolId outerField = SymbolId::Invalid;
-            std::vector<std::pair<SymbolId, SymbolId>> captures; // Original variable and generated field, in constructor order.
-        };
+        std::vector<MethodBridge> methodBridges;
         std::unordered_map<SymbolId, EnclosingClass> enclosingClasses;
         // Method-reference emission uses the original target signature to adapt these bridges.
         std::unordered_map<const ast::ASTNode*, SymbolId> methodReferenceAccessors;
-        struct FieldAccessors
-        {
-            SymbolId read = SymbolId::Invalid;
-            SymbolId write = SymbolId::Invalid;
-        };
+
         // Private accesses retain their lvalue AST so an update can share one receiver.
         std::unordered_map<const ast::Expr*, FieldAccessors> privateFieldAccesses;
         std::unordered_map<SymbolId, SymbolId> stringConcatMethods; // Module to generated helper method.

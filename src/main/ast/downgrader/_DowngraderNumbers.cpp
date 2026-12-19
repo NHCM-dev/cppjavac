@@ -23,6 +23,8 @@ namespace javac
         [[nodiscard]] opt<PrimitiveType> wrapperPrimitive(TypeId type) const;
         [[nodiscard]] opt<PrimitiveType> operandPrimitive(TypeId type) const;
         void binaryOperands(ast::BinaryExpr& binary, TypeId result);
+        void lvalue(uptr<ast::Expr>& expr);
+        TypeId runtimeReadType(const ast::Expr& expr) const;
         void update(uptr<ast::Expr>& expr, uptr<ast::Expr> target, uptr<ast::Expr> right,
             ast::AssignOp op, bool postfix);
         void wrap(uptr<ast::Expr>& expr, ast::ConversionKind kind, TypeId target);
@@ -66,11 +68,34 @@ namespace javac
         return wrapperPrimitive(type);
     }
 
+    void NumberConversionLowering::lvalue(uptr<ast::Expr>& expr)
+    {
+        if (auto* paren = dynamic_cast<ast::ParenExpr*>(expr.get()))
+            lvalue(paren->expression);
+        else
+            LoweringWalker::expression(expr);
+    }
+
+    semantic::TypeId NumberConversionLowering::runtimeReadType(const ast::Expr& expr) const
+    {
+        const auto* value = ast::unparenthesizedExpr(&expr);
+        if (const auto symbol = semantics.findReferenceId(*value))
+            if (const auto* variable = semantics.findVariable(*symbol))
+                return variable->type;
+        if (const auto* access = dynamic_cast<const ast::ArrayAccessExpr*>(value))
+        {
+            const auto* type = semantics.findType(erasureBound(expressionType(*access->arrayExpr)));
+            if (const auto* array = type ? std::get_if<semantic::ArrayType>(type) : nullptr)
+                return array->component;
+        }
+        return TypeId::Invalid;
+    }
+
     void NumberConversionLowering::binaryOperands(ast::BinaryExpr& binary, TypeId result)
     {
         if (const auto* assignment = dynamic_cast<const ast::AssignExpr*>(&binary))
         {
-            expression(binary.left);
+            lvalue(binary.left);
             expression(binary.right, assignment->op == ast::AssignOp::Assign
                 ? expressionType(*binary.left) : TypeId::Invalid);
             return;
@@ -173,6 +198,9 @@ namespace javac
         oldValue->range = target->range;
         semantics.expressions.emplace(oldValue.get(), semantic::ExpressionInfo{.type = type});
         operation->left = smove(oldValue);
+        if (const auto runtime = runtimeReadType(*target);
+            runtime != TypeId::Invalid && needsCheckCast(runtime, type))
+            wrap(operation->left, ast::ConversionKind::CheckCast, type);
         operation->right = smove(right);
         operation->range = expr->range;
         semantics.expressions.emplace(operation.get(), semantic::ExpressionInfo{.type = operationType});
@@ -185,8 +213,10 @@ namespace javac
         original.key() = result.get();
         semantics.expressions.insert(smove(original));
         expr = smove(result);
-        LoweringWalker::expression(expr);
-        convert(static_cast<ast::UpdateExpr&>(*expr).value, type);
+        auto& lowered = static_cast<ast::UpdateExpr&>(*expr);
+        lvalue(lowered.target);
+        expression(lowered.value);
+        convert(lowered.value, type);
     }
 
     void NumberConversionLowering::wrap(uptr<ast::Expr>& expr, ast::ConversionKind kind, TypeId target)
@@ -318,6 +348,10 @@ namespace javac
             {
                 wrap(expr, ast::ConversionKind::CheckCast, type);
             }
+        } else if (auto* loweredUpdate = dynamic_cast<ast::UpdateExpr*>(expr.get()))
+        {
+            lvalue(loweredUpdate->target);
+            expression(loweredUpdate->value);
         } else if (auto* assignment = dynamic_cast<ast::AssignExpr*>(expr.get());
             phase == Phase::Context && assignment && assignment->op != ast::AssignOp::Assign && type != TypeId::Invalid)
         {
@@ -380,6 +414,12 @@ namespace javac
         } else
         {
             LoweringWalker::expression(expr);
+            if (phase == Phase::Context)
+            {
+                const auto runtime = runtimeReadType(*expr);
+                if (runtime != TypeId::Invalid && needsCheckCast(runtime, type))
+                    wrap(expr, ast::ConversionKind::CheckCast, type);
+            }
         }
         if (phase == targetPhase && target != TypeId::Invalid)
             convert(expr, target);

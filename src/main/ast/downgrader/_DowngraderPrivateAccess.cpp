@@ -27,7 +27,7 @@ namespace javac
             std::map<SymbolId, std::vector<uptr<ast::Decl>>> generated;
             std::map<SymbolId, SymbolId> methods;
             std::map<SymbolId, SymbolId> constructors;
-            std::map<SymbolId, semantic::SemanticResult::FieldAccessors> fields;
+            std::map<SymbolId, semantic::FieldAccessors> fields;
 
             void declaration(ast::Decl& node) override;
             void statement(ast::Statement* node) override;

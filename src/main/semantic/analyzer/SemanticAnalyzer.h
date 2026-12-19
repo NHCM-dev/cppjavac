@@ -169,7 +169,7 @@ namespace javac::semantic
         void checkAnnotationValue(const ast::Expr& expression, TypeId expected, SourceUnitId unit, ScopeId scope);
         void checkAnnotationElement(const ast::MethodDecl& method, SymbolId id, SourceUnitId unit, ScopeId scope);
         bool overridesMethod(SymbolId method, SourceUnitId unit);
-        bool isSubsignature(SymbolId method, SymbolId inherited);
+        bool isSubsignature(SymbolId method, SymbolId inherited, SymbolId context = SymbolId::Invalid);
 
         SemanticResult result = {};
 
@@ -423,7 +423,7 @@ namespace javac::semantic
             bool requireStatic, bool qualified, bool superAccess, const std::vector<TypeId>* suppliedArguments = nullptr,
             InvocationProbe* probe = nullptr, TypeId expectedReturn = TypeId::Invalid, bool inferReceiver = false);
         bool hidesMethod(SymbolId method, SymbolId inherited);
-        std::unordered_map<SymbolId, TypeId> inheritedMethodBindings(SymbolId method, SymbolId inherited);
+        std::unordered_map<SymbolId, TypeId> inheritedMethodBindings(SymbolId method, SymbolId inherited, SymbolId context = SymbolId::Invalid);
         bool sameInvocationType(TypeId left, TypeId right);
         bool canInvokeWith(TypeId argument, TypeId parameter, bool loose);
         TypeId commonReferenceType(TypeId left, TypeId right);

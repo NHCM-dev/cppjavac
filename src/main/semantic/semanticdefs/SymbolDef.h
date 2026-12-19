@@ -167,6 +167,7 @@ namespace javac::semantic
         TypeId externalEnclosingParameter = TypeId::Invalid; // Omitted from source overload resolution.
         bool isVarargs = false;
         bool hasAnnotationDefault = false;
+        bool isBridge = false;
     };
 
     struct LabelSymbol {};

@@ -101,6 +101,8 @@ namespace javac::bc
         {
             flags |= static_cast<uint16_t>(MethodAccessFlag::VARARGS);
         }
+        if (execSymbol.isBridge)
+            flags |= static_cast<uint16_t>(MethodAccessFlag::BRIDGE) | static_cast<uint16_t>(MethodAccessFlag::SYNTHETIC);
         generator.addMethod(method->name, getDescriptor(execSymbol), flags, attributes);
     }
 
