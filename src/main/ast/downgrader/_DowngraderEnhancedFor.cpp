@@ -12,28 +12,24 @@ namespace javac
 
     protected:
         void rewriteStatement(uptr<ast::Statement>& node) override;
-        uptr<ast::Expr> arrayLoop(ast::ForStatement& loop, semantic::ScopeId scope, semantic::SymbolId array, TypeId element);
+        uptr<ast::Expr> arrayLoop(ast::ForStatement& loop, semantic::ScopeId scope, semantic::SymbolId array,
+            semantic::SymbolId length, TypeId element);
         uptr<ast::Expr> iterableLoop(ast::ForStatement& loop, semantic::ScopeId scope,
             ast::EnhancedForStatement& source, TypeId target);
     };
 
     uptr<ast::Expr> EnhancedForLowering::arrayLoop(ast::ForStatement& loop, semantic::ScopeId scope,
-        semantic::SymbolId array, TypeId element)
+        semantic::SymbolId array, semantic::SymbolId length, TypeId element)
     {
         const TypeId intType = internType(PrimitiveType::Int);
         auto zero = makeUniq<ast::IntExpr>();
         semantics.expressions.emplace(zero.get(), semantic::ExpressionInfo{.type = intType, .constantValue = jint{0}});
         const semantic::SymbolId index = declareLocal(loop.initializerDecl.emplace(), scope, u"-index", intType, smove(zero));
 
-        auto length = makeUniq<ast::MemberAccessExpr>();
-        length->receiver = local(array);
-        length->name = u"length";
-        semantics.expressions.emplace(length.get(), semantic::ExpressionInfo{.type = intType});
-
         auto condition = makeUniq<ast::CompareExpr>();
         condition->op = ast::CompareOp::Less;
         condition->left = local(index);
-        condition->right = smove(length);
+        condition->right = local(length);
         semantics.expressions.emplace(condition.get(), semantic::ExpressionInfo{.type = internType(PrimitiveType::Boolean)});
         loop.condition = smove(condition);
 
@@ -101,6 +97,7 @@ namespace javac
         loop->range = source->range;
         uptr<ast::BlockStatement> enclosing;
         semantic::SymbolId arrayLocal = semantic::SymbolId::Invalid;
+        semantic::SymbolId lengthLocal = semantic::SymbolId::Invalid;
         if (array)
         {
             // Keep directly attached labels on the loop so continue still reaches its update.
@@ -118,13 +115,25 @@ namespace javac
             auto declaration = makeUniq<ast::DeclStatement>();
             declaration->declaration = smove(temporary);
             enclosing->statements.push_back(smove(declaration));
+
+            const TypeId intType = internType(PrimitiveType::Int);
+            auto length = makeUniq<ast::MemberAccessExpr>();
+            length->receiver = local(arrayLocal);
+            length->name = u"length";
+            semantics.expressions.emplace(length.get(), semantic::ExpressionInfo{.type = intType});
+
+            auto cachedLength = makeUniq<ast::VariableDecl>();
+            lengthLocal = declareLocal(*cachedLength, enclosingScope, u"-length", intType, smove(length), {FlagType::Final});
+            auto lengthDeclaration = makeUniq<ast::DeclStatement>();
+            lengthDeclaration->declaration = smove(cachedLength);
+            enclosing->statements.push_back(smove(lengthDeclaration));
         }
 
         const semantic::ScopeId loopScope = addScope(*loop, semantic::ScopeKind::For, loopParent, loop.get());
         auto variable = moveVariableDecl(source->variableDecl);
         auto& declarator = variable->declarators.front();
         const TypeId target = semantics.requireVariable(semantics.requireDeclarationId(declarator)).type;
-        declarator.initializer = array ? arrayLoop(*loop, loopScope, arrayLocal, array->component)
+        declarator.initializer = array ? arrayLoop(*loop, loopScope, arrayLocal, lengthLocal, array->component)
                                        : iterableLoop(*loop, loopScope, *source, target);
         auto declaration = makeUniq<ast::DeclStatement>();
         declaration->range = variable->range;
