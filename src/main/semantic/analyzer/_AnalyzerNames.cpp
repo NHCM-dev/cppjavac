@@ -713,16 +713,22 @@ namespace javac::semantic
         ast::TypeNamePart& first = prefix.nameParts.emplace_back();
         first.name = nameExpr->name;
         first.range = nameExpr->range;
-        const auto resolvePrefix = [&]()
+        const auto resolvePrefix = [&](const ast::Expr& receiver)
         {
             const TypeId resolved = resolveType(prefix, sourceUnitId, scopeId, false);
             // This synthesized type node does not belong to the source AST.
             result.writtenTypes.erase(&prefix);
             result.references.erase(&prefix);
+            if (const auto* declared = resolved != TypeId::Invalid
+                ? std::get_if<DeclaredType>(&queryType(resolved)) : nullptr)
+            {
+                result.references.insert_or_assign(&receiver, declared->declaration);
+                result.expressions[&receiver].type = resolved;
+            }
             return resolved;
         };
 
-        TypeId receiverType = resolvePrefix();
+        TypeId receiverType = resolvePrefix(*nameExpr);
         bool typeQualified = true;
         for (const ast::MemberAccessExpr* member : std::views::reverse(members))
         {
@@ -754,7 +760,7 @@ namespace javac::semantic
             ast::TypeNamePart& part = prefix.nameParts.emplace_back();
             part.name = member->name;
             part.range = member->range;
-            receiverType = resolvePrefix();
+            receiverType = resolvePrefix(*member);
         }
 
         if (receiverType == TypeId::Invalid && !requireTypeReceiver)

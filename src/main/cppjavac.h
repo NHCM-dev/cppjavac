@@ -41,6 +41,7 @@ Usage: javac <options> [input files]
 
 Required options:
 
+        --symbolic-ast             Print the resolved AST after lowering
     -c, --compile                  Compile source files into class files
     -i, --inspect                  Check for errors and warnings without
                                    generating output

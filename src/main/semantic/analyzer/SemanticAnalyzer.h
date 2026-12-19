@@ -508,7 +508,8 @@ namespace javac::semantic
 
         // === Constant expressions ===
         opt<ConstantValue> evalConstantVariable(SymbolId symbolId);
-        opt<ConstantValue> evalConstantValue(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId);
+        opt<ConstantValue> evalConstantValue(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId,
+            bool useBindings = false);
         opt<TypeId> constantValueType(const ast::TypeNode& typeNode, SourceUnitId sourceUnit, ScopeId scopeId);
         const ExpressionInfo* findConstantExpr(const ast::Expr& expr) const;
         // ======

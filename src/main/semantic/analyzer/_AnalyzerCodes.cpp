@@ -116,16 +116,28 @@ namespace javac::semantic
     }
 
     opt<ConstantValue> SemanticAnalyzer::evalConstantValue(const ast::Expr* input, SourceUnitId sourceUnitId,
-                                                           ScopeId scopeId)
+                                                           ScopeId scopeId, bool useBindings)
     {
         if (input == nullptr)
         {
             return std::nullopt;
         }
 
+        // During attribution, children already have their constant values. Keep the
+        // recursive lookup for callers that need constants before attribution.
+        const auto operand = [&](const ast::Expr* child) -> opt<ConstantValue>
+        {
+            if (!child)
+                return std::nullopt;
+            if (!useBindings)
+                return evalConstantValue(child, sourceUnitId, scopeId);
+            const auto* info = result.findExpression(*child);
+            return info ? info->constantValue : std::nullopt;
+        };
+
         if (const auto* parenExpr = dynamic_cast<const ast::ParenExpr*>(input))
         {
-            return evalConstantValue(parenExpr->expression.get(), sourceUnitId, scopeId);
+            return operand(parenExpr->expression.get());
         }
 
         if (const auto* expr = dynamic_cast<const ast::IntExpr*>(input))
@@ -167,8 +179,8 @@ namespace javac::semantic
 
         if (const auto* expr = dynamic_cast<const ast::UnaryExpr*>(input))
         {
-            const opt<ConstantValue> operand = evalConstantValue(expr->operand.get(), sourceUnitId, scopeId);
-            if (!operand)
+            const opt<ConstantValue> unaryValue = operand(expr->operand.get());
+            if (!unaryValue)
             {
                 return std::nullopt;
             }
@@ -216,7 +228,7 @@ namespace javac::semantic
 
                     return std::nullopt;
                 },
-                *operand);
+                *unaryValue);
         }
 
         if (const auto* expr = dynamic_cast<const ast::BinaryExpr*>(input))
@@ -226,8 +238,8 @@ namespace javac::semantic
                 return std::nullopt;
             }
 
-            const opt<ConstantValue> left = evalConstantValue(expr->left.get(), sourceUnitId, scopeId);
-            const opt<ConstantValue> right = evalConstantValue(expr->right.get(), sourceUnitId, scopeId);
+            const opt<ConstantValue> left = operand(expr->left.get());
+            const opt<ConstantValue> right = operand(expr->right.get());
             if (!left || !right)
             {
                 return std::nullopt;
@@ -412,12 +424,13 @@ namespace javac::semantic
 
         if (const auto* expr = dynamic_cast<const ast::CastExpr*>(input))
         {
-            opt<TypeId> typeId = constantValueType(expr->castType, sourceUnitId, scopeId);
+            opt<TypeId> typeId = useBindings ? result.findWrittenTypeId(expr->castType)
+                : constantValueType(expr->castType, sourceUnitId, scopeId);
             if (!typeId)
             {
                 return std::nullopt;
             }
-            opt<ConstantValue> castingValue = evalConstantValue(expr->value.get(), sourceUnitId, scopeId);
+            opt<ConstantValue> castingValue = operand(expr->value.get());
             if (!castingValue)
             {
                 return std::nullopt;
@@ -426,12 +439,14 @@ namespace javac::semantic
             {
                 return std::holds_alternative<ustr>(*castingValue) ? castingValue : std::nullopt;
             }
-            return castConstantValue(castingValue.value(), expr->castType.primitiveType.value());
+            if (expr->castType.primitiveType)
+                return castConstantValue(*castingValue, *expr->castType.primitiveType);
+            return std::nullopt;
         }
 
         if (const auto* expr = dynamic_cast<const ast::ConditionalExpr*>(input))
         {
-            opt<ConstantValue> condition = evalConstantValue(expr->condition.get(), sourceUnitId, scopeId);
+            opt<ConstantValue> condition = operand(expr->condition.get());
             if (!condition)
             {
                 return std::nullopt;
@@ -441,8 +456,8 @@ namespace javac::semantic
             {
                 return std::nullopt;
             }
-            const opt<ConstantValue> whenTrue = evalConstantValue(expr->whenTrue.get(), sourceUnitId, scopeId);
-            const opt<ConstantValue> whenFalse = evalConstantValue(expr->whenFalse.get(), sourceUnitId, scopeId);
+            const opt<ConstantValue> whenTrue = operand(expr->whenTrue.get());
+            const opt<ConstantValue> whenFalse = operand(expr->whenFalse.get());
             if (!whenTrue || !whenFalse)
             {
                 return std::nullopt;
@@ -490,7 +505,8 @@ namespace javac::semantic
 
         if (const auto* expr = dynamic_cast<const ast::NameExpr*>(input))
         {
-            const SymbolId varSymbolId = resolveName(*expr, sourceUnitId, scopeId);
+            const SymbolId varSymbolId = useBindings ? result.findReferenceId(*expr).value_or(SymbolId::Invalid)
+                : resolveName(*expr, sourceUnitId, scopeId);
             if (varSymbolId != SymbolId::Invalid && scopeId != ScopeId::Invalid && expr->range)
             {
                 const ScopeRecord& scope = queryScope(scopeId);
@@ -510,7 +526,12 @@ namespace javac::semantic
 
         if (const auto* expr = dynamic_cast<const ast::MemberAccessExpr*>(input))
         {
-            const SymbolId varSymbolId = resolveMember(*expr, sourceUnitId, scopeId, true);
+            const auto* receiver = result.findExpression(*expr->receiver);
+            const auto receiverSymbol = result.findReferenceId(*expr->receiver);
+            if (useBindings && (!receiver || !receiverSymbol || !result.findTypeSymbol(*receiverSymbol)))
+                return std::nullopt;
+            const SymbolId varSymbolId = useBindings ? result.findReferenceId(*expr).value_or(SymbolId::Invalid)
+                : resolveMember(*expr, sourceUnitId, scopeId, true);
             return evalConstantVariable(varSymbolId);
         }
 

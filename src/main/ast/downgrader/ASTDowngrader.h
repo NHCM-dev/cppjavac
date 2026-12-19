@@ -36,6 +36,7 @@ namespace javac
         void insertImplicitSuper(ast::ParserResult& parserResult);
         void insertImplicitVarInit(ast::ParserResult& parserResult);
 
+        void foldConstants(ast::ParserResult& parserResult);
         void castAndBoxNumbers(ast::ParserResult& parserResult);
         void promoteOperatorOperands(ast::ParserResult& parserResult);
         void stringConcat(ast::ParserResult& parserResult);

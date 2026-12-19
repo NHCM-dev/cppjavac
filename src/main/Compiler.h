@@ -10,7 +10,7 @@
 #include "lexer/LexerDef.h"
 #include "ast/parser/Parser.h"
 #include "ast/astdefs/Declarations.h"
-#include "semantic/semanticdefs/SemanticResult.h"
+#include "semantic/binder/SymbolicAST.h"
 #include "util/DataUtil.h"
 
 namespace javac
@@ -30,6 +30,7 @@ namespace javac
         std::map<Path, lex::TokenStream> tokenStreams = {};
         std::map<Path, ast::ParserResult> parserResults = {};
         semantic::SemanticResult semanticResult;
+        symbolic::SymbolicAST symbolicAST;
 
         std::map<Path, ustr> sourceCodes = {};
 

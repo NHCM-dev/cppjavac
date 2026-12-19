@@ -15,6 +15,8 @@
 #include "ast/downgrader/ASTDowngrader.h"
 #include "ast/parser/Parser.h"
 #include "semantic/analyzer/SemanticAnalyzer.h"
+#include "semantic/binder/SemanticBinder.h"
+#include "tool/compiler/SymbolicASTRenderTool.h"
 #include "tool/EncodingTool.h"
 #include "tool/FileIoTool.h"
 #include "util/ExceptionUtil.h"
@@ -40,7 +42,7 @@ namespace javac
             return true;
         }
 
-        noticeError("Lowering succeeded, but class file generation is not implemented");
+        noticeError("Semantic binding succeeded, but class file generation is not implemented");
         return false;
     }
 
@@ -214,7 +216,7 @@ namespace javac
 
     bool Compiler::lower()
     {
-        constexpr std::string_view stage = "lowering";
+        std::string_view stage = "lowering";
         if (verbose())
         {
             jcutils::printDebugCustom("Lowering " + std::to_string(compileRtData->parserResults.size())
@@ -225,8 +227,10 @@ namespace javac
             ASTDowngrader downgrader(smove(compileRtData->parserResults), smove(compileRtData->semanticResult),
                 compilerConfig.targetLangLevel);
             auto lowered = downgrader.lower();
-            compileRtData->parserResults = smove(lowered.parserResults);
-            compileRtData->semanticResult = smove(lowered.semanticResult);
+            stage = "binding";
+            if (verbose())
+                jcutils::printDebugCustom("Binding the lowered AST", stage);
+            compileRtData->symbolicAST = SemanticBinder::bind(lowered);
             return true;
         }
         catch (const std::exception& error)
@@ -420,6 +424,14 @@ namespace javac
             case JavacAction::Compile:
             {
                 hasError |= !compile();
+                break;
+            }
+            case JavacAction::SymbolicAST:
+            {
+                if (inspect() && lower())
+                    jcutils::print(SymbolicASTRenderTool::render(compileRtData->symbolicAST));
+                else
+                    hasError = true;
                 break;
             }
             case JavacAction::Inspect:

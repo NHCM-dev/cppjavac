@@ -122,6 +122,7 @@ namespace javac
     void TypedLoweringWalker::discardType(const ast::TypeNode& type)
     {
         semantics.writtenTypes.erase(&type);
+        semantics.references.erase(&type);
         discardAnnotations(type.annotations);
         for (const auto& dimension : type.dimensions)
             discardAnnotations(dimension.annotations);

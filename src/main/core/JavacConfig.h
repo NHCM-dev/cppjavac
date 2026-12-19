@@ -16,6 +16,7 @@ namespace javac
     {
         Compile = 0,
         Inspect = 1,
+        SymbolicAST = 2,
 
         // Experimental actions
         Lexer = 100,

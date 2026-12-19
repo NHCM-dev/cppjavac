@@ -1,7 +1,8 @@
-"""Exercise the semantic stage through the CLI and compare acceptance with JDK javac."""
+"""Compare semantic acceptance with javac and exercise lowering and binding through the CLI."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -2334,6 +2335,10 @@ def main():
             path.write_text(source, encoding="utf-8")
             actual = run(compiler, "--inspect", "--source", level, path, env=env)
             reference = run(javac, "-Xlint:-options", "-encoding", "UTF-8", "--release", level, path)
+            if actual.returncode == reference.returncode == 0 and not diagnostics:
+                lowered = run(compiler, "--compile", "--no-output", "--source", level, path, env=env)
+                if lowered.returncode:
+                    return name, (name, lowered.stdout + lowered.stderr, reference.stderr)
         output = actual.stdout + actual.stderr
         if ((actual.returncode == 0) != (reference.returncode == 0)
                 or (actual.returncode == 0) == bool(diagnostics)
@@ -2371,6 +2376,50 @@ def main():
         if not actual.returncode or "Broken.class" not in output or "byte" not in output:
             failures.append(("corrupt-classpath", output, ""))
         print(f"{'FAIL' if failures and failures[-1][0] == 'corrupt-classpath' else 'PASS'} corrupt-classpath")
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "Test.java"
+        path.write_text("""package lowering;
+import java.util.function.IntUnaryOperator;
+class Test {
+    static final int BASE = 3 * 4;
+    static final String PREFIX = "a" + "b";
+    int calls;
+    Test touch() { ++calls; return this; }
+    int effect() { return touch().BASE; }
+    int folded() { final int n = 5; return Test.BASE + (n << 1); }
+    String text() { return PREFIX + (1 + 2); }
+    int loop(int[] values) {
+        int total = 0;
+        outer: for (int value : values) {
+            if (value == 0) continue outer;
+            total += value;
+        }
+        return total;
+    }
+    int abs(int value) { return java.lang.Math.abs(value); }
+    IntUnaryOperator lambda(int n) { return value -> value + n; }
+}
+""", encoding="utf-8")
+        name = "symbolic-ast-lowering"
+        actual = run(compiler, "--symbolic-ast", path, env=env)
+        required = [
+            r"declares #\d+ 'lowering.Test.BASE' type=int constant=12",
+            r"Value  IntExpr @\d+ type=int constant=22 Value=22",
+            r'Value  StringExpr @\d+ .*constant="ab3"',
+            r"Receiver  CallExpr @\d+ .*invokes #\d+ 'lowering.Test.touch'",
+            r"TypeReference @\d+ refers #\d+ 'java.lang.Math'",
+            r"invokes #\d+ 'java.lang.Math.abs'\(int\) -> int",
+            r"ArrayLength @\d+ type=int",
+            r"Statement  ForStatement @(\d+)[\s\S]*?ContinueStatement @\d+ .*target=@\1\b",
+            r"UpdateValueExpr @\d+ type=int target=@\d+",
+            r"NewExpr @\d+ .*invokes #\d+ 'lowering.Test\$-lambda-class",
+        ]
+        missing = [pattern for pattern in required if not re.search(pattern, actual.stdout)]
+        forbidden = ("TypeNamePart", "EnhancedForStatement", "LambdaExpr")
+        if actual.returncode or missing or any(word in actual.stdout for word in forbidden):
+            failures.append((name, actual.stdout + actual.stderr, "Missing patterns: " + ", ".join(missing)))
+        print(f"{'FAIL' if failures and failures[-1][0] == name else 'PASS'} {name}")
 
     access_cases = (
         ("public-through-package-private-owner", "int f(Public p){return p.value+p.read();}", True),
@@ -2662,7 +2711,7 @@ def main():
 
     for name, output, reference in failures:
         print(f"\n{name}\ncppjavac:\n{output}\nreference:\n{reference}")
-    total = len(CASES) + 5 + len(access_cases) + len(module_cases) + len(service_cases) + len(path_cases) + len(jar_cases)
+    total = len(CASES) + 6 + len(access_cases) + len(module_cases) + len(service_cases) + len(path_cases) + len(jar_cases)
     print(f"{total - len(failures)}/{total} passed")
     return int(bool(failures))
 

@@ -71,12 +71,13 @@ namespace javac
             };
 
             bool compile = argIs("-c", "--compile");
+            bool symbolicAST = argIs("--symbolic-ast");
             bool inspect = argIs("-i", "--inspect");
             bool lexer = argIs("-l", "--lex");
             bool parser = argIs("-p", "--parse");
             bool classFile = argIs("-b", "--class-file");
 
-            if (compile || inspect || lexer || parser || classFile)
+            if (compile || inspect || symbolicAST || lexer || parser || classFile)
             {
                 if (action)
                 {
@@ -91,6 +92,9 @@ namespace javac
                 } else if (lexer)
                 {
                     action = JavacAction::Lexer;
+                } else if (symbolicAST)
+                {
+                    action = JavacAction::SymbolicAST;
                 } else if (inspect)
                 {
                     action = JavacAction::Inspect;

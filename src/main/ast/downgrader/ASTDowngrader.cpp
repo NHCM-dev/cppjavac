@@ -207,7 +207,8 @@ namespace javac
                 return;
             }
 
-            if (dynamic_cast<ast::ClassDecl*>(type) || dynamic_cast<ast::EnumDecl*>(type))
+            if (dynamic_cast<ast::ClassDecl*>(type) || dynamic_cast<ast::EnumDecl*>(type)
+                || dynamic_cast<ast::InterfaceDecl*>(type) || dynamic_cast<ast::AnnotationDecl*>(type))
             {
                 const auto owner = semantics.requireDeclarationId(*type);
                 const auto& typeSymbol = semantics.requireTypeSymbol(owner);
@@ -396,6 +397,7 @@ namespace javac
             lowerAssertions(parserResult);
             castAndBoxNumbers(parserResult);
             promoteOperatorOperands(parserResult);
+            foldConstants(parserResult);
             stringConcat(parserResult);
         }
         alterVarargs();
