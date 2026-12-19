@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 #include <iterator>
@@ -162,7 +163,7 @@ namespace javac
             for (auto original : semantics.requireExecutable(baseCtor).parameters)
             {
                 const auto paramType = erased(semantics.requireVariable(original).type);
-                const auto param = parameter(*constructor, scope, paramType, numberedName(u"-arg", executable.parameters.size()));
+                const auto param = parameter(*constructor, scope, paramType, numberedName(generated::ARG_PREFIX, executable.parameters.size()));
                 executable.parameters.push_back(param);
                 super->arguments.push_back(local(param));
                 superBinding.signature.parameterTypes.push_back(paramType);
@@ -170,7 +171,7 @@ namespace javac
             if (creation->qualifier)
             {
                 const auto qualifierType = semantics.requireExpressionType(*creation->qualifier);
-                auto param = parameter(*constructor, scope, erased(qualifierType), u"-qualified-super");
+                auto param = parameter(*constructor, scope, erased(qualifierType), generated::QUALIFIED_SUPER);
                 std::rotate(constructor->parameters.begin(), constructor->parameters.end() - 1, constructor->parameters.end());
                 executable.parameters.insert(executable.parameters.begin(), param);
                 super->qualifier = local(param);
@@ -403,9 +404,9 @@ namespace javac
         void EnclosingLowering::prepareClass(SymbolId id, Class& cls)
         {
             if (cls.outer != SymbolId::Invalid)
-                cls.outerField = field(cls, u"-outer-this", classType(cls.outer));
+                cls.outerField = field(cls, generated::OUTER_THIS, classType(cls.outer));
             for (auto& capture : cls.captures)
-                capture.field = field(cls, numberedName(u"-capture", static_cast<std::size_t>(capture.variable)),
+                capture.field = field(cls, numberedName(generated::CAPTURE_PREFIX, static_cast<std::size_t>(capture.variable)),
                     semantics.requireVariable(capture.variable).type);
             if (cls.outerField == SymbolId::Invalid && cls.captures.empty())
                 return;
@@ -431,7 +432,7 @@ namespace javac
                 const bool initialize = !call || call->isSuper;
                 if (cls.outerField != SymbolId::Invalid)
                 {
-                    entry.outer = parameter(scope, hidden, u"-outer", semantics.requireVariable(cls.outerField).type);
+                    entry.outer = parameter(scope, hidden, generated::OUTER, semantics.requireVariable(cls.outerField).type);
                     leading.push_back(entry.outer);
                     if (initialize)
                         storeCapture(*ctor, cls.outerField, entry.outer);
@@ -596,7 +597,7 @@ namespace javac
 
             const auto& original = semantics.requireExecutable(target);
             auto method = makeUniq<ast::MethodDecl>();
-            method->name = numberedName(u"-access-super", superBridges.size());
+            method->name = numberedName(generated::ACCESS_SUPER_PREFIX, superBridges.size());
             method->modifiers.emplace_back().flagType = FlagType::Final;
             method->returnType.objectType = ast::ObjectType::Inferred;
             semantics.writtenTypes.emplace(&method->returnType, original.returnType);
@@ -620,7 +621,7 @@ namespace javac
             for (const auto originalParam : original.parameters)
             {
                 const auto type = semantics.requireVariable(originalParam).type;
-                const auto param = parameter(scope, method->parameters, numberedName(u"-arg", arguments.size()), type);
+                const auto param = parameter(scope, method->parameters, numberedName(generated::ARG_PREFIX, arguments.size()), type);
                 executable.parameters.push_back(param);
                 binding.signature.parameterTypes.push_back(type);
                 arguments.push_back(local(param));

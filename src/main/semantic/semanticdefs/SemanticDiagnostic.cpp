@@ -38,7 +38,7 @@ namespace javac::semantic
         const SymbolRecord& symbol = found->second;
         if (const TypeSymbol* type = std::get_if<TypeSymbol>(&symbol.data))
         {
-            return render::quoteUtf16(type->canonicalName, '\'');
+            return render::quoteAscii(type->canonicalName, '\'');
         }
 
         ustr name = symbol.name;
@@ -51,7 +51,7 @@ namespace javac::semantic
             }
         }
 
-        std::string text = render::quoteUtf16(name, '\'');
+        std::string text = render::quoteAscii(name, '\'');
         if (const ExecutableSymbol* method = std::get_if<ExecutableSymbol>(&symbol.data))
         {
             text += '(';
@@ -180,7 +180,7 @@ namespace javac::semantic
         {
             return index < involvedTypes.size() ? typeText(result, involvedTypes[index]) : std::string{"<unknown>"};
         };
-        const std::string subject = name.empty() ? symbol(0) : render::quoteUtf16(name, '\'');
+        const std::string subject = name.empty() ? symbol(0) : render::quoteAscii(name, '\'');
         const auto candidates = [&]
         {
             std::string text;
@@ -269,7 +269,7 @@ namespace javac::semantic
                 std::string missingType = "<unknown>";
                 if (missingClassName)
                 {
-                    missingType = render::quoteUtf16(*missingClassName, '\'');
+                    missingType = render::quoteAscii(*missingClassName, '\'');
                 }
                 return formatDiagnostic("cannot load supertype {} required by {}", {missingType, symbol(0)});
             }

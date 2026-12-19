@@ -276,6 +276,27 @@ namespace javac
         return !hasError;
     }
 
+    bool Compiler::renderSymbolicAST()
+    {
+        if (!inspect() || !lower())
+            return false;
+
+        bool hasError = false;
+        const auto& ast = compileRtData->symbolicAST;
+        for (const auto& [file, unit] : ast.units)
+        {
+            const std::string output = SymbolicASTRenderTool::render(file, unit, ast);
+            const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
+            const Path destination = getWritePath(file, "sast");
+            if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size())))
+            {
+                noticeError("Duplicate symbolic AST output path: " + destination.string(), "binding");
+                hasError = true;
+            }
+        }
+        return !hasError;
+    }
+
     bool Compiler::writeOutput()
     {
         bool error = false;
@@ -428,10 +449,7 @@ namespace javac
             }
             case JavacAction::SymbolicAST:
             {
-                if (inspect() && lower())
-                    jcutils::print(SymbolicASTRenderTool::render(compileRtData->symbolicAST));
-                else
-                    hasError = true;
+                hasError |= !renderSymbolicAST();
                 break;
             }
             case JavacAction::Inspect:

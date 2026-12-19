@@ -60,7 +60,7 @@ namespace
     {
     public:
         explicit Renderer(const SymbolicAST& ast) : ast(ast) {}
-        std::string renderUnits() const;
+        std::string renderUnit(const Path& file, const CompilationUnit& unit) const;
 
     private:
         const SymbolicAST& ast;
@@ -223,24 +223,21 @@ namespace
         }
     }
 
-    std::string Renderer::renderUnits() const
+    std::string Renderer::renderUnit(const Path& file, const CompilationUnit& unit) const
     {
-        std::string output;
-        for (const auto& [file, unit] : ast.units)
-        {
-            output += file.string() + '\n' + nodeText(unit.tree);
-            if (unit.package != SymbolId::Invalid)
-                output += " package=" + symbolText(unit.package);
-            if (unit.module != SymbolId::Invalid)
-                output += " module=" + symbolText(unit.module);
-            output += '\n';
-            children(unit.tree, {}, output);
-        }
+        std::string output = file.string() + '\n' + nodeText(unit.tree);
+        if (unit.package != SymbolId::Invalid)
+            output += " package=" + symbolText(unit.package);
+        if (unit.module != SymbolId::Invalid)
+            output += " module=" + symbolText(unit.module);
+        output += '\n';
+        children(unit.tree, {}, output);
         return output;
     }
 }
 
-std::string SymbolicASTRenderTool::render(const javac::symbolic::SymbolicAST& ast)
+std::string SymbolicASTRenderTool::render(const Path& file, const javac::symbolic::CompilationUnit& unit,
+    const javac::symbolic::SymbolicAST& ast)
 {
-    return Renderer(ast).renderUnits();
+    return Renderer(ast).renderUnit(file, unit);
 }

@@ -3,8 +3,8 @@
 //
 
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
-#include "main/util/MathUtil.h"
 
 namespace javac
 {
@@ -119,12 +119,12 @@ namespace javac
     {
         ast::CompilationUnit compilationUnit;
         ast::PackageDecl packageDecl;
-        packageDecl.name = u"cppjavac";
+        packageDecl.name = generated::STRING_CONCAT_PACKAGE;
         compilationUnit.packageDecl = smove(packageDecl);
         compilationUnit.unitType = ast::CompilationUnitType::Ordinary;
 
         uptr<ast::ClassDecl> classDecl = makeUniq<ast::ClassDecl>();
-        classDecl->name = u"cppjavac$stringConcat$" + jcutils::randomAscii(6);
+        classDecl->name = generated::STRING_CONCAT_CLASS;
         ast::ModifierFlag publicFlag;
         publicFlag.flagType = FlagType::Public;
         ast::ModifierFlag finalFlag;
@@ -227,7 +227,7 @@ namespace javac
         };
 
         ast::MethodDecl methodDecl;
-        methodDecl.name = u"cppjavac$concatStringA";
+        methodDecl.name = generated::STRING_CONCAT_METHOD;
         publicFlag = {};
         publicFlag.flagType = FlagType::Public;
         ast::ModifierFlag staticFlag;
@@ -238,14 +238,14 @@ namespace javac
         uptr<ast::ParameterDecl> parameterDecl = makeUniq<ast::ParameterDecl>();
         parameterDecl->type = exactTypeNode({u"java", u"lang", u"String"});
         parameterDecl->varargs = ast::ArrayDimension{};
-        parameterDecl->name = u"strs";
+        parameterDecl->name = generated::STRING_CONCAT_INPUT;
         methodDecl.parameters.push_back(std::move(parameterDecl));
 
         methodDecl.returnType = exactTypeNode({u"java", u"lang", u"String"});
 
         uptr<ast::BlockStatement> methodBody = makeUniq<ast::BlockStatement>();
 
-        uptr<ast::VariableDecl> lengthDecl = makeUniq<ast::VariableDecl>(intVarDecl(u"length", 0));
+        uptr<ast::VariableDecl> lengthDecl = makeUniq<ast::VariableDecl>(intVarDecl(generated::LENGTH, 0));
         uptr<ast::DeclStatement> lengthStmt = makeUniq<ast::DeclStatement>();
         lengthStmt->declaration = smove(lengthDecl);
         methodBody->statements.push_back(smove(lengthStmt));
@@ -253,12 +253,12 @@ namespace javac
         {
             uptr<ast::EnhancedForStatement> calcStrLengthFor = makeUniq<ast::EnhancedForStatement>();
             {
-                calcStrLengthFor->iterableExpr = nameExpr(u"strs");
+                calcStrLengthFor->iterableExpr = nameExpr(generated::STRING_CONCAT_INPUT);
 
                 uptr<ast::VariableDecl> elementDecl = makeUniq<ast::VariableDecl>();
                 elementDecl->type = exactTypeNode({u"java", u"lang", u"String"});
                 ast::VariableDeclarator declarator;
-                declarator.name = u"str";
+                declarator.name = generated::STRING_CONCAT_ELEMENT;
                 elementDecl->declarators.push_back(smove(declarator));
                 calcStrLengthFor->variableDecl = smove(*elementDecl);
             }
@@ -266,14 +266,14 @@ namespace javac
                 uptr<ast::ExprStatement> assignStmt = makeUniq<ast::ExprStatement>();
 
                 uptr<ast::ConditionalExpr> strLenGet = makeUniq<ast::ConditionalExpr>();
-                strLenGet->condition = compareExpr(ast::CompareOp::Equal, nameExpr(u"str"), makeUniq<ast::NullExpr>());
+                strLenGet->condition = compareExpr(ast::CompareOp::Equal, nameExpr(generated::STRING_CONCAT_ELEMENT), makeUniq<ast::NullExpr>());
                 uptr<ast::IntExpr> four = makeUniq<ast::IntExpr>();
                 four->value = 4;
                 strLenGet->whenTrue = smove(four);
-                strLenGet->whenFalse = smove(callExactExpr({u"str"}, u"length"));
+                strLenGet->whenFalse = smove(callExactExpr({generated::STRING_CONCAT_ELEMENT}, u"length"));
 
                 std::vector<uptr<ast::Expr>> args;
-                args.push_back(nameExpr(u"length"));
+                args.push_back(nameExpr(generated::LENGTH));
                 args.push_back(smove(strLenGet));
 
                 uptr<ast::CallExpr> callMathAddExact = callExactExpr(
@@ -281,7 +281,7 @@ namespace javac
                     smove(args));
 
                 assignStmt->expression = assignExpr(
-                    nameExpr(u"length"), smove(callMathAddExact));
+                    nameExpr(generated::LENGTH), smove(callMathAddExact));
 
                 uptr<ast::BlockStatement> block = makeUniq<ast::BlockStatement>();
                 block->statements.push_back(smove(assignStmt));
@@ -294,12 +294,12 @@ namespace javac
         {
             bufferDecl->type = arrayTypeNode(primitiveTypeNode(PrimitiveType::Char));
             ast::VariableDeclarator declarator;
-            declarator.name = u"buffer";
+            declarator.name = generated::BUFFER;
 
             uptr<ast::NewArrayExpr> newArr = makeUniq<ast::NewArrayExpr>();
             newArr->elementType = primitiveTypeNode(PrimitiveType::Char);
             ast::ArrayDimensionExpr dimensionExpr;
-            dimensionExpr.sizeExpr = nameExpr(u"length");
+            dimensionExpr.sizeExpr = nameExpr(generated::LENGTH);
             newArr->dimensions.push_back(smove(dimensionExpr));
 
             declarator.initializer = smove(newArr);
@@ -309,7 +309,7 @@ namespace javac
         bufferStmt->declaration = smove(bufferDecl);
         methodBody->statements.push_back(smove(bufferStmt));
 
-        uptr<ast::VariableDecl> offsetDecl = makeUniq<ast::VariableDecl>(intVarDecl(u"offset", 0));
+        uptr<ast::VariableDecl> offsetDecl = makeUniq<ast::VariableDecl>(intVarDecl(generated::OFFSET, 0));
         uptr<ast::DeclStatement> offsetStmt = makeUniq<ast::DeclStatement>();
         offsetStmt->declaration = smove(offsetDecl);
         methodBody->statements.push_back(smove(offsetStmt));
@@ -317,18 +317,18 @@ namespace javac
         uptr<ast::EnhancedForStatement> copyDataFor = makeUniq<ast::EnhancedForStatement>();
         uptr<ast::BlockStatement> copyDataForBlock = makeUniq<ast::BlockStatement>();
         {
-            copyDataFor->iterableExpr = nameExpr(u"strs");
+            copyDataFor->iterableExpr = nameExpr(generated::STRING_CONCAT_INPUT);
 
             uptr<ast::VariableDecl> elementDecl = makeUniq<ast::VariableDecl>();
             elementDecl->type = exactTypeNode({u"java", u"lang", u"String"});
             ast::VariableDeclarator declarator;
-            declarator.name = u"str";
+            declarator.name = generated::STRING_CONCAT_ELEMENT;
             elementDecl->declarators.push_back(smove(declarator));
             copyDataFor->variableDecl = smove(*elementDecl);
         }
         {
             uptr<ast::IfStatement> ifElseStmt = makeUniq<ast::IfStatement>();
-            ifElseStmt->condition = compareExpr(ast::CompareOp::Equal, nameExpr(u"str"), makeUniq<ast::NullExpr>());
+            ifElseStmt->condition = compareExpr(ast::CompareOp::Equal, nameExpr(generated::STRING_CONCAT_ELEMENT), makeUniq<ast::NullExpr>());
 
             uptr<ast::BlockStatement> thenBlock = makeUniq<ast::BlockStatement>();
 
@@ -337,12 +337,12 @@ namespace javac
                 uptr<ast::ExprStatement> assignStmt = makeUniq<ast::ExprStatement>();
 
                 uptr<ast::ArrayAccessExpr> arrayAccess = makeUniq<ast::ArrayAccessExpr>();
-                arrayAccess->arrayExpr = nameExpr(u"buffer");
+                arrayAccess->arrayExpr = nameExpr(generated::BUFFER);
 
                 uptr<ast::IncDecExpr> offsetpp = makeUniq<ast::IncDecExpr>();
                 offsetpp->op = ast::IncDecOp::PlusPlus;
                 offsetpp->isPostfix = true;
-                offsetpp->operand = nameExpr(u"offset");
+                offsetpp->operand = nameExpr(generated::OFFSET);
                 arrayAccess->indexExpr = smove(offsetpp);
 
                 uptr<ast::CharExpr> charExpr = makeUniq<ast::CharExpr>();
@@ -362,13 +362,13 @@ namespace javac
                     decl.type = primitiveTypeNode(PrimitiveType::Int);
 
                     ast::VariableDeclarator declaratorI;
-                    declaratorI.name = u"i";
+                    declaratorI.name = generated::STRING_CONCAT_INDEX;
                     ast::IntExpr zero;
                     zero.value = 0;
                     declaratorI.initializer = makeUniq<ast::IntExpr>(smove(zero));
                     ast::VariableDeclarator declaratorLen;
-                    declaratorLen.name = u"len";
-                    declaratorLen.initializer = callExactExpr({u"str"}, u"length");
+                    declaratorLen.name = generated::STRING_CONCAT_ELEMENT_LENGTH;
+                    declaratorLen.initializer = callExactExpr({generated::STRING_CONCAT_ELEMENT}, u"length");
 
                     decl.declarators.push_back(smove(declaratorI));
                     decl.declarators.push_back(smove(declaratorLen));
@@ -376,12 +376,12 @@ namespace javac
                     charAtFor->initializerDecl = smove(decl);
                 }
 
-                charAtFor->condition = compareExpr(ast::CompareOp::Less, nameExpr(u"i"), nameExpr(u"len"));
+                charAtFor->condition = compareExpr(ast::CompareOp::Less, nameExpr(generated::STRING_CONCAT_INDEX), nameExpr(generated::STRING_CONCAT_ELEMENT_LENGTH));
 
                 uptr<ast::IncDecExpr> ipp = makeUniq<ast::IncDecExpr>();
                 ipp->isPostfix = true;
                 ipp->op = ast::IncDecOp::PlusPlus;
-                ipp->operand = nameExpr(u"i");
+                ipp->operand = nameExpr(generated::STRING_CONCAT_INDEX);
                 charAtFor->updateExprs.push_back(smove(ipp));
             }
 
@@ -390,17 +390,17 @@ namespace javac
                 uptr<ast::ExprStatement> assignStmt = makeUniq<ast::ExprStatement>();
 
                 uptr<ast::ArrayAccessExpr> arrayAccess = makeUniq<ast::ArrayAccessExpr>();
-                arrayAccess->arrayExpr = nameExpr(u"buffer");
+                arrayAccess->arrayExpr = nameExpr(generated::BUFFER);
 
                 uptr<ast::IncDecExpr> offsetpp = makeUniq<ast::IncDecExpr>();
                 offsetpp->op = ast::IncDecOp::PlusPlus;
                 offsetpp->isPostfix = true;
-                offsetpp->operand = nameExpr(u"offset");
+                offsetpp->operand = nameExpr(generated::OFFSET);
                 arrayAccess->indexExpr = smove(offsetpp);
 
                 std::vector<uptr<ast::Expr>> args;
-                args.push_back(nameExpr(u"i"));
-                uptr<ast::CallExpr> charAtCall = callExactExpr({u"str"}, u"charAt", smove(args));
+                args.push_back(nameExpr(generated::STRING_CONCAT_INDEX));
+                uptr<ast::CallExpr> charAtCall = callExactExpr({generated::STRING_CONCAT_ELEMENT}, u"charAt", smove(args));
 
                 assignStmt->expression = assignExpr(smove(arrayAccess), smove(charAtCall));
                 charAtForBlock->statements.push_back(smove(assignStmt));
@@ -415,7 +415,7 @@ namespace javac
 
         uptr<ast::NewExpr> newStr = makeUniq<ast::NewExpr>();
         newStr->type = exactTypeNode({u"java", u"lang", u"String"});
-        newStr->arguments.push_back(nameExpr(u"buffer"));
+        newStr->arguments.push_back(nameExpr(generated::BUFFER));
 
         uptr<ast::ReturnStatement> returnStmt = makeUniq<ast::ReturnStatement>();
         returnStmt->value = smove(newStr);

@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 #include <map>
@@ -288,7 +289,7 @@ namespace javac
             capture.read(lambda);
             Function function{.needsInstance = capture.usesInstance && !staticContext};
             auto method = makeUniq<ast::MethodDecl>();
-            method->name = numbered(u"-lambda", count++);
+            method->name = numbered(generated::LAMBDA_PREFIX, count++);
             written(method->returnType, target.signature.returnType);
             const auto flags = std::vector{
                 semantics.requireTypeSymbol(owner).kind == semantic::TypeDeclarationKind::Interface
@@ -320,7 +321,7 @@ namespace javac
             {
                 function.captured.push_back(captured(variable));
                 replacement = parameter(method->parameters, scope, semantics.requireVariable(variable).type,
-                    numbered(u"-capture", method->parameters.size()));
+                    numbered(generated::CAPTURE_PREFIX, method->parameters.size()));
                 signature.parameters.push_back(replacement);
             }
             capture.rewrite = true;
@@ -377,7 +378,7 @@ namespace javac
             }
 
             auto method = makeUniq<ast::MethodDecl>();
-            method->name = numbered(u"-method-ref", count++);
+            method->name = numbered(generated::METHOD_REF_PREFIX, count++);
             written(method->returnType, target.signature.returnType);
             method->body = makeUniq<ast::BlockStatement>();
             std::vector flags{semantics.requireTypeSymbol(host).kind == semantic::TypeDeclarationKind::Interface
@@ -394,7 +395,7 @@ namespace javac
             const auto capture = [&](uptr<ast::Expr> value, TypeId formal)
             {
                 function.captured.push_back(smove(value));
-                const auto id = parameter(method->parameters, scope, formal, numbered(u"-capture", parameters.size()));
+                const auto id = parameter(method->parameters, scope, formal, numbered(generated::CAPTURE_PREFIX, parameters.size()));
                 parameters.push_back(id);
                 return local(id);
             };
@@ -441,7 +442,7 @@ namespace javac
             Arguments arguments;
             for (const auto type : target.signature.parameterTypes)
             {
-                const auto param = parameter(method->parameters, scope, type, numbered(u"-arg", arguments.size()));
+                const auto param = parameter(method->parameters, scope, type, numbered(generated::ARG_PREFIX, arguments.size()));
                 parameters.push_back(param);
                 arguments.push_back(local(param));
             }
@@ -547,7 +548,7 @@ namespace javac
         uptr<ast::Expr> LambdaLowering::adapter(Function function, const semantic::FunctionalTarget& target, TypeId result)
         {
             auto cls = makeUniq<ast::ClassDecl>();
-            cls->name = numbered(u"-lambda-class", count++);
+            cls->name = numbered(generated::LAMBDA_CLASS_PREFIX, count++);
             cls->modifiers.emplace_back().flagType = FlagType::Final;
             const auto object = semantics.classes.at(ustr(JAVA_LANG_OBJECT));
             const auto objectType = declaredType(object);
@@ -601,7 +602,7 @@ namespace javac
             for (auto& argument : function.captured)
             {
                 const auto type = semantics.requireExpressionType(*argument);
-                const auto name = numbered(u"-capture", fields.size());
+                const auto name = numbered(generated::CAPTURE_PREFIX, fields.size());
                 auto field = makeUniq<ast::FieldDecl>();
                 written(field->type, type);
                 field->modifiers.emplace_back().flagType = FlagType::Private;
@@ -647,7 +648,7 @@ namespace javac
                 arguments.push_back(fieldAccess(self(), fields[i]));
             for (const auto type : target.signature.parameterTypes)
             {
-                const auto param = parameter(method->parameters, methodScope, type, numbered(u"-arg", signature.parameters.size()));
+                const auto param = parameter(method->parameters, methodScope, type, numbered(generated::ARG_PREFIX, signature.parameters.size()));
                 signature.parameters.push_back(param);
                 arguments.push_back(local(param));
             }

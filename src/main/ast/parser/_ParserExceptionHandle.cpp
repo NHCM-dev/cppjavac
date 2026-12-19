@@ -50,7 +50,7 @@ namespace javac::ast
                     }
                     else
                     {
-                        result += render::quoteUtf16(token.content, token.tokenType == TokenType::StringLiteral ? '"' : '\'');
+                        result += render::quoteAscii(token.content, token.tokenType == TokenType::StringLiteral ? '"' : '\'');
                     }
                     ++i;
                     continue;

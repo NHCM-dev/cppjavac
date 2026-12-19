@@ -3,6 +3,7 @@
 //
 
 #include "SemanticAnalyzer.h"
+#include "main/core/def/GeneratedNames.h"
 #include "main/tool/EncodingTool.h"
 #include "main/util/DataUtil.h"
 
@@ -77,7 +78,7 @@ namespace javac::semantic
         }
         const SymbolId owner = enclosingType(scope);
         const ustr index = EncodingTool::utf8ToUtf16(std::to_string(symbolIdCounter));
-        const ustr binaryName = queryAsTypeSymbol(owner).binaryName + u'$' + index + declaration.name;
+        const ustr binaryName = queryAsTypeSymbol(owner).binaryName + generated::LOCAL_CLASS_PREFIX + index + u'-' + declaration.name;
         const SymbolId id = addTypeDeclaration(queryScope(scope).types, declaration, unitId, owner, scope,
             TypeSymbol{.canonicalName = binaryName, .binaryName = binaryName});
         for (const uptr<ast::Decl>& member : declaration.members)
@@ -124,7 +125,7 @@ namespace javac::semantic
         const SymbolId owner = enclosingType(scope);
         const SymbolId baseId = std::get<DeclaredType>(queryType(base)).declaration;
         const ustr index = EncodingTool::utf8ToUtf16(std::to_string(symbolIdCounter));
-        const ustr binaryName = queryAsTypeSymbol(owner).binaryName + u'$' + index;
+        const ustr binaryName = queryAsTypeSymbol(owner).binaryName + generated::ANONYMOUS_CLASS_PREFIX + index;
         const ScopeId classScope = addScope(ScopeRecord{.kind = ScopeKind::Type, .parent = scope});
         TypeSymbol type{.canonicalName = binaryName, .binaryName = binaryName, .memberScope = classScope};
         if (queryAsTypeSymbol(baseId).kind == TypeDeclarationKind::Interface)

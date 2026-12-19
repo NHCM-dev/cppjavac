@@ -121,7 +121,7 @@ namespace javac::semantic
         ClasspathReader classpathReader;
         LangLevel sourceLevel;
         std::unordered_multimap<ustr, SymbolId> sourceTypesByBinaryName;
-        std::unordered_map<SymbolId, SourceUnitId> stringConcatUnits;
+        std::map<SymbolId, SourceUnitId> stringConcatUnits;
         void prepareStringConcatClasses();
         // JVM internal name to an external symbol in the current analysis.
         std::map<std::pair<Path, ustr>, SymbolId> externalTypes;

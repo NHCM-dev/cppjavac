@@ -21,8 +21,9 @@ Current development status of cppjavac
 Use `--inspect` or `--compile --no-output` to run semantic analysis. For modules,
 use `--inspect --source 9 --module-path <paths>`.
 
-Use `--symbolic-ast` to print the lowered AST with resolved symbols, types,
-invocations, constants, and control-flow targets.
+Use `--symbolic-ast` to save the lowered AST with resolved symbols, types,
+invocations, constants, and control-flow targets as `.sast` files. Set the
+destination with `-o <directory>`.
 
 Run the semantic regression suite with Python 3 and a JDK that supports
 `--release 8` and `--release 9`.

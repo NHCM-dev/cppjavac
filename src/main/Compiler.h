@@ -88,6 +88,7 @@ namespace javac
         bool analyze();
 
         bool lower();
+        bool renderSymbolicAST();
 
         bool classFileExperimental();
 

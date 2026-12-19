@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 #include <utility>
@@ -24,7 +25,7 @@ namespace javac
         const TypeId intType = internType(PrimitiveType::Int);
         auto zero = makeUniq<ast::IntExpr>();
         semantics.expressions.emplace(zero.get(), semantic::ExpressionInfo{.type = intType, .constantValue = jint{0}});
-        const semantic::SymbolId index = declareLocal(loop.initializerDecl.emplace(), scope, u"-index", intType, smove(zero));
+        const semantic::SymbolId index = declareLocal(loop.initializerDecl.emplace(), scope, generated::INDEX, intType, smove(zero));
 
         auto condition = makeUniq<ast::CompareExpr>();
         condition->op = ast::CompareOp::Less;
@@ -56,7 +57,7 @@ namespace javac
 
         const TypeId iteratorType = iterator.signature.returnType;
         const TypeId booleanType = hasNext.signature.returnType;
-        const semantic::SymbolId cursor = declareLocal(loop.initializerDecl.emplace(), scope, u"-iterator", iteratorType,
+        const semantic::SymbolId cursor = declareLocal(loop.initializerDecl.emplace(), scope, generated::ITERATOR, iteratorType,
             call(smove(iterator), smove(source.iterableExpr), iteratorType));
         loop.condition = call(smove(hasNext), local(cursor), booleanType);
 
@@ -111,7 +112,7 @@ namespace javac
                 semantics.scopes.at(outer).parent = enclosingScope;
 
             auto temporary = makeUniq<ast::VariableDecl>();
-            arrayLocal = declareLocal(*temporary, enclosingScope, u"-array", type, smove(source->iterableExpr));
+            arrayLocal = declareLocal(*temporary, enclosingScope, generated::ARRAY, type, smove(source->iterableExpr));
             auto declaration = makeUniq<ast::DeclStatement>();
             declaration->declaration = smove(temporary);
             enclosing->statements.push_back(smove(declaration));
@@ -123,7 +124,7 @@ namespace javac
             semantics.expressions.emplace(length.get(), semantic::ExpressionInfo{.type = intType});
 
             auto cachedLength = makeUniq<ast::VariableDecl>();
-            lengthLocal = declareLocal(*cachedLength, enclosingScope, u"-length", intType, smove(length), {FlagType::Final});
+            lengthLocal = declareLocal(*cachedLength, enclosingScope, generated::LENGTH, intType, smove(length), {FlagType::Final});
             auto lengthDeclaration = makeUniq<ast::DeclStatement>();
             lengthDeclaration->declaration = smove(cachedLength);
             enclosing->statements.push_back(smove(lengthDeclaration));

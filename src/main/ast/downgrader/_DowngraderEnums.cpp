@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 #include <iterator>
@@ -9,7 +10,7 @@ namespace javac
     static ustr enumParameterName(std::size_t index)
     {
         const auto digits = std::to_string(index);
-        return u"-arg" + ustr(digits.begin(), digits.end());
+        return generated::ARG_PREFIX + ustr(digits.begin(), digits.end());
     }
 
     class EnumLowering : public TypedLoweringWalker
@@ -166,8 +167,8 @@ namespace javac
         const auto index = internType(PrimitiveType::Int);
         const std::vector hiddenTypes{text, index};
         std::vector<uptr<ast::ParameterDecl>> hidden;
-        const auto name = parameter(hidden, scope, text, u"-enum-name");
-        const auto ordinal = parameter(hidden, scope, index, u"-enum-ordinal");
+        const auto name = parameter(hidden, scope, text, generated::ENUM_NAME);
+        const auto ordinal = parameter(hidden, scope, index, generated::ENUM_ORDINAL);
         auto& executable = std::get<semantic::ExecutableSymbol>(semantics.symbols.at(id).data);
         executable.parameters.insert(executable.parameters.begin(), {name, ordinal});
         node.parameters.insert(node.parameters.begin(), std::make_move_iterator(hidden.begin()),
@@ -227,7 +228,7 @@ namespace javac
             bridge->second = semantics.requireDeclarationId(*accessor);
             const auto scope = semantics.requireIntroducedScopeId(*accessor);
             auto& parameters = std::get<semantic::ExecutableSymbol>(semantics.symbols.at(bridge->second).data).parameters;
-            parameters.push_back(parameter(accessor->parameters, scope, intType, u"-enum-bridge"));
+            parameters.push_back(parameter(accessor->parameters, scope, intType, generated::ENUM_BRIDGE));
             std::vector<uptr<ast::Expr>> args;
             for (std::size_t i = 0; i < types.size(); ++i)
             {
@@ -364,7 +365,7 @@ namespace javac
         copy->dimensions.emplace_back().sizeExpr = length(staticField(backing));
         semantics.expressions.emplace(copy.get(), semantic::ExpressionInfo{.type = array});
         auto localDeclaration = makeUniq<ast::VariableDecl>();
-        const auto result = declareLocal(*localDeclaration, scope, u"-enum-copy", array, smove(copy));
+        const auto result = declareLocal(*localDeclaration, scope, generated::ENUM_COPY, array, smove(copy));
         auto declaration = makeUniq<ast::DeclStatement>();
         declaration->declaration = smove(localDeclaration);
         method.body->statements.push_back(smove(declaration));
@@ -479,7 +480,7 @@ namespace javac
         }
 
         const std::vector flags{FlagType::Private, FlagType::Static, FlagType::Final};
-        auto backing = field(array, u"-enum-values", flags, smove(all));
+        auto backing = field(array, generated::ENUM_VALUES, flags, smove(all));
         const auto& variable = backing->declarators.front();
         const auto backingId = bindVariable(variable, type.memberScope, variable.name,
             semantic::VariableSymbol{.kind = semantic::VariableKind::Field, .type = array}, flags);
@@ -492,7 +493,7 @@ namespace javac
         auto valueOf = enumMethod(owner, type.enumValueOfMethod);
         const auto scope = semantics.requireIntroducedScopeId(*valueOf);
         auto name = makeUniq<ast::ParameterDecl>();
-        name->name = u"name";
+        name->name = generated::ENUM_VALUE_OF_NAME;
         writtenType(name->type.emplace(), textType);
         const auto nameId = semantics.requireExecutable(type.enumValueOfMethod).parameters.front();
         semantics.declarations.emplace(name.get(), nameId);

@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 #include <map>
@@ -145,13 +146,13 @@ namespace javac
 
         const TypeId textType = semantics.requireExpressionType(*selector);
         auto textDecl = makeUniq<ast::VariableDecl>();
-        const SymbolId text = declareLocal(*textDecl, scope, u"-switch-text", textType, smove(selector), {FlagType::Final});
+        const SymbolId text = declareLocal(*textDecl, scope, generated::SWITCH_TEXT, textType, smove(selector), {FlagType::Final});
         auto saveText = makeUniq<ast::DeclStatement>();
         saveText->declaration = smove(textDecl);
         block->statements.push_back(smove(saveText));
 
         auto branchDecl = makeUniq<ast::VariableDecl>();
-        const SymbolId branch = declareLocal(*branchDecl, scope, u"-switch-branch", internType(PrimitiveType::Int), integer(-1));
+        const SymbolId branch = declareLocal(*branchDecl, scope, generated::SWITCH_BRANCH, internType(PrimitiveType::Int), integer(-1));
         auto saveBranch = makeUniq<ast::DeclStatement>();
         saveBranch->declaration = smove(branchDecl);
         block->statements.push_back(smove(saveBranch));

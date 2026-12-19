@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 #include <utility>
@@ -83,7 +84,7 @@ namespace javac
             expression(resource.referenceExpr);
             const TypeId type = semantics.requireExpressionType(*resource.referenceExpr);
             auto alias = makeUniq<ast::VariableDecl>();
-            symbol = declareLocal(*alias, scope, u"-resource", type, smove(resource.referenceExpr), {FlagType::Final});
+            symbol = declareLocal(*alias, scope, generated::RESOURCE, type, smove(resource.referenceExpr), {FlagType::Final});
             declaration->declaration = smove(alias);
         }
         initializerScopes = saved;
@@ -121,7 +122,7 @@ namespace javac
     {
         auto attempt = makeUniq<ast::TryStatement>();
         const ScopeId protectedScope = addScope(*attempt, semantic::ScopeKind::TryResources, scope);
-        const SymbolId thrown = addCatch(*attempt, protectedScope, scope, u"-thrown");
+        const SymbolId thrown = addCatch(*attempt, protectedScope, scope, generated::THROWN_EXCEPTION);
         auto& handler = attempt->catches.front().body->statements;
 
         auto assignment = makeUniq<ast::AssignExpr>();
@@ -150,7 +151,7 @@ namespace javac
         addScope(*suppress->tryBlock, semantic::ScopeKind::Block, closeScope);
         suppress->tryBlock->statements.push_back(closeResource(resource));
 
-        const SymbolId secondary = addCatch(*suppress, closeScope, finallyScope, u"-secondary");
+        const SymbolId secondary = addCatch(*suppress, closeScope, finallyScope, generated::SECONDARY_EXCEPTION);
         auto addSuppressed = call(addSuppressedMethod, local(primary), addSuppressedMethod.signature.returnType);
         addSuppressed->arguments.push_back(local(secondary));
         auto suppressFailure = makeUniq<ast::ExprStatement>();
@@ -207,7 +208,7 @@ namespace javac
             const SymbolId savedResource = appendResource(resource, *block, originalScope, scope);
 
             auto primary = makeUniq<ast::VariableDecl>();
-            const SymbolId primaryId = declareLocal(*primary, scope, u"-primary", throwable, nullLiteral());
+            const SymbolId primaryId = declareLocal(*primary, scope, generated::PRIMARY_EXCEPTION, throwable, nullLiteral());
             auto declaration = makeUniq<ast::DeclStatement>();
             declaration->declaration = smove(primary);
             block->statements.push_back(smove(declaration));

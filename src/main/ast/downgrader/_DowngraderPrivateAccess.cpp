@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 namespace javac
@@ -141,11 +142,11 @@ namespace javac
             const auto& symbol = semantics.requireSymbol(target);
             const auto& executable = semantics.requireExecutable(target);
             const bool isStatic = std::ranges::find(symbol.modifiers, FlagType::Static) != symbol.modifiers.end();
-            auto node = method(symbol.owner, numberedName(u"-access-call", static_cast<std::size_t>(target)), executable.returnType);
+            auto node = method(symbol.owner, numberedName(generated::ACCESS_CALL_PREFIX, static_cast<std::size_t>(target)), executable.returnType);
             const auto id = semantics.requireDeclarationId(*node);
 
             auto recv = isStatic ? receiver(symbol.owner, true)
-                : local(parameter(id, *node, node->parameters, classType(symbol.owner), u"-receiver"));
+                : local(parameter(id, *node, node->parameters, classType(symbol.owner), generated::RECEIVER));
             semantic::InvocationInfo binding{.target = target, .receiverType = classType(symbol.owner),
                 .signature = {.returnType = executable.returnType, .thrownTypes = executable.thrownTypes}};
             std::vector<uptr<ast::Expr>> args;
@@ -153,7 +154,7 @@ namespace javac
             {
                 const auto type = semantics.requireVariable(param).type;
                 binding.signature.parameterTypes.push_back(type);
-                args.push_back(local(parameter(id, *node, node->parameters, type, numberedName(u"-arg", args.size()))));
+                args.push_back(local(parameter(id, *node, node->parameters, type, numberedName(generated::ARG_PREFIX, args.size()))));
             }
             auto invoke = call(smove(binding), smove(recv), executable.returnType);
             invoke->arguments = smove(args);
@@ -179,17 +180,17 @@ namespace javac
             const auto& symbol = semantics.requireSymbol(target);
             const auto type = semantics.requireVariable(target).type;
             const bool isStatic = std::ranges::find(symbol.modifiers, FlagType::Static) != symbol.modifiers.end();
-            auto node = method(symbol.owner, numberedName(write ? u"-access-store" : u"-access-load",
+            auto node = method(symbol.owner, numberedName(write ? generated::ACCESS_STORE_PREFIX : generated::ACCESS_LOAD_PREFIX,
                 static_cast<std::size_t>(target)), type);
             const auto id = semantics.requireDeclarationId(*node);
             auto recv = isStatic ? receiver(symbol.owner, true)
-                : local(parameter(id, *node, node->parameters, classType(symbol.owner), u"-receiver"));
+                : local(parameter(id, *node, node->parameters, classType(symbol.owner), generated::RECEIVER));
 
             auto ret = makeUniq<ast::ReturnStatement>();
             ret->value = member(target, smove(recv));
             if (write)
             {
-                const auto value = parameter(id, *node, node->parameters, type, u"-value");
+                const auto value = parameter(id, *node, node->parameters, type, generated::VALUE);
                 auto assign = makeUniq<ast::AssignExpr>();
                 assign->left = smove(ret->value);
                 assign->right = local(value);
@@ -221,14 +222,14 @@ namespace javac
                 const auto type = semantics.requireVariable(param).type;
                 binding.signature.parameterTypes.push_back(type);
                 forward->arguments.push_back(local(parameter(id, *node, node->parameters, type,
-                    numberedName(u"-arg", forward->arguments.size()))));
+                    numberedName(generated::ARG_PREFIX, forward->arguments.size()))));
             }
 
             auto& all = std::get<semantic::TypeSymbol>(semantics.symbols.at(symbol.owner).data).constructors;
             do
             {
                 parameter(id, *node, node->parameters, internType(PrimitiveType::Int),
-                    numberedName(u"-marker", node->parameters.size()));
+                    numberedName(generated::MARKER_PREFIX, node->parameters.size()));
             } while (std::ranges::any_of(all, [&](SymbolId ctor)
             {
                 return semantics.requireExecutable(ctor).parameters.size() == node->parameters.size();

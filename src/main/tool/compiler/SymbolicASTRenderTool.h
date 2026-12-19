@@ -6,7 +6,8 @@
 class SymbolicASTRenderTool
 {
 public:
-    [[nodiscard]] static std::string render(const javac::symbolic::SymbolicAST& ast);
+    [[nodiscard]] static std::string render(const Path& file, const javac::symbolic::CompilationUnit& unit,
+        const javac::symbolic::SymbolicAST& ast);
 };
 
 #endif // CPPJAVAC_SYMBOLICASTRENDERTOOL_H

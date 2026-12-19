@@ -50,7 +50,7 @@ Required options:
                                    Abstract Syntax Tree result (experimental)
     -b, --class-file               Read .class files and write .classdump
                                    listings (experimental)
-    --symbolic-ast                 Print the resolved AST after lowering
+    --symbolic-ast                 Save the resolved AST after lowering as .sast files
 
 Options:
 
@@ -59,7 +59,7 @@ Options:
 
 
     -s, --source-path <paths>      Add source paths
-    -o, --output-path <path>       Set the class file output directory
+    -o, --output-path <path>       Set the output directory
     -cp, --class-path, --classpath <paths>
                                    Add classpath entries
     --module-path <paths>          Add module path entries

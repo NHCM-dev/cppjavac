@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 namespace javac
@@ -106,7 +107,7 @@ namespace javac
             {
                 auto parameter = makeUniq<ast::ParameterDecl>();
                 const auto index = std::to_string(i);
-                parameter->name = u"-bridge-arg" + ustr(index.begin(), index.end());
+                parameter->name = generated::BRIDGE_ARG_PREFIX + ustr(index.begin(), index.end());
                 const auto type = contract.parameterTypes[i];
                 parameter->type.emplace().objectType = ast::ObjectType::Inferred;
                 semantics.writtenTypes.emplace(&*parameter->type, type);

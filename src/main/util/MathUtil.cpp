@@ -183,7 +183,7 @@ namespace jcutils
 
         static std::mt19937 rng(std::random_device{}());
         static std::uniform_int_distribution<size_t> dist(
-            0, sizeof(charset) - 2
+            0, std::size(charset) - 2
         );
 
         ustr result(length, '\0');

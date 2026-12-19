@@ -2389,6 +2389,8 @@ class Test {
     int effect() { return touch().BASE; }
     int folded() { final int n = 5; return Test.BASE + (n << 1); }
     String text() { return PREFIX + (1 + 2); }
+    String dynamicText(int value) { return PREFIX + value; }
+    String 名字() { return "中文🌱\\n"; }
     int loop(int[] values) {
         int total = 0;
         outer: for (int value : values) {
@@ -2399,26 +2401,54 @@ class Test {
     }
     int abs(int value) { return java.lang.Math.abs(value); }
     IntUnaryOperator lambda(int n) { return value -> value + n; }
+    Runnable classes() {
+        class Local implements Runnable { public void run() {} }
+        return new Runnable() { public void run() { new Local().run(); } };
+    }
 }
 """, encoding="utf-8")
+        extra = Path(directory) / "Other.java"
+        extra.write_text("package lowering; class Other { int value() { return Test.BASE; } }", encoding="utf-8")
+        output = Path(directory) / "output"
         name = "symbolic-ast-lowering"
-        actual = run(compiler, "--symbolic-ast", path, env=env)
+        actual = run(compiler, "--symbolic-ast", "-o", output, path, extra, env=env)
+        sast = output / "Test.sast"
+        other_sast = output / "Other.sast"
+        tree = sast.read_text(encoding="utf-8") if sast.is_file() else ""
+        other_tree = other_sast.read_text(encoding="utf-8") if other_sast.is_file() else ""
         required = [
             r"declares #\d+ 'lowering.Test.BASE' type=int constant=12",
             r"Value  IntExpr @\d+ type=int constant=22 Value=22",
             r'Value  StringExpr @\d+ .*constant="ab3"',
+            r"'lowering.Test.名字'",
+            r'Value  StringExpr @\d+ .*constant="中文🌱\\n"',
             r"Receiver  CallExpr @\d+ .*invokes #\d+ 'lowering.Test.touch'",
             r"TypeReference @\d+ refers #\d+ 'java.lang.Math'",
             r"invokes #\d+ 'java.lang.Math.abs'\(int\) -> int",
             r"ArrayLength @\d+ type=int",
             r"Statement  ForStatement @(\d+)[\s\S]*?ContinueStatement @\d+ .*target=@\1\b",
             r"UpdateValueExpr @\d+ type=int target=@\d+",
-            r"NewExpr @\d+ .*invokes #\d+ 'lowering.Test\$-lambda-class",
+            r"NewExpr @\d+ .*invokes #\d+ 'lowering.Test\$cppjavac-lambda-class",
+            r"'lowering.Test.loop.cppjavac-length'",
+            r"'lowering.Test\$cppjavac-local\d+-Local'",
+            r"'lowering.Test\$cppjavac-anonymous\d+'",
+            r"'cppjavac.cppjavac-stringConcat.cppjavac-concatStringA'",
         ]
-        missing = [pattern for pattern in required if not re.search(pattern, actual.stdout)]
+        missing = [pattern for pattern in required if not re.search(pattern, tree)]
         forbidden = ("TypeNamePart", "EnhancedForStatement", "LambdaExpr")
-        if actual.returncode or missing or any(word in actual.stdout for word in forbidden):
-            failures.append((name, actual.stdout + actual.stderr, "Missing patterns: " + ", ".join(missing)))
+        if "'lowering.Other'" not in other_tree or "'lowering.Other'" in tree or "'lowering.Test'" in other_tree:
+            missing.append("one .sast per compilation unit")
+        if "CompilationUnit @" in actual.stdout:
+            missing.append("no symbolic AST on stdout")
+        if not (output / "cppjavac-stringConcat.sast").is_file():
+            missing.append("stable string concatenation helper filename")
+        suppressed = Path(directory) / "suppressed"
+        no_output = run(compiler, "--symbolic-ast", "--no-output", "-o", suppressed, path, env=env)
+        if no_output.returncode or (suppressed / "Test.sast").exists() or "CompilationUnit @" in no_output.stdout:
+            missing.append("--no-output suppresses .sast")
+        if actual.returncode or missing or any(word in tree for word in forbidden):
+            failures.append((name, actual.stdout + actual.stderr + tree + other_tree,
+                             "Missing expectations: " + ", ".join(missing)))
         print(f"{'FAIL' if failures and failures[-1][0] == name else 'PASS'} {name}")
 
     access_cases = (

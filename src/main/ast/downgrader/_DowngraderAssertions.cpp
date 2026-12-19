@@ -1,4 +1,5 @@
 #include "ASTDowngrader.h"
+#include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
 #include <utility>
@@ -87,7 +88,7 @@ namespace javac
         for (FlagType flag : flags)
             field->modifiers.emplace_back().flagType = flag;
         auto& variable = field->declarators.emplace_back();
-        variable.name = u"-assertionsDisabled";
+        variable.name = generated::ASSERTIONS_DISABLED;
         owner->disabled = bindVariable(variable, type.memberScope, variable.name,
             semantic::VariableSymbol{.kind = semantic::VariableKind::Field, .type = boolean}, flags);
         owner->field = smove(field);

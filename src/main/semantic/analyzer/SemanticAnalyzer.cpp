@@ -3,6 +3,7 @@
 //
 
 #include "SemanticAnalyzer.h"
+#include "main/core/def/GeneratedNames.h"
 #include "main/ast/downgrader/ASTDowngrader.h"
 
 #include <functional>
@@ -708,7 +709,7 @@ namespace javac::semantic
             type.enumValuesMethod = method(u"values", array);
             type.enumValueOfMethod = method(u"valueOf", enumType);
             queryAsExecutableSymbol(type.enumValueOfMethod).parameters.push_back(addSymbol(SymbolRecord{
-                .name = u"name", .owner = type.enumValueOfMethod,
+                .name = generated::ENUM_VALUE_OF_NAME, .owner = type.enumValueOfMethod,
                 .data = VariableSymbol{.kind = VariableKind::Parameter, .type = stringType}
             }));
 
