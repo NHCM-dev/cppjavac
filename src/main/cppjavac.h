@@ -27,9 +27,9 @@ namespace javac
     inline std::string version =
 R"(
 cppjavac for Java 8
-Version 0.4
-Build b0.9
-Date 2026-12-13
+Version 0.5
+Build b0.10
+Date 2026-12-18
 
 )";
 
@@ -41,7 +41,6 @@ Usage: javac <options> [input files]
 
 Required options:
 
-        --symbolic-ast             Print the resolved AST after lowering
     -c, --compile                  Compile source files into class files
     -i, --inspect                  Check for errors and warnings without
                                    generating output
@@ -51,6 +50,7 @@ Required options:
                                    Abstract Syntax Tree result (experimental)
     -b, --class-file               Read .class files and write .classdump
                                    listings (experimental)
+    --symbolic-ast                 Print the resolved AST after lowering
 
 Options:
 
