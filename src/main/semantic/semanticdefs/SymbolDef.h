@@ -164,6 +164,7 @@ namespace javac::semantic
         TypeId receiverType = TypeId::Invalid; // Separate from formal parameters.
         TypeId returnType = TypeId::Invalid; // Void methods use SpecialType::Void.
         std::vector<TypeId> thrownTypes;
+        TypeId externalEnclosingParameter = TypeId::Invalid; // Omitted from source overload resolution.
         bool isVarargs = false;
         bool hasAnnotationDefault = false;
     };

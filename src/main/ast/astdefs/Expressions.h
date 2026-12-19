@@ -272,7 +272,7 @@ namespace javac::ast
     };
 
     // An implicit conversion made explicit by the downgrader.
-    enum class ConversionKind { Primitive, Box, Unbox, CheckCast };
+    enum class ConversionKind { Primitive, Box, Unbox, CheckCast, RequireNonNull };
 
     struct ConversionExpr : Expr
     {

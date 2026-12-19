@@ -130,12 +130,14 @@ namespace javac::semantic
             {
                 parameters.push_back(resolveDescriptorType(parameter, origin->container));
             }
+            TypeId externalEnclosingParameter = TypeId::Invalid;
             if (constructor && !parameters.empty() && requiresEnclosingInstance(owner))
             {
                 if (const DeclaredType* enclosing = std::get_if<DeclaredType>(&queryType(parameters.front()));
                     enclosing && enclosing->declaration == querySymbol(owner).owner)
                 {
                     // The class-file descriptor contains the enclosing instance as a leading parameter.
+                    externalEnclosingParameter = parameters.front();
                     parameters.erase(parameters.begin());
                 }
             }
@@ -157,6 +159,7 @@ namespace javac::semantic
                         : type.kind == TypeDeclarationKind::Annotation ? ExecutableKind::AnnotationElement
                                                                       : ExecutableKind::Method,
                     .returnType = returnType,
+                    .externalEnclosingParameter = externalEnclosingParameter,
                     .isVarargs = bc::hasFlag(method.accessFlags, bc::MethodAccessFlag::VARARGS),
                     .hasAnnotationDefault = file.findAttribute<bc::AnnotationDefaultAttr>(method.attributes) != nullptr
                 }

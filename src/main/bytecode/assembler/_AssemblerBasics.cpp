@@ -75,6 +75,8 @@ namespace javac::bc
     ustr BCAssembler::getDescriptor(const semantic::ExecutableSymbol& executable) const
     {
         ustr descriptor = u"(";
+        if (executable.externalEnclosingParameter != semantic::TypeId::Invalid)
+            descriptor += getDescriptor(executable.externalEnclosingParameter);
         for (const semantic::SymbolId parameter : executable.parameters)
         {
             const auto& variable = semantics.requireVariable(parameter);

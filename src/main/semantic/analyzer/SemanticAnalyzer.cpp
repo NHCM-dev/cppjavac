@@ -781,7 +781,7 @@ namespace javac::semantic
         for (const auto& [module, origin] : stringConcatUnits)
         {
             auto helper = generateStrConcatClass();
-            auto& type = static_cast<ast::ClassDecl&>(*helper.decls.front());
+            auto& type = dynamic_cast<ast::ClassDecl&>(*helper.decls.front());
             // A named module owns its helper in an existing package of that module.
             if (const auto* moduleSymbol = result.findModule(module); moduleSymbol && !querySymbol(module).name.empty())
             {

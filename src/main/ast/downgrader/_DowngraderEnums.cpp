@@ -211,6 +211,7 @@ namespace javac
         auto& subclassSymbol = semantics.symbols.at(subclass);
         std::get<semantic::SourceDeclaration>(subclassSymbol.origin).node = type.get();
         subclassSymbol.modifiers.push_back(FlagType::Final);
+        subclassSymbol.modifiers.push_back(FlagType::Static);
 
         std::vector<TypeId> types;
         for (const auto id : semantics.requireExecutable(target).parameters)

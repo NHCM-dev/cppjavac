@@ -378,12 +378,17 @@ namespace javac
     LoweringResult ASTDowngrader::lower()
     {
         parserResults.merge(semantics.generatedUnits);
+        materializeLocalClasses();
         for (auto& [path, parserResult] : parserResults)
         {
             insertImplicitConstructor(parserResult);
             insertImplicitSuper(parserResult);
             lowerEnums(parserResult);
             insertImplicitVarInit(parserResult);
+        }
+        lowerEnclosingInstances();
+        for (auto& [path, parserResult] : parserResults)
+        {
             enhancedFor(parserResult);
             tryWithResources(parserResult);
             lowerSwitches(parserResult);
@@ -393,6 +398,7 @@ namespace javac
             stringConcat(parserResult);
         }
         alterVarargs();
+        lowerPrivateAccess();
 
         return {smove(parserResults), smove(semantics), targetLevel};
     }

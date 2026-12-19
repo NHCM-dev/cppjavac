@@ -27,6 +27,9 @@ namespace javac
         semantic::SemanticResult semantics;
         const LangLevel targetLevel;
 
+        void materializeLocalClasses();
+        void lowerEnclosingInstances();
+        void lowerPrivateAccess();
         void insertImplicitConstructor(ast::ParserResult& parserResult);
         void insertImplicitSuper(ast::ParserResult& parserResult);
         void insertImplicitVarInit(ast::ParserResult& parserResult);
