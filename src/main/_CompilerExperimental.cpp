@@ -9,6 +9,8 @@
 #include "tool/FileIoTool.h"
 #include "tool/compiler/ASTRenderTool.h"
 #include "tool/compiler/ClassFileRenderTool.h"
+#include "tool/compiler/JavaSourceRenderTool.h"
+#include "tool/compiler/SymbolicASTRenderTool.h"
 #include "tool/compiler/TokenStreamRenderTool.h"
 #include "util/ExceptionUtil.h"
 #include "util/PrintUtil.h"
@@ -19,6 +21,38 @@ namespace javac
     {
         constexpr std::string_view CLASS_FILE = "class-file";
 
+    }
+
+    bool Compiler::inspectExperimental()
+    {
+        jcutils::printWarningCustom("This inspect feature is currently experimental", "inspect");
+        return analyzeSources();
+    }
+
+
+    bool Compiler::symbolicASTExperimental()
+    {
+        jcutils::printWarningCustom("This symbolic AST feature is currently experimental", "symbolic-ast");
+        if (!analyzeSources() || !lower())
+            return false;
+
+        bool hasError = false;
+        const auto& ast = compileRtData->symbolicAST;
+        const auto save = [&](const Path& file, const char* extension, const std::string& output)
+        {
+            const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
+            const Path destination = getWritePath(file, extension);
+            if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size())))
+            {
+                noticeError("Duplicate symbolic AST output path: " + destination.string(), "binding");
+                hasError = true;
+            }
+        };
+        for (const auto& [file, unit] : ast.units)
+            save(file, "sast", SymbolicASTRenderTool::render(file, unit, ast));
+        for (const auto& [file, source] : JavaSourceRenderTool::render(ast))
+            save(file, "sast.java", source);
+        return !hasError;
     }
 
     bool Compiler::classFileExperimental()

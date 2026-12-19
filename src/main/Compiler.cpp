@@ -16,7 +16,6 @@
 #include "ast/parser/Parser.h"
 #include "semantic/analyzer/SemanticAnalyzer.h"
 #include "semantic/binder/SemanticBinder.h"
-#include "tool/compiler/SymbolicASTRenderTool.h"
 #include "tool/EncodingTool.h"
 #include "tool/FileIoTool.h"
 #include "util/ExceptionUtil.h"
@@ -33,7 +32,7 @@ namespace javac
 
     bool Compiler::compile()
     {
-        if (!inspect() || !lower())
+        if (!analyzeSources() || !lower())
         {
             return false;
         }
@@ -46,7 +45,7 @@ namespace javac
         return false;
     }
 
-    bool Compiler::inspect()
+    bool Compiler::analyzeSources()
     {
         return lex() && parse() && analyze();
     }
@@ -276,27 +275,6 @@ namespace javac
         return !hasError;
     }
 
-    bool Compiler::renderSymbolicAST()
-    {
-        if (!inspect() || !lower())
-            return false;
-
-        bool hasError = false;
-        const auto& ast = compileRtData->symbolicAST;
-        for (const auto& [file, unit] : ast.units)
-        {
-            const std::string output = SymbolicASTRenderTool::render(file, unit, ast);
-            const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
-            const Path destination = getWritePath(file, "sast");
-            if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size())))
-            {
-                noticeError("Duplicate symbolic AST output path: " + destination.string(), "binding");
-                hasError = true;
-            }
-        }
-        return !hasError;
-    }
-
     bool Compiler::writeOutput()
     {
         bool error = false;
@@ -447,14 +425,14 @@ namespace javac
                 hasError |= !compile();
                 break;
             }
-            case JavacAction::SymbolicAST:
+            case JavacAction::SymbolicASTExperimental:
             {
-                hasError |= !renderSymbolicAST();
+                hasError |= !symbolicASTExperimental();
                 break;
             }
-            case JavacAction::Inspect:
+            case JavacAction::InspectExperimental:
             {
-                hasError |= !inspect();
+                hasError |= !inspectExperimental();
                 break;
             }
             case JavacAction::Lexer:

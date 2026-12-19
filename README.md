@@ -18,12 +18,16 @@ Current development status of cppjavac
 - [ ] Class File Writer
 - [ ] Extension implementation
 
-Use `--inspect` or `--compile --no-output` to run semantic analysis. For modules,
+Use experimental `--inspect` or `--compile --no-output` to run semantic analysis. For modules,
 use `--inspect --source 9 --module-path <paths>`.
 
-Use `--symbolic-ast` to save the lowered AST with resolved symbols, types,
-invocations, constants, and control-flow targets as `.sast` files. Set the
-destination with `-o <directory>`.
+Use experimental `--symbolic-ast` to save the lowered AST with resolved symbols, types,
+invocations, constants, and control-flow targets as `.sast` files. The companion
+`.sast.java` files show the corresponding lowered code in Java syntax, with
+compiler-generated names translated into Java identifiers. To pass a view to
+`javac`, save it under the public type's name. Compiler-only operations and
+some inferred signatures can require manual adjustments. Set the destination
+with `-o <directory>`.
 
 Run the semantic regression suite with Python 3 and a JDK that supports
 `--release 8` and `--release 9`.

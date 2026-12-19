@@ -15,13 +15,13 @@ namespace javac
     enum class JavacAction : uint8_t
     {
         Compile = 0,
-        Inspect = 1,
-        SymbolicAST = 2,
 
         // Experimental actions
         Lexer = 100,
         Parser = 101,
         ClassFile = 102,
+        InspectExperimental = 103,
+        SymbolicASTExperimental = 104,
     };
 
     struct JavacConfig

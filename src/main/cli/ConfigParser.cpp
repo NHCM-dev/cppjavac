@@ -94,10 +94,10 @@ namespace javac
                     action = JavacAction::Lexer;
                 } else if (symbolicAST)
                 {
-                    action = JavacAction::SymbolicAST;
+                    action = JavacAction::SymbolicASTExperimental;
                 } else if (inspect)
                 {
-                    action = JavacAction::Inspect;
+                    action = JavacAction::InspectExperimental;
                 } else
                 {
                     action = JavacAction::Compile;

@@ -43,14 +43,15 @@ Required options:
 
     -c, --compile                  Compile source files into class files
     -i, --inspect                  Check for errors and warnings without
-                                   generating output
+                                   generating output (experimental)
     -l, --lex                      Test lexer functionality and write tokens
                                    result (experimental)
     -p, --parse                    Test parser functionality and write out
                                    Abstract Syntax Tree result (experimental)
     -b, --class-file               Read .class files and write .classdump
                                    listings (experimental)
-    --symbolic-ast                 Save the resolved AST after lowering as .sast files
+    --symbolic-ast                 Save the resolved AST and a Java source view
+                                   (.sast and .sast.java, experimental)
 
 Options:
 

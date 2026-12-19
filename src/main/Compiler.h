@@ -77,7 +77,7 @@ namespace javac
         JavacConfig& compilerConfig;
 
         bool compile();
-        bool inspect();
+        bool analyzeSources();
 
         bool lex();
         bool lexExperimental();
@@ -88,7 +88,8 @@ namespace javac
         bool analyze();
 
         bool lower();
-        bool renderSymbolicAST();
+        bool inspectExperimental();
+        bool symbolicASTExperimental();
 
         bool classFileExperimental();
 

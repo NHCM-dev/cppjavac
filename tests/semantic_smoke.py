@@ -2442,13 +2442,29 @@ class Test {
             missing.append("no symbolic AST on stdout")
         if not (output / "cppjavac-stringConcat.sast").is_file():
             missing.append("stable string concatenation helper filename")
+        source_view = output / "Test.sast.java"
+        rendered = source_view.read_text(encoding="utf-8") if source_view.is_file() else ""
+        if "return 22;" not in rendered or "cppjavac$lambda" not in rendered or '"中文🌱\\n"' not in rendered:
+            missing.append("Java source view preserves lowered code and Unicode")
+        rebuild = Path(directory) / "rebuild"
+        rebuild.mkdir()
+        java_files = []
+        for view in output.glob("*.sast.java"):
+            source_name = view.name.removesuffix(".sast.java").replace("-", "$")
+            source_path = rebuild / (source_name + ".java")
+            source_path.write_bytes(view.read_bytes())
+            java_files.append(source_path)
+        compiled_view = run(javac, "-Xlint:-options", "-encoding", "UTF-8", "--release", "8", *java_files)
+        if compiled_view.returncode:
+            missing.append("javac accepts the Java source view")
         suppressed = Path(directory) / "suppressed"
         no_output = run(compiler, "--symbolic-ast", "--no-output", "-o", suppressed, path, env=env)
-        if no_output.returncode or (suppressed / "Test.sast").exists() or "CompilationUnit @" in no_output.stdout:
-            missing.append("--no-output suppresses .sast")
+        if (no_output.returncode or (suppressed / "Test.sast").exists()
+                or (suppressed / "Test.sast.java").exists() or "CompilationUnit @" in no_output.stdout):
+            missing.append("--no-output suppresses both outputs")
         if actual.returncode or missing or any(word in tree for word in forbidden):
-            failures.append((name, actual.stdout + actual.stderr + tree + other_tree,
-                             "Missing expectations: " + ", ".join(missing)))
+            failures.append((name, actual.stdout + actual.stderr + tree + other_tree + rendered,
+                             "Missing expectations: " + ", ".join(missing) + "\n" + compiled_view.stderr))
         print(f"{'FAIL' if failures and failures[-1][0] == name else 'PASS'} {name}")
 
     access_cases = (
