@@ -113,6 +113,83 @@ namespace javac
         return result;
     }
 
+    void TypedLoweringWalker::discardAnnotations(const std::vector<ast::Annotation>& annotations)
+    {
+        for (const auto& annotation : annotations)
+            discardConstant(&annotation);
+    }
+
+    void TypedLoweringWalker::discardType(const ast::TypeNode& type)
+    {
+        semantics.writtenTypes.erase(&type);
+        discardAnnotations(type.annotations);
+        for (const auto& dimension : type.dimensions)
+            discardAnnotations(dimension.annotations);
+        if (type.elementType)
+            discardType(*type.elementType);
+        for (const auto& part : type.nameParts)
+        {
+            discardAnnotations(part.annotations);
+            for (const auto& argument : part.typeArguments)
+            {
+                discardAnnotations(argument.annotations);
+                if (argument.type)
+                    discardType(*argument.type);
+            }
+        }
+    }
+
+    void TypedLoweringWalker::discardConstant(const ast::Expr* value)
+    {
+        if (!value)
+            return;
+        if (const auto* binary = dynamic_cast<const ast::BinaryExpr*>(value))
+        {
+            discardConstant(binary->left.get());
+            discardConstant(binary->right.get());
+        } else if (const auto* conditional = dynamic_cast<const ast::ConditionalExpr*>(value))
+        {
+            discardConstant(conditional->condition.get());
+            discardConstant(conditional->whenTrue.get());
+            discardConstant(conditional->whenFalse.get());
+        } else if (const auto* conversion = dynamic_cast<const ast::ConversionExpr*>(value))
+        {
+            discardConstant(conversion->value.get());
+        } else if (const auto* cast = dynamic_cast<const ast::CastExpr*>(value))
+        {
+            discardType(cast->castType);
+            for (const auto& bound : cast->additionalBounds)
+                discardType(bound);
+            discardConstant(cast->value.get());
+        } else if (const auto* member = dynamic_cast<const ast::MemberAccessExpr*>(value))
+        {
+            discardConstant(member->receiver.get());
+        } else if (const auto* paren = dynamic_cast<const ast::ParenExpr*>(value))
+        {
+            discardConstant(paren->expression.get());
+        } else if (const auto* unary = dynamic_cast<const ast::UnaryExpr*>(value))
+        {
+            discardConstant(unary->operand.get());
+        } else if (const auto* literal = dynamic_cast<const ast::ClassLiteralExpr*>(value))
+        {
+            discardType(literal->type);
+        } else if (const auto* annotation = dynamic_cast<const ast::Annotation*>(value))
+        {
+            for (const auto& argument : annotation->arguments)
+            {
+                semantics.references.erase(&argument);
+                discardConstant(argument.value.get());
+            }
+        } else if (const auto* initializer = dynamic_cast<const ast::ArrayInitializerExpr*>(value))
+        {
+            for (const auto& element : initializer->elements)
+                discardConstant(element.get());
+        }
+        semantics.expressions.erase(value);
+        semantics.references.erase(value);
+        semantics.lookupContexts.erase(value);
+    }
+
     semantic::InvocationInfo TypedLoweringWalker::runtimeMethod(ustr_view owner, const ustr& name, std::size_t arity)
     {
         const auto ownerId = semantics.classes.at(ustr(owner));

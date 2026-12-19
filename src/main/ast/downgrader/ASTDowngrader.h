@@ -7,10 +7,13 @@
 #include <map>
 
 #include "main/ast/parser/Parser.h"
+#include "main/bytecode/defs/ClassFileDef.h"
 #include "main/semantic/semanticdefs/SemanticResult.h"
 
 namespace javac
 {
+    ast::CompilationUnit generateStrConcatClass();
+
     struct LoweringResult
     {
         std::map<Path, ast::ParserResult> parserResults;
@@ -30,6 +33,7 @@ namespace javac
 
         void castAndBoxNumbers(ast::ParserResult& parserResult);
         void promoteOperatorOperands(ast::ParserResult& parserResult);
+        void stringConcat(ast::ParserResult& parserResult);
         void enhancedFor(ast::ParserResult& parserResult);
         void tryWithResources(ast::ParserResult& parserResult);
         void lowerSwitches(ast::ParserResult& parserResult);

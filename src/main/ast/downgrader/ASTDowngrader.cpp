@@ -377,6 +377,7 @@ namespace javac
 
     LoweringResult ASTDowngrader::lower()
     {
+        parserResults.merge(semantics.generatedUnits);
         for (auto& [path, parserResult] : parserResults)
         {
             insertImplicitConstructor(parserResult);
@@ -389,6 +390,7 @@ namespace javac
             lowerAssertions(parserResult);
             castAndBoxNumbers(parserResult);
             promoteOperatorOperands(parserResult);
+            stringConcat(parserResult);
         }
         alterVarargs();
 

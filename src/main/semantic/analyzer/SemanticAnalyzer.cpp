@@ -3,6 +3,7 @@
 //
 
 #include "SemanticAnalyzer.h"
+#include "main/ast/downgrader/ASTDowngrader.h"
 
 #include <functional>
 #include <stdexcept>
@@ -775,10 +776,56 @@ namespace javac::semantic
         }
     }
 
+    void SemanticAnalyzer::prepareStringConcatClasses()
+    {
+        for (const auto& [module, origin] : stringConcatUnits)
+        {
+            auto helper = generateStrConcatClass();
+            auto& type = static_cast<ast::ClassDecl&>(*helper.decls.front());
+            // A named module owns its helper in an existing package of that module.
+            if (const auto* moduleSymbol = result.findModule(module); moduleSymbol && !querySymbol(module).name.empty())
+            {
+                const auto& package = result.requirePackage(querySourceUnit(origin).package);
+                helper.packageDecl->name = package.qualifiedName;
+            }
+            const ustr prefix = helper.packageDecl->name.empty() ? u"" : helper.packageDecl->name + u'.';
+            Path file(type.name + u".java");
+            while (sourceTypesByBinaryName.contains(prefix + type.name) || parserResults.contains(file)
+                || result.generatedUnits.contains(file))
+            {
+                type.name += u'$';
+                file = Path(type.name + u".java");
+            }
+
+            auto& parsed = result.generatedUnits.try_emplace(file).first->second;
+            parsed.compilationUnit = smove(helper);
+            const auto unitId = addSourceUnit(SourceUnit{.file = file, .tree = &parsed.compilationUnit, .module = module});
+            readPackages(unitId);
+            auto& unit = querySourceUnit(unitId);
+            unit.scope = addScope(ScopeRecord{
+                .kind = ScopeKind::CompilationUnit, .parent = result.requirePackage(unit.package).memberScope
+            });
+            result.introducedScopes.emplace(unit.tree, unit.scope);
+            readTopLevelTypes(unitId);
+            readTypeHeaders(unitId);
+            readFields(unitId);
+            readMethods(unitId);
+            analyzeBodies(unitId);
+            checkDefiniteAssignment(unitId);
+
+            const auto& method = *type.members.front();
+            result.stringConcatMethods.emplace(module, result.requireDeclarationId(method));
+            const auto string = resolveTypeSymbol(JAVA_LANG_STRING, unitId);
+            if (string != SymbolId::Invalid)
+                loadExternalMembers(string);
+        }
+    }
+
     SemanticResult SemanticAnalyzer::analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback)
     {
         result = {};
         sourceTypesByBinaryName.clear();
+        stringConcatUnits.clear();
         externalTypes.clear();
         startedTypeHeaders.clear();
         loadedExternalMembers.clear();
@@ -871,11 +918,13 @@ namespace javac::semantic
             checkDefiniteAssignment(unitId);
             reportErrors();
         }
+        if (result.errors.empty())
+            prepareStringConcatClasses();
         checkTypeAnnotations();
         checkWrittenTypeArguments();
 
         reportErrors();
 
-        return result;
+        return smove(result);
     }
 } // javac

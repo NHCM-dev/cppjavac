@@ -10,7 +10,7 @@ namespace javac
     public:
         explicit TryWithResourcesLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
 
-    private:
+    protected:
         using ScopeId = semantic::ScopeId;
         using SymbolId = semantic::SymbolId;
 

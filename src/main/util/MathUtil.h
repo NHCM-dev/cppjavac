@@ -9,6 +9,8 @@
 #include <string_view>
 
 #include "main/core/def/UnicodeString.h"
+#include <string>
+#include <random>
 
 namespace jcutils
 {
@@ -26,6 +28,8 @@ namespace jcutils
     [[nodiscard]] bool isFloat(ustr_view str);
 
     [[nodiscard]] uint64_t getMSTime();
+
+    ustr randomAscii(size_t length);
 
 } // jcutils
 

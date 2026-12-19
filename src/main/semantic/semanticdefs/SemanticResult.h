@@ -6,11 +6,13 @@
 #define CPPJAVAC_SEMANTICRESULT_H
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <unordered_map>
 #include <variant>
 #include <vector>
 
+#include "main/ast/parser/Parser.h"
 #include "ScopeDef.h"
 #include "SemanticLookup.h"
 
@@ -178,6 +180,8 @@ namespace javac::semantic
         TypeTable types;
         ScopeTable scopes;
         std::unordered_map<SourceUnitId, SourceUnit> sourceUnits;
+        std::map<Path, ast::ParserResult> generatedUnits;
+        std::unordered_map<SymbolId, SymbolId> stringConcatMethods; // Module to generated helper method.
 
         std::unordered_map<ustr, SymbolId> packages;
         // Class canonical name to its declaration symbol.

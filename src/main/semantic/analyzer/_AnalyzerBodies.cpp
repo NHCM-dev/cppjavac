@@ -348,6 +348,23 @@ namespace javac::semantic
             if (result.errors.size() == errorsBefore)
             {
                 result.expressions[input].type = type;
+                if (isType(type, JAVA_LANG_STRING))
+                {
+                    if (const auto* add = dynamic_cast<const ast::ArithmeticExpr*>(input);
+                        add && add->op == ast::ArithmeticOp::Add)
+                    {
+                        auto constant = evalConstantValue(input, sourceUnitId, scopeId);
+                        if (constant && std::holds_alternative<ustr>(*constant))
+                            result.expressions[input].constantValue = smove(constant);
+                        else
+                            stringConcatUnits.try_emplace(querySourceUnit(sourceUnitId).module, sourceUnitId);
+                    }
+                    else if (const auto* assign = dynamic_cast<const ast::AssignExpr*>(input);
+                        assign && assign->op == ast::AssignOp::PlusAssign)
+                    {
+                        stringConcatUnits.try_emplace(querySourceUnit(sourceUnitId).module, sourceUnitId);
+                    }
+                }
             }
             else
             {

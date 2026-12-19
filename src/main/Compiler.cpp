@@ -148,7 +148,7 @@ namespace javac
         {
             const std::string message = error.message(result);
             const auto unit = result.sourceUnits.find(error.unit);
-            if (unit == result.sourceUnits.end())
+            if (unit == result.sourceUnits.end() || !compileRtData->sourceCodes.contains(unit->second.file))
             {
                 noticeError(message, SEMANTIC);
                 return;

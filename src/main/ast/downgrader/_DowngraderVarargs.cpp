@@ -5,14 +5,15 @@ namespace javac
 {
     class VarargsLowering : public TypedLoweringWalker
     {
+    public:
+        explicit VarargsLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
+
+    protected:
         void arguments(const ast::ASTNode& call, std::vector<uptr<ast::Expr>>& args) override;
         void parameters(const std::vector<uptr<ast::ParameterDecl>>& parameters) override;
         void declaration(ast::Decl& node) override;
         void packVarargs(const ast::ASTNode& call, std::vector<uptr<ast::Expr>>& args);
         void arrayRecordComponents(ast::RecordDecl& record);
-
-    public:
-        explicit VarargsLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
     };
 
     void VarargsLowering::arguments(const ast::ASTNode& call, std::vector<uptr<ast::Expr>>& args)

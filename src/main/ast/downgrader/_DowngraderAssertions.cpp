@@ -12,7 +12,7 @@ namespace javac
     public:
         explicit AssertionLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
 
-    private:
+    protected:
         using SymbolId = semantic::SymbolId;
 
         struct Owner

@@ -10,7 +10,7 @@ namespace javac
     public:
         explicit EnhancedForLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
 
-    private:
+    protected:
         void rewriteStatement(uptr<ast::Statement>& node) override;
         uptr<ast::Expr> arrayLoop(ast::ForStatement& loop, semantic::ScopeId scope, semantic::SymbolId array, TypeId element);
         uptr<ast::Expr> iterableLoop(ast::ForStatement& loop, semantic::ScopeId scope,

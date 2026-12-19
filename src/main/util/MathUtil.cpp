@@ -173,4 +173,24 @@ namespace jcutils
             std::chrono::system_clock::now().time_since_epoch()
             ).count();
     }
+
+    ustr randomAscii(size_t length)
+    {
+        static constexpr char16_t charset[] =
+            u"0123456789"
+            u"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            u"abcdefghijklmnopqrstuvwxyz";
+
+        static std::mt19937 rng(std::random_device{}());
+        static std::uniform_int_distribution<size_t> dist(
+            0, sizeof(charset) - 2
+        );
+
+        ustr result(length, '\0');
+
+        for (char16_t& c : result)
+            c = charset[dist(rng)];
+
+        return result;
+    }
 } // jcutils

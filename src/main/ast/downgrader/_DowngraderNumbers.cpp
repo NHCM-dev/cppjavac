@@ -13,7 +13,7 @@ namespace javac
         NumberConversionLowering(semantic::SemanticResult& semantics, Phase phase)
             : TypedLoweringWalker(semantics), phase(phase) {}
 
-    private:
+    protected:
         const Phase phase;
         TypeId returnType = TypeId::Invalid;
         TypeId yieldType = TypeId::Invalid;

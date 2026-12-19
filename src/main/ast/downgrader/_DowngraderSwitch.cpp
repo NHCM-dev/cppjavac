@@ -11,7 +11,7 @@ namespace javac
     public:
         explicit SwitchLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
 
-    private:
+    protected:
         using ScopeId = semantic::ScopeId;
         using SymbolId = semantic::SymbolId;
 
@@ -24,9 +24,6 @@ namespace javac
         void rewriteStatement(uptr<ast::Statement>& node) override;
         void lowerTextSwitch(uptr<ast::Statement>& node, ast::SwitchStatement& selection, bool enumeration);
         std::vector<Match> replaceLabels(ast::SwitchStatement& selection, bool enumeration);
-        void discardType(const ast::TypeNode& type);
-        void discardAnnotations(const std::vector<ast::Annotation>& annotations);
-        void discardConstant(const ast::Expr* value);
         uptr<ast::IntExpr> integer(jint value);
         uptr<ast::Statement> matchChain(const std::vector<Match>& matches, SymbolId text, SymbolId branch,
             const semantic::InvocationInfo& equals);
@@ -42,80 +39,6 @@ namespace javac
             .type = internType(PrimitiveType::Int), .constantValue = value
         });
         return result;
-    }
-
-    void SwitchLowering::discardAnnotations(const std::vector<ast::Annotation>& annotations)
-    {
-        for (const auto& annotation : annotations)
-            discardConstant(&annotation);
-    }
-
-    void SwitchLowering::discardType(const ast::TypeNode& type)
-    {
-        semantics.writtenTypes.erase(&type);
-        discardAnnotations(type.annotations);
-        for (const auto& dimension : type.dimensions)
-            discardAnnotations(dimension.annotations);
-        if (type.elementType)
-            discardType(*type.elementType);
-        for (const auto& part : type.nameParts)
-        {
-            discardAnnotations(part.annotations);
-            for (const auto& argument : part.typeArguments)
-            {
-                discardAnnotations(argument.annotations);
-                if (argument.type)
-                    discardType(*argument.type);
-            }
-        }
-    }
-
-    void SwitchLowering::discardConstant(const ast::Expr* value)
-    {
-        if (!value)
-            return;
-        if (const auto* binary = dynamic_cast<const ast::BinaryExpr*>(value))
-        {
-            discardConstant(binary->left.get());
-            discardConstant(binary->right.get());
-        } else if (const auto* conditional = dynamic_cast<const ast::ConditionalExpr*>(value))
-        {
-            discardConstant(conditional->condition.get());
-            discardConstant(conditional->whenTrue.get());
-            discardConstant(conditional->whenFalse.get());
-        } else if (const auto* cast = dynamic_cast<const ast::CastExpr*>(value))
-        {
-            discardType(cast->castType);
-            for (const auto& bound : cast->additionalBounds)
-                discardType(bound);
-            discardConstant(cast->value.get());
-        } else if (const auto* member = dynamic_cast<const ast::MemberAccessExpr*>(value))
-        {
-            discardConstant(member->receiver.get());
-        } else if (const auto* paren = dynamic_cast<const ast::ParenExpr*>(value))
-        {
-            discardConstant(paren->expression.get());
-        } else if (const auto* unary = dynamic_cast<const ast::UnaryExpr*>(value))
-        {
-            discardConstant(unary->operand.get());
-        } else if (const auto* literal = dynamic_cast<const ast::ClassLiteralExpr*>(value))
-        {
-            discardType(literal->type);
-        } else if (const auto* annotation = dynamic_cast<const ast::Annotation*>(value))
-        {
-            for (const auto& argument : annotation->arguments)
-            {
-                semantics.references.erase(&argument);
-                discardConstant(argument.value.get());
-            }
-        } else if (const auto* initializer = dynamic_cast<const ast::ArrayInitializerExpr*>(value))
-        {
-            for (const auto& element : initializer->elements)
-                discardConstant(element.get());
-        }
-        semantics.expressions.erase(value);
-        semantics.references.erase(value);
-        semantics.lookupContexts.erase(value);
     }
 
     std::vector<SwitchLowering::Match> SwitchLowering::replaceLabels(ast::SwitchStatement& selection, bool enumeration)
