@@ -5,7 +5,7 @@
 #include "BCAssembler.h"
 
 #include "ClassFileGenerator.h"
-#include "InstAssembler.h"
+#include "inst/InstAssembler.h"
 #include <algorithm>
 #include "main/util/DataUtil.h"
 #include <stdexcept>

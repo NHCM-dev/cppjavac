@@ -10,7 +10,7 @@
 #include <unordered_map>
 
 #include "main/bytecode/defs/BytecodeDef.h"
-#include "../../semantic/semanticdefs/SymbolicAST.h"
+#include "../../../semantic/semanticdefs/SymbolicAST.h"
 #include "main/tool/HexGenerator.h"
 
 namespace javac::bc
@@ -88,12 +88,15 @@ namespace javac::bc
 
         void pushThis();
         void pushInt(jint value);
-
-
+        uint16_t pushArguments(std::span<const uptr<symbolic::Expr>> arguments,
+            const semantic::ExecutableSymbol& executable, uint16_t consumed);
 
 
 
         void processVarDecl(const symbolic::VariableDecl& declaration);
+
+
+        void processReturnStatement(const symbolic::ReturnStatement& stmt);
         void processExprStatement(const symbolic::ExprStatement& statement);
         void processConstructorCallStatement(const symbolic::ConstructorCallStatement& statement);
 
@@ -136,8 +139,7 @@ namespace javac::bc
         void pushOrProcessCallExpr(const symbolic::CallExpr& call);
 
         bool processBlock(const symbolic::BlockStatement& block, semantic::TypeId returnType);
-        uint16_t pushArguments(std::span<const uptr<symbolic::Expr>> arguments, const semantic::ExecutableSymbol& executable,
-            uint16_t consumed);
+
     };
 }
 
