@@ -28,10 +28,12 @@ namespace javac::bc
             assembler.allocateLocal(parameter);
         }
 
-        assembler.processBlock(*method.body);
-        if (!isVoid(executable.returnType))
-            throw std::logic_error("Generating a value return is not implemented");
-        assembler.emit(Opcode::RETURN);
+        if (!assembler.processBlock(*method.body, executable.returnType))
+        {
+            if (!isVoid(executable.returnType))
+                throw std::logic_error("Non-void method reached the end of its body");
+            assembler.emit(Opcode::RETURN);
+        }
 
         return generator.makeCodeAttribute(
             assembler.maxStack,

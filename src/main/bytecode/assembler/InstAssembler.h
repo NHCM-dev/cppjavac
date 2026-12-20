@@ -30,11 +30,24 @@ namespace javac::bc
             ValueKind kind;
         };
 
+        struct AssignmentTarget
+        {
+            semantic::SymbolId local = semantic::SymbolId::Invalid;
+            Opcode load = Opcode::NOP;
+            Opcode store = Opcode::NOP;
+            uint16_t fieldRef = 0;
+            uint16_t addressSlots = 0;
+            ValueKind kind = ValueKind::Int;
+            const symbolic::Symbol* readAccessor = nullptr;
+            const symbolic::Symbol* writeAccessor = nullptr;
+        };
+
         BCAssembler& assembler;
         ClassFileGenerator& generator;
 
         HexGenerator hexGen;
         std::unordered_map<semantic::SymbolId, Local> locals;
+        std::unordered_map<symbolic::NodeId, Local> updateValues;
         uint16_t stackDepth = 0;
         uint16_t maxStack = 0;
         uint16_t maxLocals = 0;
@@ -47,6 +60,7 @@ namespace javac::bc
         [[nodiscard]] static ValueKind valueKind(PrimitiveType type);
         [[nodiscard]] static uint16_t slotWidth(ValueKind kind) noexcept;
         void allocateLocal(semantic::SymbolId symbol);
+        [[nodiscard]] Local reserveLocal(ValueKind kind);
         [[nodiscard]] const Local& local(semantic::SymbolId symbol) const;
         void loadLocal(semantic::SymbolId symbol);
         void storeLocal(semantic::SymbolId symbol);
@@ -85,10 +99,18 @@ namespace javac::bc
 
         void pushOrProcessExpr(const symbolic::Expr& expression);
 
+        void processAssignExpr(const symbolic::AssignExpr& expr);
+        void processUpdateExpr(const symbolic::UpdateExpr& expr);
+        [[nodiscard]] AssignmentTarget prepareAssignmentTarget(const symbolic::Expr& expression);
+        void readAssignmentTarget(const AssignmentTarget& target);
+        void writeAssignmentTarget(const AssignmentTarget& target, bool keepResult);
+        void emitFieldAccessor(const symbolic::Symbol& accessor, uint16_t popped, uint16_t pushed);
+
         void pushArithmeticExpr(const symbolic::ArithmeticExpr& expr);
         void pushUnaryExpr(const symbolic::UnaryExpr& expr);
         void pushBitwiseExpr(const symbolic::BitwiseExpr& expr);
         void pushShiftExpr(const symbolic::ShiftExpr& expr);
+
         void pushArrayLength(const symbolic::ArrayLength& expr);
         void pushArrayAccessExpr(const symbolic::ArrayAccessExpr& expr);
         void pushNewArrayExpr(const symbolic::NewArrayExpr& expr);
@@ -97,6 +119,7 @@ namespace javac::bc
 
         void pushNameExpr(const symbolic::NameExpr& nameExpr);
         void pushMemberAccessExpr(const symbolic::MemberAccessExpr& memberExpr);
+
         void pushNumber(const symbolic::Expr& expr);
 
         void pushConversionExpr(const symbolic::ConversionExpr& conversion);
@@ -110,7 +133,7 @@ namespace javac::bc
 
         void pushOrProcessCallExpr(const symbolic::CallExpr& call);
 
-        void processBlock(const symbolic::BlockStatement& block);
+        bool processBlock(const symbolic::BlockStatement& block, semantic::TypeId returnType);
         uint16_t pushArguments(std::span<const uptr<symbolic::Expr>> arguments, const semantic::ExecutableSymbol& executable,
             uint16_t consumed);
     };

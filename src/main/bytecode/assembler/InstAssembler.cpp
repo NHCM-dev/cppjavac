@@ -51,18 +51,23 @@ namespace javac::bc
 
     void InstAssembler::allocateLocal(semantic::SymbolId symbol)
     {
-        const auto& variable = assembler.requireVariable(symbol);
-        const ValueKind kind = valueKind(variable.type);
-        const uint16_t width = slotWidth(kind);
+        if (locals.contains(symbol))
+        {
+            throw std::logic_error("Local variable already has a slot");
+        }
+        locals.emplace(symbol, reserveLocal(valueKind(assembler.requireVariable(symbol).type)));
+    }
+
+    InstAssembler::Local InstAssembler::reserveLocal(ValueKind kind)
+    {
+        const auto width = slotWidth(kind);
         if (width > std::numeric_limits<uint16_t>::max() - maxLocals)
         {
             throw std::length_error("Method exceeds JVM local slot limit");
         }
-        if (!locals.try_emplace(symbol, Local{maxLocals, kind}).second)
-        {
-            throw std::logic_error("Local variable already has a slot");
-        }
+        const Local result{maxLocals, kind};
         maxLocals += width;
+        return result;
     }
 
     const InstAssembler::Local& InstAssembler::local(semantic::SymbolId symbol) const
@@ -324,6 +329,24 @@ namespace javac::bc
         {
             return pushArrayInitializerExpr(*initializer, initializer->type);
         }
+        if (const auto* assign = dynamic_cast<const symbolic::AssignExpr*>(&value))
+        {
+            return processAssignExpr(*assign);
+        }
+
+        if (const auto* update = dynamic_cast<const symbolic::UpdateExpr*>(&value))
+        {
+            return processUpdateExpr(*update);
+        }
+        if (const auto* oldValue = dynamic_cast<const symbolic::UpdateValueExpr*>(&value))
+        {
+            const auto found = updateValues.find(oldValue->updateTarget);
+            if (found == updateValues.end())
+            {
+                throw std::logic_error("Update value has no active assignment target");
+            }
+            return emitLocalAccess(found->second, false);
+        }
 
         pushNumber(value);
     }
@@ -381,6 +404,177 @@ namespace javac::bc
             }
             throw std::logic_error("Unsupported array component type");
         }
+    }
+
+    void InstAssembler::processAssignExpr(const symbolic::AssignExpr& expr)
+    {
+        if (expr.op != ast::AssignOp::Assign)
+        {
+            throw std::logic_error("Compound assignment must be lowered before bytecode generation");
+        }
+
+        const auto target = prepareAssignmentTarget(*expr.left);
+        pushOrProcessExpr(*expr.right);
+        writeAssignmentTarget(target, true);
+    }
+
+    void InstAssembler::processUpdateExpr(const symbolic::UpdateExpr& expr)
+    {
+        const auto target = prepareAssignmentTarget(*expr.target);
+        if (target.addressSlots != 0)
+        {
+            // Keep the receiver or array/index pair below the copy consumed by the read.
+            emit(target.addressSlots == 2 ? Opcode::DUP2 : Opcode::DUP,
+                target.addressSlots, 2 * target.addressSlots);
+        }
+        readAssignmentTarget(target);
+
+        // The lowered RHS may itself contain updates. Each old value has its own slot.
+        const auto oldValue = reserveLocal(target.kind);
+        emitLocalAccess(oldValue, true);
+        if (!updateValues.emplace(expr.id, oldValue).second)
+        {
+            throw std::logic_error("Duplicate active update expression");
+        }
+        pushOrProcessExpr(*expr.value);
+        updateValues.erase(expr.id);
+
+        writeAssignmentTarget(target, !expr.returnOldValue);
+        if (expr.returnOldValue)
+        {
+            emitLocalAccess(oldValue, false);
+        }
+    }
+
+    InstAssembler::AssignmentTarget InstAssembler::prepareAssignmentTarget(const symbolic::Expr& expression)
+    {
+        const auto& target = BCAssembler::unparenthesized(expression);
+        if (const auto* array = dynamic_cast<const symbolic::ArrayAccessExpr*>(&target))
+        {
+            const auto component = std::get<semantic::ArrayType>(assembler.requireType(array->arrayExpr->type)).component;
+            const auto instructions = arrayInstructions(assembler.requireType(component));
+            pushOrProcessExpr(*array->arrayExpr);
+            pushOrProcessExpr(*array->indexExpr);
+            return {.load = instructions.load, .store = instructions.store, .addressSlots = 2, .kind = valueKind(component)};
+        }
+
+        const auto* reference = dynamic_cast<const symbolic::ValueReferenceExpr*>(&target);
+        if (!reference || !reference->reference)
+        {
+            throw std::logic_error("Unsupported assignment target in symbolic AST");
+        }
+        const auto& symbol = *reference->reference;
+        const auto& variable = std::get<semantic::VariableSymbol>(symbol.data);
+        const auto kind = valueKind(variable.type);
+        const auto* member = dynamic_cast<const symbolic::MemberAccessExpr*>(&target);
+        if (!member && variable.kind != semantic::VariableKind::Field
+            && variable.kind != semantic::VariableKind::RecordComponent
+            && variable.kind != semantic::VariableKind::EnumConstant)
+        {
+            return {.local = symbol.id, .kind = kind};
+        }
+
+        const bool isStatic = variable.kind == semantic::VariableKind::EnumConstant
+            || jcutils::contains(symbol.modifiers, FlagType::Static);
+        if (member)
+        {
+            const auto& receiver = BCAssembler::unparenthesized(*member->receiver);
+            if (dynamic_cast<const symbolic::TypeReference*>(&receiver))
+            {
+                if (!isStatic)
+                {
+                    throw std::logic_error("Instance field assignment requires an object receiver");
+                }
+            }
+            else
+            {
+                if (dynamic_cast<const symbolic::SuperExpr*>(&receiver))
+                {
+                    pushThis();
+                }
+                else
+                {
+                    pushOrProcessExpr(receiver);
+                }
+                if (isStatic)
+                {
+                    emit(Opcode::POP, 1, 0);
+                }
+            }
+        }
+        else if (!isStatic)
+        {
+            pushThis();
+        }
+
+        const auto& owner = assembler.requireTypeSymbol(symbol.owner);
+        const uint16_t fieldRef = generator.addFieldRef(
+            BCAssembler::internalClassName(owner), symbol.name, assembler.getDescriptor(variable.type));
+        return {.load = isStatic ? Opcode::GETSTATIC : Opcode::GETFIELD,
+            .store = isStatic ? Opcode::PUTSTATIC : Opcode::PUTFIELD, .fieldRef = fieldRef,
+            .addressSlots = static_cast<uint16_t>(isStatic ? 0 : 1), .kind = kind,
+            .readAccessor = reference->readAccessor, .writeAccessor = reference->writeAccessor};
+    }
+
+    void InstAssembler::readAssignmentTarget(const AssignmentTarget& target)
+    {
+        const auto width = slotWidth(target.kind);
+        if (target.local != semantic::SymbolId::Invalid)
+        {
+            return loadLocal(target.local);
+        }
+        if (target.readAccessor)
+        {
+            return emitFieldAccessor(*target.readAccessor, target.addressSlots, width);
+        }
+        if (target.fieldRef)
+        {
+            return emitU2(target.load, target.addressSlots, width, target.fieldRef);
+        }
+        emit(target.load, target.addressSlots, width);
+    }
+
+    void InstAssembler::writeAssignmentTarget(const AssignmentTarget& target, bool keepResult)
+    {
+        const auto width = slotWidth(target.kind);
+        const auto consumed = static_cast<uint16_t>(target.addressSlots + width);
+        if (target.writeAccessor)
+        {
+            // The lowered setter returns the assigned value.
+            emitFieldAccessor(*target.writeAccessor, consumed, width);
+            if (!keepResult)
+            {
+                emit(width == 2 ? Opcode::POP2 : Opcode::POP, width);
+            }
+            return;
+        }
+
+        if (keepResult)
+        {
+            const Opcode duplicate[] = {Opcode::DUP, Opcode::DUP_X1, Opcode::DUP_X2};
+            const Opcode duplicateWide[] = {Opcode::DUP2, Opcode::DUP2_X1, Opcode::DUP2_X2};
+            emit((width == 2 ? duplicateWide : duplicate)[target.addressSlots], consumed, consumed + width);
+        }
+        if (target.local != semantic::SymbolId::Invalid)
+        {
+            return storeLocal(target.local);
+        }
+        if (target.fieldRef)
+        {
+            return emitU2(target.store, consumed, 0, target.fieldRef);
+        }
+        emit(target.store, consumed, 0);
+    }
+
+    void InstAssembler::emitFieldAccessor(const symbolic::Symbol& accessor, uint16_t popped, uint16_t pushed)
+    {
+        const auto& method = std::get<semantic::ExecutableSymbol>(accessor.data);
+        const auto& owner = assembler.requireTypeSymbol(accessor.owner);
+        const bool isInterface = owner.kind == semantic::TypeDeclarationKind::Interface
+            || owner.kind == semantic::TypeDeclarationKind::Annotation;
+        const uint16_t methodRef = generator.addMethodRef(
+            BCAssembler::internalClassName(owner), accessor.name, assembler.getDescriptor(method), isInterface);
+        emitU2(Opcode::INVOKESTATIC, popped, pushed, methodRef);
     }
 
     void InstAssembler::pushArrayLength(const symbolic::ArrayLength& expr)
@@ -642,39 +836,34 @@ namespace javac::bc
 
     void InstAssembler::pushNameExpr(const symbolic::NameExpr& nameExpr)
     {
-        if (nameExpr.reference)
+        auto var = std::get<semantic::VariableSymbol>(nameExpr.reference->data);
+        switch (var.kind)
         {
-            if (const auto* var = std::get_if<semantic::VariableSymbol>(&nameExpr.reference->data))
+            case semantic::VariableKind::Field:
+            case semantic::VariableKind::EnumConstant:
+            case semantic::VariableKind::RecordComponent:
             {
-                switch (var->kind)
+                const auto& field = *nameExpr.reference;
+                const auto& owner = assembler.requireTypeSymbol(field.owner);
+                uint16_t fieldRef = generator.addFieldRef(
+                    BCAssembler::internalClassName(owner),
+                    field.name,
+                    assembler.getDescriptor(var.type));
+                uint16_t width = slotWidth(valueKind(var.type));
+                if (var.kind == semantic::VariableKind::EnumConstant
+                    || jcutils::contains(field.modifiers, FlagType::Static))
                 {
-                    case semantic::VariableKind::Field:
-                    case semantic::VariableKind::EnumConstant:
-                    case semantic::VariableKind::RecordComponent:
-                    {
-                        const auto& field = *nameExpr.reference;
-                        const auto& owner = assembler.requireTypeSymbol(field.owner);
-                        uint16_t fieldRef = generator.addFieldRef(
-                            BCAssembler::internalClassName(owner),
-                            field.name,
-                            assembler.getDescriptor(var->type));
-                        uint16_t width = slotWidth(valueKind(var->type));
-                        if (var->kind == semantic::VariableKind::EnumConstant
-                            || jcutils::contains(field.modifiers, FlagType::Static))
-                        {
-                            emitU2(Opcode::GETSTATIC, 0, width, fieldRef);
-                        }
-                        else
-                        {
-                            pushThis();
-                            emitU2(Opcode::GETFIELD, 1, width, fieldRef);
-                        }
-                        return;
-                    }
-                    default:
-                        return loadLocal(nameExpr.reference->id);
+                    emitU2(Opcode::GETSTATIC, 0, width, fieldRef);
                 }
+                else
+                {
+                    pushThis();
+                    emitU2(Opcode::GETFIELD, 1, width, fieldRef);
+                }
+                return;
             }
+            default:
+                return loadLocal(nameExpr.reference->id);
         }
     }
 
@@ -1038,7 +1227,7 @@ namespace javac::bc
         }
     }
 
-    void InstAssembler::processBlock(const symbolic::BlockStatement& block)
+    bool InstAssembler::processBlock(const symbolic::BlockStatement& block, semantic::TypeId returnType)
     {
         for (const auto& statement : block.statements)
         {
@@ -1049,12 +1238,19 @@ namespace javac::bc
             }
             if (const auto* nested = dynamic_cast<const symbolic::BlockStatement*>(statement.get()))
             {
-                processBlock(*nested);
+                if (processBlock(*nested, returnType))
+                {
+                    return true;
+                }
                 continue;
             }
             if (const auto* local = dynamic_cast<const symbolic::DeclStatement*>(statement.get()))
             {
                 const auto* declaration = dynamic_cast<const symbolic::VariableDecl*>(local->declaration.get());
+                if (!declaration)
+                {
+                    throw std::logic_error("Local declaration bytecode is not implemented");
+                }
                 processVarDecl(*declaration);
                 continue;
             }
@@ -1068,6 +1264,25 @@ namespace javac::bc
                 processConstructorCallStatement(*call);
                 continue;
             }
+            if (const auto* returned = dynamic_cast<const symbolic::ReturnStatement*>(statement.get()))
+            {
+                if (returned->value)
+                {
+                    constexpr Opcode returns[] = {Opcode::IRETURN, Opcode::LRETURN, Opcode::FRETURN,
+                        Opcode::DRETURN, Opcode::ARETURN};
+                    const auto kind = valueKind(returnType);
+                    pushOrProcessExpr(*returned->value);
+                    emit(returns[static_cast<std::size_t>(kind)], slotWidth(kind));
+                }
+                else
+                {
+                    emit(Opcode::RETURN);
+                }
+                return true;
+            }
+            throw std::logic_error("Statement bytecode is not implemented for symbolic node @"
+                + std::to_string(static_cast<std::uint32_t>(statement->id)));
         }
+        return false;
     }
 }
