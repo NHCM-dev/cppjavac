@@ -8,6 +8,7 @@
 #include <bit>
 #include <cmath>
 #include <map>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -256,21 +257,37 @@ namespace javac
         return std::nullopt;
     }
 
+    namespace
+    {
+        constexpr std::pair<const JavaKeyword*, PrimitiveType> primitiveKeywords[] = {
+            {&BOOLEAN, PrimitiveType::Boolean}, {&BYTE, PrimitiveType::Byte},     {&SHORT, PrimitiveType::Short},
+            {&CHAR, PrimitiveType::Char},       {&INT, PrimitiveType::Int},       {&LONG, PrimitiveType::Long},
+            {&FLOAT, PrimitiveType::Float},     {&DOUBLE, PrimitiveType::Double},
+        };
+    }
+
     opt<PrimitiveType> primitiveTypeFromKeyword(const JavaKeyword& keyword)
     {
-        static constexpr std::pair<JavaKeyword, PrimitiveType> types[] = {
-            {BOOLEAN, PrimitiveType::Boolean}, {BYTE, PrimitiveType::Byte},     {SHORT, PrimitiveType::Short},
-            {CHAR, PrimitiveType::Char},       {INT, PrimitiveType::Int},       {LONG, PrimitiveType::Long},
-            {FLOAT, PrimitiveType::Float},     {DOUBLE, PrimitiveType::Double},
-        };
-        for (const auto& [candidate, type] : types)
+        for (const auto& [candidate, type] : primitiveKeywords)
         {
-            if (keyword == candidate)
+            if (keyword == *candidate)
             {
                 return type;
             }
         }
         return std::nullopt;
+    }
+
+    const JavaKeyword& keywordFromPrimitiveType(PrimitiveType type)
+    {
+        for (const auto& [keyword, candidate] : primitiveKeywords)
+        {
+            if (type == candidate)
+            {
+                return *keyword;
+            }
+        }
+        throw std::invalid_argument("Unknown primitive type");
     }
 
     opt<FlagType> flagTypeFromKeyword(const JavaKeyword& keyword)

@@ -277,6 +277,7 @@ namespace javac
     inline constexpr JavaKeyword WHEN{"when", LangLevel::TwentyOne, JavaKeywordKind::Contextual};
 
     [[nodiscard]] opt<PrimitiveType> primitiveTypeFromKeyword(const JavaKeyword& keyword);
+    [[nodiscard]] const JavaKeyword& keywordFromPrimitiveType(PrimitiveType type);
     [[nodiscard]] opt<FlagType> flagTypeFromKeyword(const JavaKeyword& keyword);
 
     // Looks up keywords and fixed literal spellings. The caller checks

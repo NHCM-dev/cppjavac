@@ -11,6 +11,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "main/tool/EncodingTool.h"
 #include "main/util/DataUtil.h"
 
 namespace javac::bc
@@ -27,15 +28,20 @@ namespace javac::bc
         const auto& record = assembler.requireType(type);
         if (const auto* primitive = std::get_if<PrimitiveType>(&record))
         {
-            switch (*primitive)
-            {
-                case PrimitiveType::Long: return ValueKind::Long;
-                case PrimitiveType::Double: return ValueKind::Double;
-                case PrimitiveType::Float: return ValueKind::Float;
-                default: return ValueKind::Int;
-            }
+            return valueKind(*primitive);
         }
         return ValueKind::Reference;
+    }
+
+    InstAssembler::ValueKind InstAssembler::valueKind(PrimitiveType type)
+    {
+        switch (type)
+        {
+            case PrimitiveType::Long: return ValueKind::Long;
+            case PrimitiveType::Double: return ValueKind::Double;
+            case PrimitiveType::Float: return ValueKind::Float;
+            default: return ValueKind::Int;
+        }
     }
 
     uint16_t InstAssembler::slotWidth(ValueKind kind) noexcept
@@ -117,7 +123,7 @@ namespace javac::bc
         maxStack = std::max(maxStack, stackDepth);
     }
 
-    void InstAssembler::emitU2(Opcode opcode, uint16_t operand, uint16_t popped, uint16_t pushed)
+    void InstAssembler::emitU2(Opcode opcode, uint16_t popped, uint16_t pushed, uint16_t operand)
     {
         emit(opcode, popped, pushed, static_cast<uint8_t>(operand >> 8), static_cast<uint8_t>(operand));
     }
@@ -207,7 +213,7 @@ namespace javac::bc
         const uint16_t methodRef = generator.addMethodRef(
             BCAssembler::internalClassName(owner), INIT_METHOD, assembler.getDescriptor(constructor));
         pushThis();
-        emitU2(Opcode::INVOKESPECIAL, methodRef, pushArguments(statement.arguments, constructor, 1), 0);
+        emitU2(Opcode::INVOKESPECIAL, pushArguments(statement.arguments, constructor, 1), 0, methodRef);
     }
 
     void InstAssembler::pushOrProcessExpr(const symbolic::Expr& expression)
@@ -242,6 +248,14 @@ namespace javac::bc
             }
             return emit(Opcode::LDC_W, 0, 1, static_cast<uint8_t>(index));
         }
+        if (const auto* conversion = dynamic_cast<const symbolic::ConversionExpr*>(&value))
+        {
+            return pushConversionExpr(*conversion);
+        }
+        if (const auto* cast = dynamic_cast<const symbolic::CastExpr*>(&value))
+        {
+            return pushCastExpr(*cast);
+        }
 
         pushNumber(value);
     }
@@ -268,12 +282,12 @@ namespace javac::bc
                         if (var->kind == semantic::VariableKind::EnumConstant
                             || jcutils::contains(field.modifiers, FlagType::Static))
                         {
-                            emitU2(Opcode::GETSTATIC, fieldRef, 0, width);
+                            emitU2(Opcode::GETSTATIC, 0, width, fieldRef);
                         }
                         else
                         {
                             pushThis();
-                            emitU2(Opcode::GETFIELD, fieldRef, 1, width);
+                            emitU2(Opcode::GETFIELD, 1, width, fieldRef);
                         }
                     }
                     default:
@@ -321,7 +335,7 @@ namespace javac::bc
                 accessor->name,
                 assembler.getDescriptor(method),
                 isInterface);
-            emitU2(Opcode::INVOKESTATIC, methodRef, isStatic ? 0 : 1, width);
+            emitU2(Opcode::INVOKESTATIC, isStatic ? 0 : 1, width, methodRef);
             return;
         }
 
@@ -332,10 +346,10 @@ namespace javac::bc
             assembler.getDescriptor(var.type));
         if (isStatic)
         {
-            emitU2(Opcode::GETSTATIC, fieldRef, 0, width);
+            emitU2(Opcode::GETSTATIC, 0, width, fieldRef);
         } else
         {
-            emitU2(Opcode::GETFIELD, fieldRef, 1, width);
+            emitU2(Opcode::GETFIELD, 1, width, fieldRef);
         }
     }
 
@@ -366,12 +380,12 @@ namespace javac::bc
                     }
                     if (value >= -32768 && value <= 32767)
                     {
-                        return emitU2(Opcode::SIPUSH, static_cast<uint16_t>(value), 0, 1);
+                        return emitU2(Opcode::SIPUSH, 0, 1, static_cast<uint16_t>(value));
                     }
                     uint16_t index = generator.addInteger(value);
                     if (index > 255)
                     {
-                        return emitU2(Opcode::LDC_W, index, 0, 1);
+                        return emitU2(Opcode::LDC_W, 0, 1, index);
                     }
                     return emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(index));
             }
@@ -420,7 +434,7 @@ namespace javac::bc
             uint16_t index = generator.addFloat(floatN->value);
             if (index > 255)
             {
-                return emitU2(Opcode::LDC_W, index, 0, 1);
+                return emitU2(Opcode::LDC_W, 0, 1, index);
             }
             return emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(index));
         }
@@ -435,7 +449,7 @@ namespace javac::bc
                 return emit(Opcode::DCONST_1, 0, 2);
             }
             uint16_t index = generator.addDouble(doubleN->value);
-            return emitU2(Opcode::LDC2_W, index, 0, 2);
+            return emitU2(Opcode::LDC2_W, 0, 2, index);
         }
 
         if (const auto* longN = dynamic_cast<const symbolic::LongExpr*>(&expr))
@@ -449,8 +463,179 @@ namespace javac::bc
                 return emit(Opcode::LCONST_1, 0, 2);
             }
             uint16_t index = generator.addLong(longN->value);
-            return emitU2(Opcode::LDC2_W, index, 0, 2);
+            return emitU2(Opcode::LDC2_W, 0, 2, index);
         }
+    }
+
+    void InstAssembler::emitPrimitiveConversion(PrimitiveType fromType, PrimitiveType toType)
+    {
+        if (fromType == toType)
+        {
+            return;
+        }
+
+        if (fromType == PrimitiveType::Boolean || toType == PrimitiveType::Boolean)
+        {
+            throw std::logic_error("Cannot convert between boolean and a numeric primitive");
+        }
+
+        const auto fromKind = valueKind(fromType);
+        const auto toKind = valueKind(toType);
+        if (fromKind != toKind)
+        {
+            Opcode opcode;
+            switch (fromKind)
+            {
+                case ValueKind::Int:
+                    if (toKind == ValueKind::Long)
+                        opcode = Opcode::I2L;
+                    else if (toKind == ValueKind::Float)
+                        opcode = Opcode::I2F;
+                    else
+                        opcode = Opcode::I2D;
+                    break;
+                case ValueKind::Long:
+                    if (toKind == ValueKind::Int)
+                        opcode = Opcode::L2I;
+                    else if (toKind == ValueKind::Float)
+                        opcode = Opcode::L2F;
+                    else
+                        opcode = Opcode::L2D;
+                    break;
+                case ValueKind::Float:
+                    if (toKind == ValueKind::Int)
+                        opcode = Opcode::F2I;
+                    else if (toKind == ValueKind::Long)
+                        opcode = Opcode::F2L;
+                    else
+                        opcode = Opcode::F2D;
+                    break;
+                case ValueKind::Double:
+                    if (toKind == ValueKind::Int)
+                        opcode = Opcode::D2I;
+                    else if (toKind == ValueKind::Long)
+                        opcode = Opcode::D2L;
+                    else
+                        opcode = Opcode::D2F;
+                    break;
+                default: return;
+            }
+            emit(opcode, slotWidth(fromKind), slotWidth(toKind));
+        }
+
+        // A JVM int slot also holds byte, short and char. Narrow it after converting to int.
+        switch (toType)
+        {
+            case PrimitiveType::Byte:
+                return emit(Opcode::I2B, 1, 1);
+            case PrimitiveType::Char:
+                return emit(Opcode::I2C, 1, 1);
+            case PrimitiveType::Short:
+                if (fromType != PrimitiveType::Byte)
+                    emit(Opcode::I2S, 1, 1);
+                return;
+            default: return;
+        }
+    }
+
+    void InstAssembler::emitBox(PrimitiveType type, ustr_view className)
+    {
+        const ustr descriptor = u"(" + ustr(1, primitiveDescriptorCode(type)) + u")L" + ustr(className) + u";";
+        const uint16_t methodRef = generator.addMethodRef(className, u"valueOf", descriptor);
+        emitU2(Opcode::INVOKESTATIC, slotWidth(valueKind(type)), 1, methodRef);
+    }
+
+    void InstAssembler::emitUnbox(PrimitiveType type, ustr_view className)
+    {
+        const ustr descriptor = u"()" + ustr(1, primitiveDescriptorCode(type));
+        const auto methodName = std::string(keywordFromPrimitiveType(type).getString()) + "Value";
+        const uint16_t methodRef = generator.addMethodRef(
+            className, EncodingTool::utf8ToUtf16(methodName), descriptor);
+        emitU2(Opcode::INVOKEVIRTUAL, 1, slotWidth(valueKind(type)), methodRef);
+    }
+
+    void InstAssembler::emitCheckCast(ustr_view className)
+    {
+        emitU2(Opcode::CHECKCAST, 1, 1, generator.addClass(className));
+    }
+
+    void InstAssembler::pushConversionExpr(const symbolic::ConversionExpr& conversion)
+    {
+        pushOrProcessExpr(*conversion.value);
+        const auto source = conversion.value->type;
+        const auto target = conversion.type;
+        switch (conversion.conversion)
+        {
+            case ast::ConversionKind::Primitive:
+                return emitPrimitiveConversion(std::get<PrimitiveType>(assembler.requireType(source)),
+                    std::get<PrimitiveType>(assembler.requireType(target)));
+            case ast::ConversionKind::Box:
+                return emitBox(std::get<PrimitiveType>(assembler.requireType(source)), assembler.getClassName(target));
+            case ast::ConversionKind::Unbox:
+                return emitUnbox(std::get<PrimitiveType>(assembler.requireType(target)), assembler.getClassName(source));
+            case ast::ConversionKind::CheckCast:
+                return emitCheckCast(assembler.getClassName(target));
+            case ast::ConversionKind::RequireNonNull:
+            {
+                const auto className = assembler.getClassName(target);
+                const uint16_t methodRef = generator.addMethodRef(
+                    u"java/util/Objects",
+                    u"requireNonNull",
+                    u"(Ljava/lang/Object;)Ljava/lang/Object;");
+                emitU2(Opcode::INVOKESTATIC, 1, 1, methodRef);
+                if (className != JVM_OBJECT_CLASS)
+                {
+                    emitCheckCast(className);
+                }
+            }
+        }
+    }
+
+    void InstAssembler::pushCastExpr(const symbolic::CastExpr& cast)
+    {
+        const auto source = cast.value->type;
+        const auto target = cast.castType->type;
+        const auto* fromPrimitive = std::get_if<PrimitiveType>(&assembler.requireType(source));
+        const auto* toPrimitive = std::get_if<PrimitiveType>(&assembler.requireType(target));
+
+        pushOrProcessExpr(*cast.value);
+        if (fromPrimitive && toPrimitive)
+        {
+            return emitPrimitiveConversion(*fromPrimitive, *toPrimitive);
+        }
+
+        const auto wrapperClass = [](PrimitiveType type)
+        {
+            ustr name(boxedPrimitiveName(type));
+            std::ranges::replace(name, u'.', u'/');
+            return name;
+        };
+        if (fromPrimitive)
+        {
+            emitBox(*fromPrimitive, wrapperClass(*fromPrimitive));
+        }
+        else if (toPrimitive)
+        {
+            const auto sourceClass = assembler.getClassName(source);
+            auto sourceName = sourceClass;
+            std::ranges::replace(sourceName, u'/', u'.');
+            if (const auto unboxed = unboxedPrimitiveType(sourceName))
+            {
+                emitUnbox(*unboxed, sourceClass);
+                return emitPrimitiveConversion(*unboxed, *toPrimitive);
+            }
+
+            const auto wrapper = wrapperClass(*toPrimitive);
+            emitCheckCast(wrapper);
+            return emitUnbox(*toPrimitive, wrapper);
+        }
+
+        // Leave the erasure of the first bound as the JVM verifier's result type.
+        for (const auto& bound : cast.additionalBounds)
+        {
+            emitCheckCast(assembler.getClassName(bound->type));
+        }
+        emitCheckCast(assembler.getClassName(target));
     }
 
     void InstAssembler::pushOrProcessCallExpr(const symbolic::CallExpr& call)
@@ -491,9 +676,9 @@ namespace javac::bc
             symbol.name, assembler.getDescriptor(method), isInterface);
         switch (invocation.dispatch)
         {
-            case Dispatch::Static: emitU2(Opcode::INVOKESTATIC, methodRef, argsToPop, pushed); break;
-            case Dispatch::Special: emitU2(Opcode::INVOKESPECIAL, methodRef, argsToPop, pushed); break;
-            case Dispatch::Virtual: emitU2(Opcode::INVOKEVIRTUAL, methodRef, argsToPop, pushed); break;
+            case Dispatch::Static: emitU2(Opcode::INVOKESTATIC, argsToPop, pushed, methodRef); break;
+            case Dispatch::Special: emitU2(Opcode::INVOKESPECIAL, argsToPop, pushed, methodRef); break;
+            case Dispatch::Virtual: emitU2(Opcode::INVOKEVIRTUAL, argsToPop, pushed, methodRef); break;
             case Dispatch::Interface:
             {
                 if (argsToPop > std::numeric_limits<uint8_t>::max())

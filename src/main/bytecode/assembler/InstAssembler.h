@@ -44,6 +44,7 @@ namespace javac::bc
         explicit InstAssembler(BCAssembler& assembler, ClassFileGenerator& generator, bool isStatic);
 
         [[nodiscard]] ValueKind valueKind(semantic::TypeId type) const;
+        [[nodiscard]] static ValueKind valueKind(PrimitiveType type);
         [[nodiscard]] static uint16_t slotWidth(ValueKind kind) noexcept;
         void allocateLocal(semantic::SymbolId symbol);
         [[nodiscard]] const Local& local(semantic::SymbolId symbol) const;
@@ -64,7 +65,7 @@ namespace javac::bc
             hexGen.writeU1(static_cast<uint8_t>(opcode));
             (hexGen.writeU1(operands), ...);
         }
-        void emitU2(Opcode opcode, uint16_t operand, uint16_t popped, uint16_t pushed);
+        void emitU2(Opcode opcode, uint16_t popped, uint16_t pushed, uint16_t operand);
         [[nodiscard]] std::size_t position() const noexcept;
         [[nodiscard]] const ByteArray& bytes() const noexcept;
 
@@ -85,6 +86,15 @@ namespace javac::bc
         void pushNameExpr(const symbolic::NameExpr& nameExpr);
         void pushMemberAccessExpr(const symbolic::MemberAccessExpr& memberExpr);
         void pushNumber(const symbolic::Expr& expr);
+
+        void pushConversionExpr(const symbolic::ConversionExpr& conversion);
+        void pushCastExpr(const symbolic::CastExpr& cast);
+        void emitPrimitiveConversion(PrimitiveType fromType, PrimitiveType toType);
+        void emitBox(PrimitiveType type, ustr_view className);
+        void emitUnbox(PrimitiveType type, ustr_view className);
+        void emitCheckCast(ustr_view className);
+
+
         void pushOrProcessCallExpr(const symbolic::CallExpr& call);
 
         void processBlock(const symbolic::BlockStatement& block);
