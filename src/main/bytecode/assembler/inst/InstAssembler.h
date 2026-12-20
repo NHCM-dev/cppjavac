@@ -51,6 +51,21 @@ namespace javac::bc
         uint16_t stackDepth = 0;
         uint16_t maxStack = 0;
         uint16_t maxLocals = 0;
+        struct LabelId { std::size_t index; };
+        struct JumpFixup
+        {
+            std::size_t opcodePc;
+            LabelId target;
+            bool wide;
+        };
+        struct Label
+        {
+            opt<std::size_t> pc;
+            opt<uint16_t> incomingDepth;
+        };
+        std::vector<Label> labels;
+        std::vector<JumpFixup> jumpFixups;
+        bool reachable = true;
         std::vector<AttributeInfo> attributes;
         std::vector<ExceptionTable> exceptionTables;
 
@@ -83,6 +98,14 @@ namespace javac::bc
         [[nodiscard]] std::size_t position() const noexcept;
         [[nodiscard]] const ByteArray& bytes() const noexcept;
 
+        [[nodiscard]] LabelId makeLabel();
+        void bindLabel(LabelId label);
+        void emitJump(LabelId target);
+        void emitBranch(Opcode opcode, LabelId target);
+        void branchIfTrue(const symbolic::Expr& expr, LabelId target);
+        void branchIfFalse(const symbolic::Expr& expr, LabelId target);
+        void finishJumps();
+        void markUnreachable() noexcept;
 
 
 
@@ -99,6 +122,11 @@ namespace javac::bc
         void processReturnStatement(const symbolic::ReturnStatement& stmt);
         void processExprStatement(const symbolic::ExprStatement& statement);
         void processConstructorCallStatement(const symbolic::ConstructorCallStatement& statement);
+        void processIfStatement(const symbolic::IfStatement& statement);
+        void processSwitchStatement(const symbolic::SwitchStatement& statement);
+        void processWhileStatement(const symbolic::WhileStatement& statement);
+        void processBreakStatement(const symbolic::BreakStatement& statement);
+        void processContinueStatement(const symbolic::ContinueStatement& statement);
 
         void pushOrProcessExpr(const symbolic::Expr& expression);
 

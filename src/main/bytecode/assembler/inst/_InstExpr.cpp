@@ -355,17 +355,6 @@ namespace javac::bc
         emit(target.store, consumed, 0);
     }
 
-    void InstAssembler::emitFieldAccessor(const symbolic::Symbol& accessor, uint16_t popped, uint16_t pushed)
-    {
-        const auto& method = std::get<semantic::ExecutableSymbol>(accessor.data);
-        const auto& owner = assembler.requireTypeSymbol(accessor.owner);
-        const bool isInterface = owner.kind == semantic::TypeDeclarationKind::Interface
-            || owner.kind == semantic::TypeDeclarationKind::Annotation;
-        const uint16_t methodRef = generator.addMethodRef(
-            BCAssembler::internalClassName(owner), accessor.name, assembler.getDescriptor(method), isInterface);
-        emitU2(Opcode::INVOKESTATIC, popped, pushed, methodRef);
-    }
-
     void InstAssembler::pushArrayLength(const symbolic::ArrayLength& expr)
     {
         pushOrProcessExpr(*expr.receiver);
@@ -790,98 +779,6 @@ namespace javac::bc
             uint16_t index = generator.addLong(longN->value);
             return emitU2(Opcode::LDC2_W, 0, 2, index);
         }
-    }
-
-    void InstAssembler::emitPrimitiveConversion(PrimitiveType fromType, PrimitiveType toType)
-    {
-        if (fromType == toType)
-        {
-            return;
-        }
-
-        if (fromType == PrimitiveType::Boolean || toType == PrimitiveType::Boolean)
-        {
-            throw std::logic_error("Cannot convert between boolean and a numeric primitive");
-        }
-
-        const auto fromKind = valueKind(fromType);
-        const auto toKind = valueKind(toType);
-        if (fromKind != toKind)
-        {
-            Opcode opcode;
-            switch (fromKind)
-            {
-                case ValueKind::Int:
-                    if (toKind == ValueKind::Long)
-                        opcode = Opcode::I2L;
-                    else if (toKind == ValueKind::Float)
-                        opcode = Opcode::I2F;
-                    else
-                        opcode = Opcode::I2D;
-                    break;
-                case ValueKind::Long:
-                    if (toKind == ValueKind::Int)
-                        opcode = Opcode::L2I;
-                    else if (toKind == ValueKind::Float)
-                        opcode = Opcode::L2F;
-                    else
-                        opcode = Opcode::L2D;
-                    break;
-                case ValueKind::Float:
-                    if (toKind == ValueKind::Int)
-                        opcode = Opcode::F2I;
-                    else if (toKind == ValueKind::Long)
-                        opcode = Opcode::F2L;
-                    else
-                        opcode = Opcode::F2D;
-                    break;
-                case ValueKind::Double:
-                    if (toKind == ValueKind::Int)
-                        opcode = Opcode::D2I;
-                    else if (toKind == ValueKind::Long)
-                        opcode = Opcode::D2L;
-                    else
-                        opcode = Opcode::D2F;
-                    break;
-                default: return;
-            }
-            emit(opcode, slotWidth(fromKind), slotWidth(toKind));
-        }
-
-        // A JVM int slot also holds byte, short and char. Narrow it after converting to int.
-        switch (toType)
-        {
-            case PrimitiveType::Byte:
-                return emit(Opcode::I2B, 1, 1);
-            case PrimitiveType::Char:
-                return emit(Opcode::I2C, 1, 1);
-            case PrimitiveType::Short:
-                if (fromType != PrimitiveType::Byte)
-                    emit(Opcode::I2S, 1, 1);
-                return;
-            default: return;
-        }
-    }
-
-    void InstAssembler::emitBox(PrimitiveType type, ustr_view className)
-    {
-        const ustr descriptor = u"(" + ustr(1, primitiveDescriptorCode(type)) + u")L" + ustr(className) + u";";
-        const uint16_t methodRef = generator.addMethodRef(className, u"valueOf", descriptor);
-        emitU2(Opcode::INVOKESTATIC, slotWidth(valueKind(type)), 1, methodRef);
-    }
-
-    void InstAssembler::emitUnbox(PrimitiveType type, ustr_view className)
-    {
-        const ustr descriptor = u"()" + ustr(1, primitiveDescriptorCode(type));
-        const auto methodName = std::string(keywordFromPrimitiveType(type).getString()) + "Value";
-        const uint16_t methodRef = generator.addMethodRef(
-            className, EncodingTool::utf8ToUtf16(methodName), descriptor);
-        emitU2(Opcode::INVOKEVIRTUAL, 1, slotWidth(valueKind(type)), methodRef);
-    }
-
-    void InstAssembler::emitCheckCast(ustr_view className)
-    {
-        emitU2(Opcode::CHECKCAST, 1, 1, generator.addClass(className));
     }
 
     void InstAssembler::pushConversionExpr(const symbolic::ConversionExpr& conversion)

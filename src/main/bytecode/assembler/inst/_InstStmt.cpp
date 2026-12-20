@@ -63,4 +63,31 @@ namespace javac::bc
         pushThis();
         emitU2(Opcode::INVOKESPECIAL, pushArguments(statement.arguments, constructor, 1), 0, methodRef);
     }
+
+    void InstAssembler::processIfStatement(const symbolic::IfStatement& statement)
+    {
+        pushOrProcessExpr(*statement.condition);
+        
+    }
+
+    void InstAssembler::processSwitchStatement(const symbolic::SwitchStatement& statement)
+    {
+
+    }
+
+    void InstAssembler::processWhileStatement(const symbolic::WhileStatement& statement)
+    {
+
+    }
+
+    void InstAssembler::processBreakStatement(const symbolic::BreakStatement& statement)
+    {
+
+    }
+
+    void InstAssembler::processContinueStatement(const symbolic::ContinueStatement& statement)
+    {
+
+    }
+
 }

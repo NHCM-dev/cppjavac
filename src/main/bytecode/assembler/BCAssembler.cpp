@@ -35,6 +35,7 @@ namespace javac::bc
             assembler.emit(Opcode::RETURN);
         }
 
+        assembler.finishJumps();
         return generator.makeCodeAttribute(
             assembler.maxStack,
             assembler.maxLocals,
