@@ -246,7 +246,7 @@ namespace javac::bc
             {
                 return emitU2(Opcode::LDC_W, 0, 1, index);
             }
-            return emit(Opcode::LDC_W, 0, 1, static_cast<uint8_t>(index));
+            return emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(index));
         }
         if (const auto* conversion = dynamic_cast<const symbolic::ConversionExpr*>(&value))
         {
@@ -256,8 +256,192 @@ namespace javac::bc
         {
             return pushCastExpr(*cast);
         }
+        if (const auto* arithmetic = dynamic_cast<const symbolic::ArithmeticExpr*>(&value))
+        {
+            return pushArithmeticExpr(*arithmetic);
+        }
+        if (const auto* unary = dynamic_cast<const symbolic::UnaryExpr*>(&value))
+        {
+            return pushUnaryExpr(*unary);
+        }
+        if (const auto* bitwise = dynamic_cast<const symbolic::BitwiseExpr*>(&value))
+        {
+            return pushBitwiseExpr(*bitwise);
+        }
+        if (const auto* shift = dynamic_cast<const symbolic::ShiftExpr*>(&value))
+        {
+            return pushShiftExpr(*shift);
+        }
 
         pushNumber(value);
+    }
+
+    void InstAssembler::pushArithmeticExpr(const symbolic::ArithmeticExpr& expr)
+    {
+        pushOrProcessExpr(*expr.left);
+        pushOrProcessExpr(*expr.right);
+        PrimitiveType type = std::get<PrimitiveType>(assembler.requireType(expr.left->type));
+
+        bool isInt = type == PrimitiveType::Int
+        || type == PrimitiveType::Byte
+        || type == PrimitiveType::Char
+        || type == PrimitiveType::Short;
+
+        switch (expr.op)
+        {
+            case ast::ArithmeticOp::Add:
+            {
+                if (isInt) return emit(Opcode::IADD, 2, 1);
+                switch (type)
+                {
+                    case PrimitiveType::Long:
+                        return emit(Opcode::LADD, 4, 2);
+                    case PrimitiveType::Float:
+                        return emit(Opcode::FADD, 2, 1);
+                    case PrimitiveType::Double:
+                        return emit(Opcode::DADD, 4, 2);
+                    default: {}
+                }
+                break;
+            }
+            case ast::ArithmeticOp::Minus:
+            {
+                if (isInt) return emit(Opcode::ISUB, 2, 1);
+                switch (type)
+                {
+                    case PrimitiveType::Long:
+                        return emit(Opcode::LSUB, 4, 2);
+                    case PrimitiveType::Float:
+                        return emit(Opcode::FSUB, 2, 1);
+                    case PrimitiveType::Double:
+                        return emit(Opcode::DSUB, 4, 2);
+                    default: {}
+                }
+                break;
+            }
+            case ast::ArithmeticOp::Multiply:
+            {
+                if (isInt) return emit(Opcode::IMUL, 2, 1);
+                switch (type)
+                {
+                    case PrimitiveType::Long:
+                        return emit(Opcode::LMUL, 4, 2);
+                    case PrimitiveType::Float:
+                        return emit(Opcode::FMUL, 2, 1);
+                    case PrimitiveType::Double:
+                        return emit(Opcode::DMUL, 4, 2);
+                    default: {}
+                }
+                break;
+            }
+            case ast::ArithmeticOp::Divide:
+            {
+                if (isInt) return emit(Opcode::IDIV, 2, 1);
+                switch (type)
+                {
+                    case PrimitiveType::Long:
+                        return emit(Opcode::LDIV, 4, 2);
+                    case PrimitiveType::Float:
+                        return emit(Opcode::FDIV, 2, 1);
+                    case PrimitiveType::Double:
+                        return emit(Opcode::DDIV, 4, 2);
+                    default: {}
+                }
+                break;
+            }
+            case ast::ArithmeticOp::Modulo:
+            {
+                if (isInt) return emit(Opcode::IREM, 2, 1);
+                switch (type)
+                {
+                    case PrimitiveType::Long:
+                        return emit(Opcode::LREM, 4, 2);
+                    case PrimitiveType::Float:
+                        return emit(Opcode::FREM, 2, 1);
+                    case PrimitiveType::Double:
+                        return emit(Opcode::DREM, 4, 2);
+                    default: {}
+                }
+                break;
+            }
+        }
+    }
+
+    void InstAssembler::pushUnaryExpr(const symbolic::UnaryExpr& expr)
+    {
+        const auto type = std::get<PrimitiveType>(assembler.requireType(expr.type));
+        const auto kind = valueKind(type);
+        const auto width = slotWidth(kind);
+        pushOrProcessExpr(*expr.operand);
+        switch (expr.op)
+        {
+            case ast::UnaryOp::Plus:
+                return;
+            case ast::UnaryOp::Minus:
+            {
+                // INEG, LNEG, FNEG and DNEG follow ValueKind order.
+                const auto opcode = static_cast<Opcode>(static_cast<uint8_t>(Opcode::INEG) + static_cast<uint8_t>(kind));
+                return emit(opcode, width, width);
+            }
+            case ast::UnaryOp::Not:
+                emit(Opcode::ICONST_1, 0, 1);
+                return emit(Opcode::IXOR, 2, 1);
+            case ast::UnaryOp::Complement:
+                if (kind == ValueKind::Long)
+                {
+                    emitU2(Opcode::LDC2_W, 0, 2, generator.addLong(-1));
+                    return emit(Opcode::LXOR, 4, 2);
+                }
+                emit(Opcode::ICONST_M1, 0, 1);
+                return emit(Opcode::IXOR, 2, 1);
+        }
+        throw std::logic_error("Unsupported unary operator");
+    }
+
+    void InstAssembler::pushBitwiseExpr(const symbolic::BitwiseExpr& expr)
+    {
+        const auto kind = valueKind(expr.type);
+        if (kind != ValueKind::Int && kind != ValueKind::Long)
+        {
+            throw std::logic_error("Bitwise expression requires integer or boolean operands");
+        }
+
+        Opcode opcode;
+        switch (expr.op)
+        {
+            case ast::BitwiseOp::And: opcode = kind == ValueKind::Long ? Opcode::LAND : Opcode::IAND; break;
+            case ast::BitwiseOp::Or: opcode = kind == ValueKind::Long ? Opcode::LOR : Opcode::IOR; break;
+            case ast::BitwiseOp::Xor: opcode = kind == ValueKind::Long ? Opcode::LXOR : Opcode::IXOR; break;
+            default: throw std::logic_error("Unsupported bitwise operator");
+        }
+
+        const auto width = slotWidth(kind);
+        pushOrProcessExpr(*expr.left);
+        pushOrProcessExpr(*expr.right);
+        emit(opcode, 2 * width, width);
+    }
+
+    void InstAssembler::pushShiftExpr(const symbolic::ShiftExpr& expr)
+    {
+        const auto kind = valueKind(expr.type);
+        if ((kind != ValueKind::Int && kind != ValueKind::Long) || valueKind(expr.right->type) != ValueKind::Int)
+        {
+            throw std::logic_error("Shift expression requires an integer value and int distance");
+        }
+
+        Opcode opcode;
+        switch (expr.op)
+        {
+            case ast::ShiftOp::Left: opcode = kind == ValueKind::Long ? Opcode::LSHL : Opcode::ISHL; break;
+            case ast::ShiftOp::Right: opcode = kind == ValueKind::Long ? Opcode::LSHR : Opcode::ISHR; break;
+            case ast::ShiftOp::UnsignedRight: opcode = kind == ValueKind::Long ? Opcode::LUSHR : Opcode::IUSHR; break;
+            default: throw std::logic_error("Unsupported shift operator");
+        }
+
+        const auto width = slotWidth(kind);
+        pushOrProcessExpr(*expr.left);
+        pushOrProcessExpr(*expr.right);
+        emit(opcode, width + 1, width);
     }
 
     void InstAssembler::pushNameExpr(const symbolic::NameExpr& nameExpr)
@@ -289,6 +473,7 @@ namespace javac::bc
                             pushThis();
                             emitU2(Opcode::GETFIELD, 1, width, fieldRef);
                         }
+                        return;
                     }
                     default:
                         return loadLocal(nameExpr.reference->id);

@@ -83,6 +83,12 @@ namespace javac::bc
         void processConstructorCallStatement(const symbolic::ConstructorCallStatement& statement);
 
         void pushOrProcessExpr(const symbolic::Expr& expression);
+
+        void pushArithmeticExpr(const symbolic::ArithmeticExpr& expr);
+        void pushUnaryExpr(const symbolic::UnaryExpr& expr);
+        void pushBitwiseExpr(const symbolic::BitwiseExpr& expr);
+        void pushShiftExpr(const symbolic::ShiftExpr& expr);
+
         void pushNameExpr(const symbolic::NameExpr& nameExpr);
         void pushMemberAccessExpr(const symbolic::MemberAccessExpr& memberExpr);
         void pushNumber(const symbolic::Expr& expr);
@@ -93,6 +99,7 @@ namespace javac::bc
         void emitBox(PrimitiveType type, ustr_view className);
         void emitUnbox(PrimitiveType type, ustr_view className);
         void emitCheckCast(ustr_view className);
+
 
 
         void pushOrProcessCallExpr(const symbolic::CallExpr& call);
