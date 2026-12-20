@@ -89,6 +89,17 @@ namespace jcutils
     }
 
     template<typename CharT>
+    std::basic_string<CharT> join(const std::vector<std::basic_string<CharT>>& parts)
+    {
+        std::basic_string<CharT> result;
+        for (size_t i = 0; i < parts.size(); ++i)
+        {
+            result.append(parts[i]);
+        }
+        return result;
+    }
+
+    template<typename CharT>
     void replace(std::basic_string<CharT> str, CharT from, CharT to)
     {
         std::replace(str.begin(), str.end(), from, to);

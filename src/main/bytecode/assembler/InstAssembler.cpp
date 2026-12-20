@@ -16,6 +16,61 @@
 
 namespace javac::bc
 {
+    namespace
+    {
+        struct ArrayInstructions
+        {
+            Opcode load;
+            Opcode store;
+            uint8_t primitiveCode; // NEWARRAY atype. Zero denotes a reference component.
+        };
+
+        ArrayInstructions arrayInstructions(const semantic::TypeRecord& component)
+        {
+            const auto* primitive = std::get_if<PrimitiveType>(&component);
+            if (!primitive)
+            {
+                return {Opcode::AALOAD, Opcode::AASTORE, 0};
+            }
+            switch (*primitive)
+            {
+                case PrimitiveType::Boolean: return {
+                    Opcode::BALOAD, Opcode::BASTORE,
+                    static_cast<uint8_t>(AType::BOOLEAN)
+                };
+                case PrimitiveType::Char: return {
+                    Opcode::CALOAD, Opcode::CASTORE,
+                    static_cast<uint8_t>(AType::CHAR)
+                };
+                case PrimitiveType::Float: return {
+                    Opcode::FALOAD, Opcode::FASTORE,
+                    static_cast<uint8_t>(AType::FLOAT)
+                };
+                case PrimitiveType::Double: return {
+                    Opcode::DALOAD, Opcode::DASTORE,
+                    static_cast<uint8_t>(AType::DOUBLE)
+                };
+                case PrimitiveType::Byte: return {
+                    Opcode::BALOAD, Opcode::BASTORE,
+                    static_cast<uint8_t>(AType::BYTE)
+                };
+                case PrimitiveType::Short: return {
+                    Opcode::SALOAD, Opcode::SASTORE,
+                    static_cast<uint8_t>(AType::SHORT)
+                };
+                case PrimitiveType::Int: return {
+                    Opcode::IALOAD, Opcode::IASTORE,
+                    static_cast<uint8_t>(AType::INT)
+                };
+                case PrimitiveType::Long: return {
+                    Opcode::LALOAD, Opcode::LASTORE,
+                    static_cast<uint8_t>(AType::LONG)
+                };
+            }
+            throw std::logic_error("Unsupported array component type");
+        }
+    }
+
     using symbolic::Dispatch;
 
     InstAssembler::InstAssembler(BCAssembler& assembler, ClassFileGenerator& generator, bool isStatic)
@@ -270,11 +325,11 @@ namespace javac::bc
         }
         if (const auto* name = dynamic_cast<const symbolic::NameExpr*>(&value))
         {
-            return pushNameExpr(*name);
+            return pushNameGetExpr(*name);
         }
         if (const auto* memberAccess = dynamic_cast<const symbolic::MemberAccessExpr*>(&value))
         {
-            return pushMemberAccessExpr(*memberAccess);
+            return pushMemberGetExpr(*memberAccess);
         }
         if (dynamic_cast<const symbolic::NullExpr*>(&value))
         {
@@ -319,7 +374,7 @@ namespace javac::bc
         }
         if (const auto* access = dynamic_cast<const symbolic::ArrayAccessExpr*>(&value))
         {
-            return pushArrayAccessExpr(*access);
+            return pushArrayGetExpr(*access);
         }
         if (const auto* array = dynamic_cast<const symbolic::NewArrayExpr*>(&value))
         {
@@ -347,63 +402,43 @@ namespace javac::bc
             }
             return emitLocalAccess(found->second, false);
         }
+        if (const auto* newExpr = dynamic_cast<const symbolic::NewExpr*>(&value))
+        {
+            return pushNewExpr(*newExpr);
+        }
+        if (const auto* classLit = dynamic_cast<const symbolic::ClassLiteralExpr*>(&value))
+        {
+            uint16_t classIndex = generator.addClass(assembler.getClassName(classLit->type));
+            return emitU2(Opcode::LDC, 1, 1, classIndex);
+        }
+        if (const auto* instanceOf = dynamic_cast<const symbolic::InstanceOfExpr*>(&value))
+        {
+            pushOrProcessExpr(*instanceOf->value);
+            uint16_t classIndex = generator.addClass(assembler.getClassName(instanceOf->type));
+            return emitU2(Opcode::INSTANCEOF, 0, 1, classIndex);
+        }
 
         pushNumber(value);
     }
 
-    namespace
+    void InstAssembler::pushNewExpr(const symbolic::NewExpr& expression)
     {
-        struct ArrayInstructions
-        {
-            Opcode load;
-            Opcode store;
-            uint8_t primitiveCode; // NEWARRAY atype. Zero denotes a reference component.
-        };
+        auto& symbol = *BCAssembler::requireInvocation(expression).target;
+        auto& constructor = std::get<semantic::ExecutableSymbol>(symbol.data);
+        auto& owner = assembler.requireTypeSymbol(symbol.owner);
+        auto className = BCAssembler::internalClassName(owner);
 
-        ArrayInstructions arrayInstructions(const semantic::TypeRecord& component)
-        {
-            const auto* primitive = std::get_if<PrimitiveType>(&component);
-            if (!primitive)
-            {
-                return {Opcode::AALOAD, Opcode::AASTORE, 0};
-            }
-            switch (*primitive)
-            {
-                case PrimitiveType::Boolean: return {
-                    Opcode::BALOAD, Opcode::BASTORE,
-                    static_cast<uint8_t>(AType::BOOLEAN)
-                };
-                case PrimitiveType::Char: return {
-                    Opcode::CALOAD, Opcode::CASTORE,
-                    static_cast<uint8_t>(AType::CHAR)
-                };
-                case PrimitiveType::Float: return {
-                    Opcode::FALOAD, Opcode::FASTORE,
-                    static_cast<uint8_t>(AType::FLOAT)
-                };
-                case PrimitiveType::Double: return {
-                    Opcode::DALOAD, Opcode::DASTORE,
-                    static_cast<uint8_t>(AType::DOUBLE)
-                };
-                case PrimitiveType::Byte: return {
-                    Opcode::BALOAD, Opcode::BASTORE,
-                    static_cast<uint8_t>(AType::BYTE)
-                };
-                case PrimitiveType::Short: return {
-                    Opcode::SALOAD, Opcode::SASTORE,
-                    static_cast<uint8_t>(AType::SHORT)
-                };
-                case PrimitiveType::Int: return {
-                    Opcode::IALOAD, Opcode::IASTORE,
-                    static_cast<uint8_t>(AType::INT)
-                };
-                case PrimitiveType::Long: return {
-                    Opcode::LALOAD, Opcode::LASTORE,
-                    static_cast<uint8_t>(AType::LONG)
-                };
-            }
-            throw std::logic_error("Unsupported array component type");
-        }
+        uint16_t classIndex = generator.addClass(className);
+        emitU2(Opcode::NEW, 0, 1, classIndex);
+        emit(Opcode::DUP, 1, 2);
+
+        const uint16_t consumed = pushArguments(expression.arguments, constructor, 1);
+
+        uint16_t methodRef = generator.addMethodRef(
+            className,
+            INIT_METHOD,
+            assembler.getDescriptor(constructor));
+        emitU2(Opcode::INVOKESPECIAL, consumed, 0, methodRef);
     }
 
     void InstAssembler::processAssignExpr(const symbolic::AssignExpr& expr)
@@ -583,7 +618,7 @@ namespace javac::bc
         emit(Opcode::ARRAYLENGTH, 1, 1);
     }
 
-    void InstAssembler::pushArrayAccessExpr(const symbolic::ArrayAccessExpr& expr)
+    void InstAssembler::pushArrayGetExpr(const symbolic::ArrayAccessExpr& expr)
     {
         const auto component = std::get<semantic::ArrayType>(assembler.requireType(expr.arrayExpr->type)).component;
         const auto instructions = arrayInstructions(assembler.requireType(component));
@@ -834,7 +869,7 @@ namespace javac::bc
         emit(opcode, width + 1, width);
     }
 
-    void InstAssembler::pushNameExpr(const symbolic::NameExpr& nameExpr)
+    void InstAssembler::pushNameGetExpr(const symbolic::NameExpr& nameExpr)
     {
         auto var = std::get<semantic::VariableSymbol>(nameExpr.reference->data);
         switch (var.kind)
@@ -867,7 +902,7 @@ namespace javac::bc
         }
     }
 
-    void InstAssembler::pushMemberAccessExpr(const symbolic::MemberAccessExpr& memberExpr)
+    void InstAssembler::pushMemberGetExpr(const symbolic::MemberAccessExpr& memberExpr)
     {
         const auto& field = *memberExpr.reference;
         const auto var = std::get<semantic::VariableSymbol>(field.data);

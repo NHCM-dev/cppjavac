@@ -99,6 +99,8 @@ namespace javac::bc
 
         void pushOrProcessExpr(const symbolic::Expr& expression);
 
+        void pushNewExpr(const symbolic::NewExpr& expression);
+
         void processAssignExpr(const symbolic::AssignExpr& expr);
         void processUpdateExpr(const symbolic::UpdateExpr& expr);
         [[nodiscard]] AssignmentTarget prepareAssignmentTarget(const symbolic::Expr& expression);
@@ -112,13 +114,13 @@ namespace javac::bc
         void pushShiftExpr(const symbolic::ShiftExpr& expr);
 
         void pushArrayLength(const symbolic::ArrayLength& expr);
-        void pushArrayAccessExpr(const symbolic::ArrayAccessExpr& expr);
+        void pushArrayGetExpr(const symbolic::ArrayAccessExpr& expr);
         void pushNewArrayExpr(const symbolic::NewArrayExpr& expr);
         void pushArrayInitializerExpr(const symbolic::ArrayInitializerExpr& expr, semantic::TypeId arrayType);
         void emitNewArray(semantic::TypeId component);
 
-        void pushNameExpr(const symbolic::NameExpr& nameExpr);
-        void pushMemberAccessExpr(const symbolic::MemberAccessExpr& memberExpr);
+        void pushNameGetExpr(const symbolic::NameExpr& nameExpr);
+        void pushMemberGetExpr(const symbolic::MemberAccessExpr& memberExpr);
 
         void pushNumber(const symbolic::Expr& expr);
 
