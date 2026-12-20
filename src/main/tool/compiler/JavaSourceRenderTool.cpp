@@ -17,37 +17,6 @@ namespace javac
         using semantic::SymbolId;
         using semantic::TypeId;
 
-        const Node* child(const Node& node, std::string_view role)
-        {
-            for (const auto& item : node.children)
-                if (item.role == role)
-                    return &item;
-            return nullptr;
-        }
-
-        template<class T>
-        const T* property(const Node& node, std::string_view role)
-        {
-            for (const auto& item : node.properties)
-                if (item.role == role)
-                    return std::get_if<T>(&item.value);
-            return nullptr;
-        }
-
-        bool flag(const Node& node, std::string_view role)
-        {
-            const auto* value = property<ConstantValue>(node, role);
-            return value && std::holds_alternative<jboolean>(*value) && std::get<jboolean>(*value);
-        }
-
-        std::string text(const Node& node, std::string_view role)
-        {
-            const auto* value = property<ConstantValue>(node, role);
-            if (const auto* string = value ? std::get_if<ustr>(value) : nullptr)
-                return EncodingTool::utf16ToUtf8(*string);
-            return {};
-        }
-
         std::string identifier(std::string name)
         {
             for (char& ch : name)
@@ -79,21 +48,144 @@ namespace javac
             return result;
         }
 
-        template<class Render>
-        std::string members(const Node& node, std::string_view role, Render render, std::string_view separator = ", ",
+
+        template<class T, class Render>
+        std::string nodes(const std::vector<uptr<T>>& items, Render render, std::string_view separator = ", ",
             std::size_t skip = 0)
         {
-            return list(node.children, [&](const Node& item) -> std::string
+            std::string result;
+            for (std::size_t i = skip; i < items.size(); ++i)
+                append(result, render(*items[i]), separator);
+            return result;
+        }
+
+        TypeId writtenType(const TypeNode* node, TypeId fallback = TypeId::Invalid)
+        {
+            return node && node->type != TypeId::Invalid ? node->type : fallback;
+        }
+
+        std::string outputName(const Symbol* record, ustr_view fallback = {})
+        {
+            auto name = identifier(EncodingTool::utf16ToUtf8(record ? ustr_view(record->name) : fallback));
+            if (record && record->name.starts_with(u"cppjavac-"))
+                if (const auto* variable = std::get_if<semantic::VariableSymbol>(&record->data);
+                    variable && (variable->kind == semantic::VariableKind::Local
+                        || variable->kind == semantic::VariableKind::CatchParameter))
+                    name += '$' + std::to_string(static_cast<std::uint32_t>(record->id));
+            return name;
+        }
+
+        std::string simpleName(const NamedDeclaration& node) { return outputName(node.symbol, node.name); }
+        std::string simpleName(const Reference& node) { return outputName(node.reference, node.name); }
+
+        struct EnumBody
+        {
+            std::unordered_map<SymbolId, const NewExpr*> constants;
+            std::unordered_set<SymbolId> subclasses;
+        };
+
+        class Renderer
+        {
+        public:
+            explicit Renderer(const SymbolicAST& ast);
+            std::string unit(const CompilationUnit& unit);
+
+        private:
+            const SymbolicAST& ast;
+            std::unordered_map<SymbolId, const TypeDecl*> classes;
+            std::unordered_set<SymbolId> topLevel;
+            std::unordered_set<SymbolId> liftedTypes;
+            std::unordered_map<SymbolId, std::vector<const TypeDecl*>> liftedClasses;
+            std::unordered_map<SymbolId, const Expr*> interfaceInitializers;
+            SymbolId owner = SymbolId::Invalid;
+
+            void index(const TypeDecl& node, bool top);
+            const Symbol* symbol(SymbolId id) const;
+            std::string className(SymbolId id, bool qualified = true) const;
+            std::string type(TypeId id, bool argument = false, bool intersection = false) const;
+            std::string modifiers(const std::vector<uptr<ModifierFlag>>& flags, unsigned depth,
+                bool omitStatic = false, bool omitPrivate = false);
+            std::string annotation(const Annotation& node, unsigned depth);
+            std::string parameter(const ParameterDecl& node, unsigned depth, bool varargs = false);
+            std::string variables(const VariableDecl& node, unsigned depth);
+            std::string declaration(const Decl& node, unsigned depth);
+            std::string genericParameter(const GenericParameter& node) const;
+            std::string classDecl(const TypeDecl& node, unsigned depth);
+            std::string callable(const ExecutableDecl& node, unsigned depth);
+            EnumBody enumBody(const TypeDecl& node) const;
+            bool omitEnumMember(const Decl& node, const semantic::TypeSymbol& symbol, const EnumBody& body) const;
+            bool enumSetup(const Statement& node) const;
+            std::string block(const BlockStatement* node, unsigned depth, bool enumConstructor = false,
+                bool enumInitializer = false, bool constructor = false);
+            std::string statement(const Statement& node, unsigned depth);
+            std::string branch(const Statement* node, unsigned depth);
+            std::string switchBody(const SwitchBody& node, unsigned depth);
+            std::string expression(const Expr* node, unsigned depth, bool nested = false);
+            std::string pattern(const Pattern& node, unsigned depth);
+            std::string callArguments(const CallExpr& node, unsigned depth);
+            std::string update(const UpdateExpr& node, unsigned depth);
+            std::string assignmentTarget(const Expr* node, unsigned depth);
+            std::string module(const ModuleDecl& node, unsigned depth);
+        };
+
+        const AssignExpr* fieldAssignment(const Statement& node)
+        {
+            const auto* statement = dynamic_cast<const ExprStatement*>(&node);
+            return statement ? dynamic_cast<const AssignExpr*>(statement->expression.get()) : nullptr;
+        }
+
+        const Symbol* reference(const Expr* node)
+        {
+            const auto* bound = dynamic_cast<const Reference*>(node);
+            return bound ? bound->reference : nullptr;
+        }
+
+        Renderer::Renderer(const SymbolicAST& ast) : ast(ast)
+        {
+            for (const auto& [file, unit] : ast.units)
+                for (const auto& declaration : unit.decls)
+                    if (const auto* type = dynamic_cast<const TypeDecl*>(declaration.get()))
+                        index(*type, true);
+        }
+
+        void Renderer::index(const TypeDecl& node, bool top)
+        {
+            const auto id = node.symbol->id;
+            classes.emplace(id, &node);
+            if (top)
             {
-                if (item.role != role)
-                    return {};
-                if (skip)
+                const auto* enclosing = symbol(node.symbol->owner);
+                if (enclosing && std::holds_alternative<semantic::TypeSymbol>(enclosing->data))
                 {
-                    --skip;
-                    return {};
+                    liftedClasses[enclosing->id].push_back(&node);
+                    liftedTypes.insert(id);
                 }
-                return render(item);
-            }, separator);
+                else
+                    topLevel.insert(id);
+            }
+
+            const bool interface = dynamic_cast<const InterfaceDecl*>(&node) || dynamic_cast<const AnnotationDecl*>(&node);
+            for (const auto& member : node.members)
+            {
+                if (const auto* nested = dynamic_cast<const TypeDecl*>(member.get()))
+                    index(*nested, false);
+                const auto* init = dynamic_cast<const InitializerDecl*>(member.get());
+                if (!interface || !init || !init->isStatic || !init->body)
+                    continue;
+                for (const auto& step : init->body->statements)
+                {
+                    const auto* assignment = fieldAssignment(*step);
+                    const auto* field = assignment ? reference(assignment->left.get()) : nullptr;
+                    if (field && field->owner == id && assignment->right)
+                        interfaceInitializers.try_emplace(field->id, assignment->right.get());
+                }
+            }
+        }
+
+        const Symbol* Renderer::symbol(SymbolId id) const
+        {
+            const auto found = ast.symbols.find(id);
+            return found == ast.symbols.end() ? nullptr : &found->second;
         }
 
         std::string literal(const ConstantValue& value)
@@ -130,126 +222,6 @@ namespace javac
                 else
                     return std::to_string(item);
             }, value);
-        }
-
-        struct EnumBody
-        {
-            std::unordered_map<SymbolId, const Node*> constants;
-            std::unordered_set<SymbolId> subclasses;
-        };
-
-        class Renderer
-        {
-        public:
-            explicit Renderer(const SymbolicAST& ast);
-            std::string unit(const CompilationUnit& unit);
-
-        private:
-            const SymbolicAST& ast;
-            std::unordered_map<SymbolId, const Node*> classes;
-            std::unordered_set<SymbolId> topLevel;
-            std::unordered_set<SymbolId> liftedTypes;
-            std::unordered_map<SymbolId, std::vector<const Node*>> liftedClasses;
-            std::unordered_map<NodeId, const Node*> nodes;
-            std::unordered_set<NodeId> sharedInitializers;
-            std::unordered_map<SymbolId, const Node*> interfaceInitializers;
-            SymbolId owner = SymbolId::Invalid;
-
-            void index(const Node& node, bool top);
-            const Symbol* symbol(SymbolId id) const;
-            std::string simpleName(const Node& node) const;
-            std::string className(SymbolId id, bool qualified = true) const;
-            std::string type(TypeId id, bool argument = false, bool intersection = false) const;
-            TypeId writtenType(const Node& node, std::string_view role, TypeId fallback = TypeId::Invalid) const;
-            std::string modifiers(const Node& node, unsigned depth, bool omitStatic = false);
-            std::string annotation(const Node& node, unsigned depth);
-            std::string parameter(const Node& node, unsigned depth, bool varargs = false);
-            std::string variables(const Node& node, unsigned depth, bool initializer = true);
-            std::string declaration(const Node& node, unsigned depth);
-            std::string classDecl(const Node& node, unsigned depth);
-            std::string callable(const Node& node, unsigned depth);
-            EnumBody enumBody(const Node& node) const;
-            bool omitEnumMember(const Node& node, const semantic::TypeSymbol& symbol, const EnumBody& body) const;
-            bool enumSetup(const Node& node) const;
-            std::string block(const Node* node, unsigned depth, bool enumConstructor = false, bool enumInitializer = false,
-                bool constructor = false);
-            std::string statement(const Node& node, unsigned depth);
-            std::string branch(const Node* node, unsigned depth);
-            std::string switchBody(const Node& node, unsigned depth);
-            std::string expression(const Node* node, unsigned depth, bool nested = false);
-            std::string update(const Node& node, unsigned depth);
-            std::string assignmentTarget(const Node* node, unsigned depth);
-            std::string module(const Node& node, unsigned depth);
-        };
-
-        Renderer::Renderer(const SymbolicAST& ast) : ast(ast)
-        {
-            for (const auto& [file, unit] : ast.units)
-                index(unit.tree, false);
-        }
-
-        void Renderer::index(const Node& node, bool top)
-        {
-            nodes.emplace(node.id, &node);
-            if (node.kind == NodeKind::InstanceInitStatement)
-                sharedInitializers.insert(node.flowTarget);
-            if (node.kind == NodeKind::InterfaceDecl || node.kind == NodeKind::AnnotationDecl)
-                for (const auto& item : node.children)
-                {
-                    const auto* body = item.kind == NodeKind::InitializerDecl && flag(item, "Static") ? child(item, "Body") : nullptr;
-                    if (!body)
-                        continue;
-                    for (const auto& step : body->children)
-                    {
-                        const auto* operation = child(step, "Expression");
-                        const auto* left = operation ? child(*operation, "Left") : nullptr;
-                        const auto* right = operation ? child(*operation, "Right") : nullptr;
-                        if (left && right)
-                        {
-                            const auto* field = symbol(left->reference);
-                            if (field && field->owner == node.declaration)
-                                interfaceInitializers.try_emplace(left->reference, right);
-                        }
-                    }
-                }
-            if (node.kind == NodeKind::ClassDecl || node.kind == NodeKind::EnumDecl || node.kind == NodeKind::RecordDecl
-                || node.kind == NodeKind::InterfaceDecl || node.kind == NodeKind::AnnotationDecl)
-            {
-                classes.emplace(node.declaration, &node);
-                if (top)
-                {
-                    const auto* record = symbol(node.declaration);
-                    const auto* enclosing = record ? symbol(record->owner) : nullptr;
-                    if (enclosing && std::holds_alternative<semantic::TypeSymbol>(enclosing->data))
-                    {
-                        liftedClasses[record->owner].push_back(&node);
-                        liftedTypes.insert(node.declaration);
-                    }
-                    else
-                        topLevel.insert(node.declaration);
-                }
-            }
-            for (const auto& item : node.children)
-                index(item, node.kind == NodeKind::CompilationUnit);
-        }
-
-        const Symbol* Renderer::symbol(SymbolId id) const
-        {
-            const auto found = ast.symbols.find(id);
-            return found == ast.symbols.end() ? nullptr : &found->second;
-        }
-
-        std::string Renderer::simpleName(const Node& node) const
-        {
-            const auto id = node.declaration == SymbolId::Invalid ? node.reference : node.declaration;
-            const auto* record = symbol(id);
-            auto name = identifier(record ? EncodingTool::utf16ToUtf8(record->name) : text(node, "Name"));
-            if (record && record->name.starts_with(u"cppjavac-"))
-                if (const auto* variable = std::get_if<semantic::VariableSymbol>(&record->data);
-                    variable && (variable->kind == semantic::VariableKind::Local
-                        || variable->kind == semantic::VariableKind::CatchParameter))
-                    name += '$' + std::to_string(static_cast<std::uint32_t>(id));
-            return name;
         }
 
         std::string Renderer::className(SymbolId id, bool qualified) const
@@ -292,8 +264,10 @@ namespace javac
                 else if constexpr (std::is_same_v<T, semantic::DeclaredType>)
                 {
                     auto name = className(item.declaration);
-                    if (item.enclosingType != TypeId::Invalid && !topLevel.contains(item.declaration)
-                        && !ast.enclosingClasses.contains(item.declaration))
+                    const auto indexed = classes.find(item.declaration);
+                    const bool hasCapturedState = indexed != classes.end()
+                        && (indexed->second->outerField || !indexed->second->captures.empty());
+                    if (item.enclosingType != TypeId::Invalid && !topLevel.contains(item.declaration) && !hasCapturedState)
                         name = type(item.enclosingType) + '.' + className(item.declaration, false);
                     if (!item.arguments.empty())
                         name += '<' + list(item.arguments, [&](TypeId arg) { return type(arg, true); }) + '>';
@@ -327,68 +301,56 @@ namespace javac
             }, found->second);
         }
 
-        TypeId Renderer::writtenType(const Node& node, std::string_view role, TypeId fallback) const
+        std::string Renderer::annotation(const Annotation& node, unsigned depth)
         {
-            const auto* written = child(node, role);
-            return written && written->type != TypeId::Invalid ? written->type : fallback;
-        }
-
-        std::string Renderer::annotation(const Node& node, unsigned depth)
-        {
-            auto name = node.reference == SymbolId::Invalid ? simpleName(node) : className(node.reference);
-            auto args = members(node, "Arguments", [&](const Node& item)
+            auto name = node.reference ? className(node.reference->id) : simpleName(node);
+            auto args = nodes(node.arguments, [&](const AnnotationArg& item)
             {
-                auto val = expression(child(item, "Value"), depth);
-                auto key = simpleName(item);
-                return key.empty() ? val : key + " = " + val;
+                auto value = expression(item.value.get(), depth);
+                auto key = outputName(item.reference, item.argumentName.value_or(ustr{}));
+                return key.empty() ? value : key + " = " + value;
             });
             return '@' + name + (args.empty() ? "" : '(' + args + ')');
         }
 
-        std::string Renderer::modifiers(const Node& node, unsigned depth, bool omitStatic)
+        std::string Renderer::modifiers(const std::vector<uptr<ModifierFlag>>& flags, unsigned depth, bool omitStatic, bool omitPrivate)
         {
-            auto result = members(node, "Modifiers", [&](const Node& item) -> std::string
+            auto result = nodes(flags, [&](const ModifierFlag& item) -> std::string
             {
-                if (const auto* annot = child(item, "Annotation"))
-                    return annotation(*annot, depth);
-                if (const auto* keyword = property<FlagType>(item, "Keyword"))
-                {
-                    if (omitStatic && *keyword == FlagType::Static)
-                        return {};
-                    if (*keyword == FlagType::Private && node.kind == NodeKind::FieldDecl)
-                        if (const auto* field = child(node, "Declarators"); field && interfaceInitializers.contains(field->declaration))
-                            return {};
-                    return std::string(render::enumName(*keyword));
-                }
+                if (item.annotation)
+                    return annotation(*item.annotation, depth);
+                if (item.flagType && (!omitStatic || *item.flagType != FlagType::Static)
+                    && (!omitPrivate || *item.flagType != FlagType::Private))
+                    return std::string(render::enumName(*item.flagType));
                 return {};
             }, " ");
             return result.empty() ? result : result + ' ';
         }
 
-        std::string Renderer::parameter(const Node& node, unsigned depth, bool varargs)
+        std::string Renderer::parameter(const ParameterDecl& node, unsigned depth, bool varargs)
         {
-            auto name = simpleName(node);
-            auto declaredType = type(node.type == TypeId::Invalid ? writtenType(node, "Type") : node.type);
-            if ((varargs || child(node, "Varargs")) && declaredType.ends_with("[]"))
+            auto declaredType = type(node.type == TypeId::Invalid ? writtenType(node.declaredType.get()) : node.type);
+            if ((varargs || node.varargs) && declaredType.ends_with("[]"))
                 declaredType.replace(declaredType.size() - 2, 2, "...");
-            return modifiers(node, depth) + declaredType + ' ' + name;
+            return modifiers(node.modifiers, depth) + declaredType + ' ' + simpleName(node);
         }
 
-        std::string Renderer::variables(const Node& node, unsigned depth, bool initializer)
+        std::string Renderer::variables(const VariableDecl& node, unsigned depth)
         {
-            const auto* first = child(node, "Declarators");
-            if (!first)
+            if (node.declarators.empty())
                 return {};
-            auto result = modifiers(node, depth) + type(writtenType(node, "Type", first->type)) + ' ';
-            result += members(node, "Declarators", [&](const Node& item)
+            const auto& first = *node.declarators.front();
+            const bool interfaceField = first.symbol && interfaceInitializers.contains(first.symbol->id);
+            auto result = modifiers(node.modifiers, depth, false, interfaceField)
+                + type(writtenType(node.declaredType.get(), first.type)) + ' ';
+            result += nodes(node.declarators, [&](const VariableDeclarator& item)
             {
                 auto name = simpleName(item);
-                for (const auto& dimension : item.children)
-                    if (dimension.role == "Dimensions")
-                        name += "[]";
-                const auto* initial = initializer ? child(item, "Initializer") : nullptr;
-                if (initializer && !initial)
-                    if (const auto found = interfaceInitializers.find(item.declaration); found != interfaceInitializers.end())
+                for (std::size_t i = 0; i < item.dimensions.size(); ++i)
+                    name += "[]";
+                const auto* initial = item.initializer.get();
+                if (!initial && item.symbol)
+                    if (const auto found = interfaceInitializers.find(item.symbol->id); found != interfaceInitializers.end())
                         initial = found->second;
                 if (initial)
                     name += " = " + expression(initial, depth);
@@ -397,121 +359,127 @@ namespace javac
             return result;
         }
 
-        bool Renderer::enumSetup(const Node& node) const
+        bool Renderer::enumSetup(const Statement& node) const
         {
-            const auto* operation = child(node, "Expression");
-            const auto* left = operation ? child(*operation, "Left") : nullptr;
-            const auto* field = left ? symbol(left->reference) : nullptr;
+            const auto* assignment = fieldAssignment(node);
+            const auto* field = assignment ? reference(assignment->left.get()) : nullptr;
             const auto* variable = field ? std::get_if<semantic::VariableSymbol>(&field->data) : nullptr;
             return variable && field->owner == owner && (variable->kind == semantic::VariableKind::EnumConstant
                 || field->name == generated::ENUM_VALUES);
         }
 
-        EnumBody Renderer::enumBody(const Node& node) const
+        EnumBody Renderer::enumBody(const TypeDecl& node) const
         {
             EnumBody result;
-            for (const auto& item : node.children)
+            for (const auto& item : node.members)
             {
-                if (item.kind != NodeKind::InitializerDecl || !flag(item, "Static"))
+                const auto* init = dynamic_cast<const InitializerDecl*>(item.get());
+                if (!init || !init->isStatic || !init->body)
                     continue;
-                const auto* body = child(item, "Body");
-                if (!body)
-                    continue;
-                for (const auto& step : body->children)
+                for (const auto& step : init->body->statements)
                 {
-                    if (!enumSetup(step))
+                    if (!enumSetup(*step))
                         continue;
-                    const auto& assignment = *child(step, "Expression");
-                    const auto* created = child(assignment, "Right");
-                    if (!created || created->kind != NodeKind::NewExpr)
+                    const auto& assignment = *fieldAssignment(*step);
+                    const auto* created = dynamic_cast<const NewExpr*>(assignment.right.get());
+                    if (!created)
                         continue;
-                    const auto target = child(assignment, "Left")->reference;
-                    result.constants.emplace(target, created);
-                    if (const auto* ctor = symbol(created->reference); ctor && ctor->owner != owner)
+                    result.constants.emplace(reference(assignment.left.get())->id, created);
+                    if (const auto* ctor = created->reference; ctor && ctor->owner != owner)
                         result.subclasses.insert(ctor->owner);
                 }
             }
             return result;
         }
 
-        bool Renderer::omitEnumMember(const Node& node, const semantic::TypeSymbol& symbol, const EnumBody& body) const
+        bool Renderer::omitEnumMember(const Decl& node, const semantic::TypeSymbol& symbol, const EnumBody& body) const
         {
-            if (body.subclasses.contains(node.declaration) || node.declaration == symbol.enumValuesMethod
-                || node.declaration == symbol.enumValueOfMethod)
+            const auto id = node.symbol ? node.symbol->id : SymbolId::Invalid;
+            if (id != SymbolId::Invalid && (body.subclasses.contains(id) || id == symbol.enumValuesMethod
+                || id == symbol.enumValueOfMethod))
                 return true;
-            if (const auto* field = child(node, "Declarators"))
+            if (const auto* field = dynamic_cast<const FieldDecl*>(&node); field && !field->declarators.empty())
             {
-                if (body.constants.contains(field->declaration) || ast.symbols.at(field->declaration).name == generated::ENUM_VALUES)
+                const auto* declared = field->declarators.front()->symbol;
+                if (declared && (body.constants.contains(declared->id) || declared->name == generated::ENUM_VALUES))
                     return true;
             }
-            const auto* first = child(node, "Parameters");
-            return node.kind == NodeKind::ConstructorDecl && first
-                && ast.symbols.at(first->declaration).name == generated::ENUM_BRIDGE;
+            const auto* ctor = dynamic_cast<const ConstructorDecl*>(&node);
+            return ctor && !ctor->parameters.empty() && ctor->parameters.front()->symbol
+                && ctor->parameters.front()->symbol->name == generated::ENUM_BRIDGE;
         }
 
-        std::string Renderer::classDecl(const Node& node, unsigned depth)
+        std::string Renderer::genericParameter(const GenericParameter& node) const
+        {
+            auto bounds = nodes(node.bounds, [&](const TypeNode& item) { return type(item.type); }, " & ");
+            return simpleName(node) + (bounds.empty() ? "" : " extends " + bounds);
+        }
+
+        std::string Renderer::classDecl(const TypeDecl& node, unsigned depth)
         {
             const auto previous = owner;
-            owner = node.declaration;
-            const auto& classInfo = std::get<semantic::TypeSymbol>(ast.symbols.at(owner).data);
+            owner = node.symbol->id;
+            const auto& classInfo = std::get<semantic::TypeSymbol>(node.symbol->data);
             const auto pad = indent(depth);
             const bool top = topLevel.contains(owner);
-            auto head = modifiers(node, depth, top);
+            auto head = modifiers(node.modifiers, depth, top);
             if (!top && head.find("static ") == std::string::npos)
             {
-                const auto enclosing = ast.enclosingClasses.find(owner);
-                if ((enclosing != ast.enclosingClasses.end() && enclosing->second.outerField != SymbolId::Invalid)
-                    || liftedTypes.contains(owner))
+                if (node.outerField || liftedTypes.contains(owner))
                     head += "static ";
             }
-            switch (node.kind)
-            {
-                case NodeKind::InterfaceDecl: head += "interface "; break;
-                case NodeKind::AnnotationDecl: head += "@interface "; break;
-                case NodeKind::EnumDecl: head += "enum "; break;
-                case NodeKind::RecordDecl: head += "record "; break;
-                default: head += "class "; break;
-            }
+
+            const auto* classNode = dynamic_cast<const ClassDecl*>(&node);
+            const auto* interfaceNode = dynamic_cast<const InterfaceDecl*>(&node);
+            const auto* recordNode = dynamic_cast<const RecordDecl*>(&node);
+            const bool annotationType = dynamic_cast<const AnnotationDecl*>(&node) != nullptr;
+            const bool enumeration = dynamic_cast<const EnumDecl*>(&node) != nullptr;
+            head += classNode ? "class " : interfaceNode ? "interface " : recordNode ? "record "
+                : annotationType ? "@interface " : "enum ";
             head += className(owner, false);
-            const auto generics = members(node, "Type parameters", [&](const Node& item) { return declaration(item, 0); });
-            if (!generics.empty())
-                head += '<' + generics + '>';
-            if (node.kind == NodeKind::RecordDecl)
-                head += '(' + members(node, "Components", [&](const Node& item) { return parameter(item, depth); }) + ')';
-            if (node.kind == NodeKind::ClassDecl && classInfo.superclass != TypeId::Invalid
-                && type(classInfo.superclass) != "java.lang.Object")
+            const auto* parameters = classNode ? &classNode->typeParameters : interfaceNode ? &interfaceNode->typeParameters
+                : recordNode ? &recordNode->typeParameters : nullptr;
+            if (parameters && !parameters->empty())
+                head += '<' + nodes(*parameters, [&](const GenericParameter& item) { return genericParameter(item); }) + '>';
+            if (recordNode)
+                head += '(' + nodes(recordNode->components, [&](const RecordComponent& item)
+                {
+                    auto declared = type(item.type == TypeId::Invalid ? writtenType(item.declaredType.get()) : item.type);
+                    if (item.varargs && declared.ends_with("[]"))
+                        declared.replace(declared.size() - 2, 2, "...");
+                    return declared + ' ' + simpleName(item);
+                }) + ')';
+            if (classNode && classInfo.superclass != TypeId::Invalid && type(classInfo.superclass) != "java.lang.Object")
                 head += " extends " + type(classInfo.superclass);
-            if (!classInfo.interfaces.empty() && node.kind != NodeKind::AnnotationDecl)
+            if (!classInfo.interfaces.empty() && !annotationType)
             {
-                head += node.kind == NodeKind::InterfaceDecl ? " extends " : " implements ";
+                head += interfaceNode ? " extends " : " implements ";
                 head += list(classInfo.interfaces, [&](TypeId id) { return type(id); });
             }
-            auto permits = members(node, "Permits", [&](const Node& item) { return type(item.type); });
-            if (!permits.empty())
-                head += " permits " + permits;
+            const auto* permits = classNode ? &classNode->permittedTypes : interfaceNode ? &interfaceNode->permittedTypes : nullptr;
+            if (permits && !permits->empty())
+                head += " permits " + nodes(*permits, [&](const TypeNode& item) { return type(item.type); });
 
-            const bool enumeration = node.kind == NodeKind::EnumDecl;
             const auto enumerationBody = enumeration ? enumBody(node) : EnumBody{};
             std::string content;
             if (enumeration)
             {
                 auto constants = list(classInfo.enumConstants, [&](SymbolId id)
                 {
-                    auto result = indent(depth + 1) + identifier(EncodingTool::utf16ToUtf8(ast.symbols.at(id).name));
+                    auto result = indent(depth + 1) + outputName(symbol(id));
                     if (const auto found = enumerationBody.constants.find(id); found != enumerationBody.constants.end())
                     {
                         const auto& created = *found->second;
-                        auto arguments = members(created, "Arguments", [&](const Node& arg) { return expression(&arg, depth + 1); },
-                            ", ", 2);
-                        if (!arguments.empty())
-                            result += '(' + arguments + ')';
-                        if (const auto* ctor = symbol(created.reference); ctor && enumerationBody.subclasses.contains(ctor->owner))
+                        auto args = nodes(created.arguments, [&](const Expr& arg) { return expression(&arg, depth + 1); }, ", ", 2);
+                        if (!args.empty())
+                            result += '(' + args + ')';
+                        if (const auto* ctor = created.reference; ctor && enumerationBody.subclasses.contains(ctor->owner))
                         {
                             const auto enumOwner = owner;
                             owner = ctor->owner;
-                            result += " {\n" + members(*classes.at(owner), "Members", [&](const Node& item)
+                            result += " {\n" + nodes(classes.at(owner)->members, [&](const Decl& item)
                             {
-                                return item.kind == NodeKind::ConstructorDecl ? "" : declaration(item, depth + 2);
+                                return dynamic_cast<const ConstructorDecl*>(&item) ? "" : declaration(item, depth + 2);
                             }, "\n\n") + '\n' + indent(depth + 1) + '}';
                             owner = enumOwner;
                         }
@@ -520,318 +488,291 @@ namespace javac
                 }, ",\n");
                 content = (constants.empty() ? indent(depth + 1) : constants) + ';';
             }
-            append(content, members(node, "Members", [&](const Node& item)
+            append(content, nodes(node.members, [&](const Decl& item)
             {
                 if (enumeration && omitEnumMember(item, classInfo, enumerationBody))
                     return std::string{};
                 return declaration(item, depth + 1);
             }, "\n\n"), "\n\n");
             if (const auto lifted = liftedClasses.find(owner); lifted != liftedClasses.end())
-                append(content, list(lifted->second, [&](const Node* item) { return declaration(*item, depth + 1); }, "\n\n"), "\n\n");
+                append(content, list(lifted->second, [&](const TypeDecl* item) { return declaration(*item, depth + 1); }, "\n\n"), "\n\n");
             owner = previous;
             return pad + head + " {\n" + (content.empty() ? "" : content + '\n') + pad + '}';
         }
 
-        std::string Renderer::callable(const Node& node, unsigned depth)
+        std::string Renderer::callable(const ExecutableDecl& node, unsigned depth)
         {
-            const bool constructor = node.kind == NodeKind::ConstructorDecl;
-            const auto* record = symbol(node.declaration);
-            const auto* method = record ? std::get_if<semantic::ExecutableSymbol>(&record->data) : nullptr;
+            const auto* ctor = dynamic_cast<const ConstructorDecl*>(&node);
+            const auto* writtenMethod = dynamic_cast<const MethodDecl*>(&node);
+            const auto* method = node.symbol ? std::get_if<semantic::ExecutableSymbol>(&node.symbol->data) : nullptr;
             const auto pad = indent(depth);
             if (method && method->isBridge)
                 return pad + "// Erasure bridge: " + simpleName(node) + '('
-                    + members(node, "Parameters", [&](const Node& item) { return parameter(item, depth); }) + ')';
-            const bool enumeration = constructor && classes.contains(owner) && classes.at(owner)->kind == NodeKind::EnumDecl;
-            const std::size_t skip = enumeration && child(node, "Parameters") ? 2 : 0;
-            auto result = pad + modifiers(node, depth);
-            const auto generics = members(node, "Type parameters", [&](const Node& item) { return declaration(item, 0); });
-            if (!generics.empty())
-                result += '<' + generics + "> ";
-            if (!constructor)
-                result += type(node.type == TypeId::Invalid ? writtenType(node, "Returns") : node.type) + ' ';
-            result += constructor ? className(owner, false) : simpleName(node);
-            if (!flag(node, "Compact"))
-                result += '(' + members(node, "Parameters", [&](const Node& item)
+                    + nodes(node.parameters, [&](const ParameterDecl& item) { return parameter(item, depth); }) + ')';
+            const bool enumeration = ctor && dynamic_cast<const EnumDecl*>(classes.at(owner));
+            const std::size_t skip = enumeration && !node.parameters.empty() ? 2 : 0;
+            auto result = pad + modifiers(node.modifiers, depth);
+            if (!node.typeParameters.empty())
+                result += '<' + nodes(node.typeParameters, [&](const GenericParameter& item) { return genericParameter(item); }) + "> ";
+            if (writtenMethod)
+            {
+                const auto resolved = method ? method->returnType : TypeId::Invalid;
+                result += type(resolved == TypeId::Invalid ? writtenType(writtenMethod->writtenReturnType.get()) : resolved) + ' ';
+            }
+            result += ctor ? className(owner, false) : simpleName(node);
+            if (!ctor || !ctor->isCompact)
+                result += '(' + nodes(node.parameters, [&](const ParameterDecl& item)
                 {
-                    const bool varargs = method && method->isVarargs && !method->parameters.empty()
-                        && method->parameters.back() == item.declaration;
+                    const bool varargs = method && method->isVarargs && !method->parameters.empty() && item.symbol
+                        && method->parameters.back() == item.symbol->id;
                     return parameter(item, depth, varargs);
                 }, ", ", skip) + ')';
             if (method && !method->thrownTypes.empty())
                 result += " throws " + list(method->thrownTypes, [&](TypeId id) { return type(id); });
-            if (const auto* value = child(node, "Default value"))
-                result += " default " + expression(value, depth);
-            if (const auto* body = child(node, "Body"))
-                return result + ' ' + block(body, depth, enumeration, false, constructor);
-            return result + ';';
+            if (writtenMethod && writtenMethod->defaultValue)
+                result += " default " + expression(writtenMethod->defaultValue.get(), depth);
+            return node.body ? result + ' ' + block(node.body.get(), depth, enumeration, false, ctor != nullptr) : result + ';';
         }
 
-        std::string Renderer::declaration(const Node& node, unsigned depth)
+        std::string Renderer::declaration(const Decl& node, unsigned depth)
         {
             const auto pad = indent(depth);
-            switch (node.kind)
+            if (const auto* type = dynamic_cast<const TypeDecl*>(&node))
+                return classDecl(*type, depth);
+            if (const auto* method = dynamic_cast<const ExecutableDecl*>(&node))
+                return callable(*method, depth);
+            if (const auto* vars = dynamic_cast<const VariableDecl*>(&node))
+                return pad + variables(*vars, depth) + ';';
+            if (const auto* initializer = dynamic_cast<const InitializerDecl*>(&node))
             {
-                case NodeKind::ClassDecl:
-                case NodeKind::InterfaceDecl:
-                case NodeKind::AnnotationDecl:
-                case NodeKind::EnumDecl:
-                case NodeKind::RecordDecl:
-                    return classDecl(node, depth);
-                case NodeKind::MethodDecl:
-                case NodeKind::ConstructorDecl:
-                    return callable(node, depth);
-                case NodeKind::FieldDecl:
-                case NodeKind::VariableDecl:
-                    return pad + variables(node, depth) + ';';
-                case NodeKind::InitializerDecl:
-                {
-                    const bool stat = flag(node, "Static");
-                    const auto* body = child(node, "Body");
-                    if (!stat && body && sharedInitializers.contains(body->id))
-                        return {}; // InstanceInitStatement expands the shared body at each constructor's insertion point.
-                    const auto kind = classes.at(owner)->kind;
-                    if (kind == NodeKind::InterfaceDecl || kind == NodeKind::AnnotationDecl)
-                        return {}; // Java requires static interface field initialization at the declaration.
-                    const bool enumeration = kind == NodeKind::EnumDecl;
-                    const auto rendered = block(body, depth, false, enumeration);
-                    return rendered == "{}" ? "" : pad + (stat ? "static " : "") + rendered;
-                }
-                case NodeKind::GenericParameter:
-                {
-                    auto bounds = members(node, "Bounds", [&](const Node& item) { return type(item.type); }, " & ");
-                    return simpleName(node) + (bounds.empty() ? "" : " extends " + bounds);
-                }
-                case NodeKind::EmptyDecl:
+                if (!initializer->isStatic && initializer->body && initializer->body->isSharedInitializer)
                     return {};
-                default:
-                    return pad + "// Unrepresentable declaration @" + std::to_string(static_cast<std::uint32_t>(node.id));
+                const auto* enclosing = classes.at(owner);
+                if (dynamic_cast<const InterfaceDecl*>(enclosing) || dynamic_cast<const AnnotationDecl*>(enclosing))
+                    return {}; // Java requires static interface field initialization at the declaration.
+                const auto rendered = block(initializer->body.get(), depth, false, dynamic_cast<const EnumDecl*>(enclosing) != nullptr);
+                return rendered == "{}" ? "" : pad + (initializer->isStatic ? "static " : "") + rendered;
             }
+            if (dynamic_cast<const EmptyDecl*>(&node))
+                return {};
+            return pad + "// Unrepresentable declaration @" + std::to_string(static_cast<std::uint32_t>(node.id));
         }
 
-        std::string Renderer::block(const Node* node, unsigned depth, bool enumConstructor, bool enumInitializer, bool constructor)
+        std::string Renderer::block(const BlockStatement* node, unsigned depth, bool enumConstructor,
+            bool enumInitializer, bool constructor)
         {
             if (!node)
                 return "{}";
             std::string firstCall;
-            auto contents = members(*node, "Statements", [&](const Node& item)
+            auto contents = nodes(node->statements, [&](const Statement& item)
             {
                 if (enumInitializer && enumSetup(item))
                     return std::string{};
-                if (constructor && item.kind == NodeKind::ConstructorCallStatement)
+                if (const auto* call = constructor ? dynamic_cast<const ConstructorCallStatement*>(&item) : nullptr)
                 {
-                    if (enumConstructor && flag(item, "Super"))
+                    if (enumConstructor && call->isSuper)
                         return std::string{};
-                    firstCall = enumConstructor ? indent(depth + 1) + "this(" + members(item, "Arguments",
-                        [&](const Node& arg) { return expression(&arg, depth + 1); }, ", ", 2) + ");"
+                    firstCall = enumConstructor ? indent(depth + 1) + "this(" + nodes(call->arguments,
+                        [&](const Expr& arg) { return expression(&arg, depth + 1); }, ", ", 2) + ");"
                         : statement(item, depth + 1);
                     return std::string{};
                 }
                 return statement(item, depth + 1);
             }, "\n");
-            append(firstCall, std::move(contents), "\n");
+            append(firstCall, smove(contents), "\n");
             return firstCall.empty() ? "{}" : "{\n" + firstCall + '\n' + indent(depth) + '}';
         }
 
-        std::string Renderer::branch(const Node* node, unsigned depth)
+        std::string Renderer::branch(const Statement* node, unsigned depth)
         {
             if (!node)
                 return "{}";
-            if (node->kind == NodeKind::BlockStatement)
-                return block(node, depth);
+            if (const auto* body = dynamic_cast<const BlockStatement*>(node))
+                return block(body, depth);
             return "{\n" + statement(*node, depth + 1) + '\n' + indent(depth) + '}';
         }
 
-        std::string Renderer::switchBody(const Node& node, unsigned depth)
+        std::string Renderer::switchBody(const SwitchBody& node, unsigned depth)
         {
-            auto body = members(node, "Cases", [&](const Node& arm)
+            auto body = nodes(node.cases, [&](const SwitchCase& arm)
             {
-                const auto* value = child(arm, "Rule expr");
-                const auto* rule = child(arm, "Rule statement");
-                auto labels = members(arm, "Labels", [&](const Node& label)
+                const auto* value = arm.ruleExpr.get();
+                const auto* rule = arm.ruleStatement.get();
+                auto labels = nodes(arm.labels, [&](const SwitchLabel& label)
                 {
-                    std::string head = members(label, "Values", [&](const Node& item) { return expression(&item, depth + 1); });
-                    append(head, members(label, "Patterns", [&](const Node& item) { return expression(&item, depth + 1); }), ", ");
-                    if (flag(label, "Default"))
+                    std::string head = nodes(label.caseExprs, [&](const Expr& item) { return expression(&item, depth + 1); });
+                    append(head, nodes(label.patterns, [&](const Pattern& item) { return pattern(item, depth + 1); }), ", ");
+                    if (label.hasDefault)
                         append(head, "default", ", ");
                     if (head != "default")
                         head = "case " + head;
-                    if (const auto* guard = child(label, "Guard"))
-                        head += " when " + expression(guard, depth + 1);
+                    if (label.guardExpr)
+                        head += " when " + expression(label.guardExpr.get(), depth + 1);
                     return indent(depth + 1) + head + (value || rule ? " -> " : ":");
                 }, "\n");
                 if (value)
                     return labels + expression(value, depth + 1) + ';';
                 if (rule)
                 {
-                    if (rule->kind == NodeKind::ThrowStatement || rule->kind == NodeKind::ExprStatement)
+                    if (dynamic_cast<const ThrowStatement*>(rule) || dynamic_cast<const ExprStatement*>(rule))
                         return labels + statement(*rule, depth + 1).substr(indent(depth + 1).size());
                     return labels + branch(rule, depth + 1);
                 }
-                append(labels, members(arm, "Statements", [&](const Node& item)
-                {
-                    return statement(item, depth + 2);
-                }, "\n"), "\n");
+                append(labels, nodes(arm.statements, [&](const Statement& item) { return statement(item, depth + 2); }, "\n"), "\n");
                 return labels;
             }, "\n");
-            return "switch (" + expression(child(node, "Selector"), depth) + ") {\n" + body + '\n' + indent(depth) + '}';
+            return "switch (" + expression(node.selectorExpr.get(), depth) + ") {\n" + body + '\n' + indent(depth) + '}';
         }
 
-        std::string Renderer::statement(const Node& node, unsigned depth)
+        std::string Renderer::statement(const Statement& node, unsigned depth)
         {
             const auto pad = indent(depth);
-            const auto expr = [&](std::string_view role) { return expression(child(node, role), depth); };
-            const auto branchFor = [&](std::string_view role) { return branch(child(node, role), depth); };
-            switch (node.kind)
+            const auto expr = [&](const uptr<Expr>& item) { return expression(item.get(), depth); };
+            const auto body = [&](const auto& item) { return branch(item.get(), depth); };
+            const auto label = [](ustr_view value) { return identifier(EncodingTool::utf16ToUtf8(value)); };
+            if (const auto* item = dynamic_cast<const BlockStatement*>(&node))
+                return pad + block(item, depth);
+            if (const auto* item = dynamic_cast<const DeclStatement*>(&node))
+                return item->declaration ? declaration(*item->declaration, depth) : pad + ';';
+            if (const auto* item = dynamic_cast<const ExprStatement*>(&node))
             {
-                case NodeKind::BlockStatement:
-                    return pad + block(&node, depth);
-                case NodeKind::DeclStatement:
-                    if (const auto* declared = child(node, "Declaration"))
-                        return declaration(*declared, depth);
-                    return pad + ';';
-                case NodeKind::ExprStatement:
-                    if (const auto* value = child(node, "Expression"); value && value->kind == NodeKind::ConversionExpr)
-                        return pad + type(value->type) + " cppjavac$discarded$"
-                            + std::to_string(static_cast<std::uint32_t>(value->id)) + " = " + expr("Expression") + ';';
-                    return pad + expr("Expression") + ';';
-                case NodeKind::EmptyStatement:
-                    return pad + ';';
-                case NodeKind::ReturnStatement:
-                    return pad + "return" + (child(node, "Value") ? ' ' + expr("Value") : "") + ';';
-                case NodeKind::ThrowStatement:
-                    return pad + "throw " + expr("Value") + ';';
-                case NodeKind::YieldStatement:
-                    return pad + "yield " + expr("Value") + ';';
-                case NodeKind::ConstructorCallStatement:
+                if (const auto* value = dynamic_cast<const ConversionExpr*>(item->expression.get()))
+                    return pad + type(value->type) + " cppjavac$discarded$"
+                        + std::to_string(static_cast<std::uint32_t>(value->id)) + " = " + expr(item->expression) + ';';
+                return pad + expr(item->expression) + ';';
+            }
+            if (dynamic_cast<const EmptyStatement*>(&node))
+                return pad + ';';
+            if (const auto* item = dynamic_cast<const ReturnStatement*>(&node))
+                return pad + "return" + (item->value ? ' ' + expr(item->value) : "") + ';';
+            if (const auto* item = dynamic_cast<const ThrowStatement*>(&node))
+                return pad + "throw " + expr(item->value) + ';';
+            if (const auto* item = dynamic_cast<const YieldStatement*>(&node))
+                return pad + "yield " + expr(item->value) + ';';
+            if (const auto* item = dynamic_cast<const ConstructorCallStatement*>(&node))
+            {
+                auto qualifier = expr(item->qualifier);
+                if (!qualifier.empty())
+                    qualifier += '.';
+                return pad + qualifier + (item->isSuper ? "super(" : "this(")
+                    + nodes(item->arguments, [&](const Expr& arg) { return expression(&arg, depth); }) + ");";
+            }
+            if (const auto* item = dynamic_cast<const InstanceInitStatement*>(&node))
+                return item->initializer ? pad + block(item->initializer, depth) : pad + "// Missing instance initializer";
+            if (const auto* item = dynamic_cast<const IfStatement*>(&node))
+            {
+                auto result = pad + "if (" + expr(item->condition) + ") " + body(item->thenBranch);
+                if (item->elseBranch)
+                    result += " else " + body(item->elseBranch);
+                return result;
+            }
+            if (const auto* item = dynamic_cast<const WhileStatement*>(&node))
+                return pad + "while (" + expr(item->condition) + ") " + body(item->body);
+            if (const auto* item = dynamic_cast<const DoWhileStatement*>(&node))
+                return pad + "do " + body(item->body) + " while (" + expr(item->condition) + ");";
+            if (const auto* item = dynamic_cast<const ForStatement*>(&node))
+            {
+                auto initializer = item->initializerDecl ? variables(*item->initializerDecl, depth)
+                    : nodes(item->initializerExprs, [&](const Expr& arg) { return expression(&arg, depth); });
+                return pad + "for (" + initializer + "; " + expr(item->condition) + "; "
+                    + nodes(item->updateExprs, [&](const Expr& arg) { return expression(&arg, depth); }) + ") " + body(item->body);
+            }
+            if (const auto* item = dynamic_cast<const LabeledStatement*>(&node))
+                return item->statement ? pad + label(item->label) + ": " + statement(*item->statement, depth).substr(pad.size())
+                    : pad + ';';
+            if (const auto* item = dynamic_cast<const BreakStatement*>(&node))
+                return pad + "break" + (item->label ? ' ' + label(*item->label) : "") + ';';
+            if (const auto* item = dynamic_cast<const ContinueStatement*>(&node))
+                return pad + "continue" + (item->label ? ' ' + label(*item->label) : "") + ';';
+            if (const auto* item = dynamic_cast<const GotoStatement*>(&node))
+                return pad + "/* goto " + label(item->label) + " */;";
+            if (const auto* item = dynamic_cast<const SynchronizedStatement*>(&node))
+                return pad + "synchronized (" + expr(item->monitorExpr) + ") " + body(item->body);
+            if (const auto* item = dynamic_cast<const TryStatement*>(&node))
+            {
+                auto result = pad + "try " + body(item->tryBlock);
+                result += nodes(item->catches, [&](const CatchClause& clause)
                 {
-                    auto qualifier = expr("Qualifier");
-                    if (!qualifier.empty())
-                        qualifier += '.';
-                    return pad + qualifier + (flag(node, "Super") ? "super(" : "this(")
-                        + members(node, "Arguments", [&](const Node& item) { return expression(&item, depth); }) + ");";
-                }
-                case NodeKind::InstanceInitStatement:
-                {
-                    const auto found = nodes.find(node.flowTarget);
-                    return found != nodes.end() ? pad + block(found->second, depth) : pad + "// Missing instance initializer";
-                }
-                case NodeKind::IfStatement:
-                {
-                    auto result = pad + "if (" + expr("Condition") + ") " + branchFor("Then branch");
-                    if (child(node, "Else branch"))
-                        result += " else " + branchFor("Else branch");
-                    return result;
-                }
-                case NodeKind::WhileStatement:
-                    return pad + "while (" + expr("Condition") + ") " + branchFor("Body");
-                case NodeKind::DoWhileStatement:
-                    return pad + "do " + branchFor("Body") + " while (" + expr("Condition") + ");";
-                case NodeKind::ForStatement:
-                {
-                    auto initializer = members(node, "Initializers", [&](const Node& item) { return expression(&item, depth); });
-                    if (const auto* declaration = child(node, "Initializer declaration"))
-                        initializer = variables(*declaration, depth);
-                    return pad + "for (" + initializer + "; " + expr("Condition") + "; "
-                        + members(node, "Updates", [&](const Node& item) { return expression(&item, depth); }) + ") " + branchFor("Body");
-                }
-                case NodeKind::LabeledStatement:
-                    if (const auto* body = child(node, "Statement"))
-                        return pad + identifier(text(node, "Label")) + ": " + statement(*body, depth).substr(pad.size());
-                    return pad + ';';
-                case NodeKind::BreakStatement:
-                case NodeKind::ContinueStatement:
-                {
-                    auto label = identifier(text(node, "Label"));
-                    return pad + (node.kind == NodeKind::BreakStatement ? "break" : "continue")
-                        + (label.empty() ? "" : ' ' + label) + ';';
-                }
-                case NodeKind::GotoStatement:
-                    return pad + "/* goto " + identifier(text(node, "Label")) + " */;";
-                case NodeKind::SynchronizedStatement:
-                    return pad + "synchronized (" + expr("Monitor") + ") " + branchFor("Body");
-                case NodeKind::TryStatement:
-                {
-                    auto result = pad + "try " + branchFor("Try body");
-                    result += members(node, "Catches", [&](const Node& item)
-                    {
-                        auto types = members(item, "Exception types", [&](const Node& option) { return type(option.type); }, " | ");
-                        if (types.empty())
-                            types = type(item.type);
-                        return " catch (" + modifiers(item, depth) + types + ' ' + simpleName(item) + ") "
-                            + branch(child(item, "Body"), depth);
-                    }, "");
-                    if (child(node, "Finally"))
-                        result += " finally " + branchFor("Finally");
-                    return result;
-                }
-                case NodeKind::SwitchStatement:
-                    return pad + switchBody(node, depth);
-                default:
-                    return pad + "// Unrepresentable statement @" + std::to_string(static_cast<std::uint32_t>(node.id));
+                    auto types = nodes(clause.exceptionTypes, [&](const TypeNode& option) { return type(option.type); }, " | ");
+                    if (types.empty())
+                        types = type(clause.type);
+                    return " catch (" + modifiers(clause.modifiers, depth) + types + ' ' + simpleName(clause) + ") " + body(clause.body);
+                }, "");
+                if (item->finallyBlock)
+                    result += " finally " + body(item->finallyBlock);
+                return result;
+            }
+            if (const auto* item = dynamic_cast<const SwitchStatement*>(&node))
+                return pad + switchBody(*item, depth);
+            return pad + "// Unrepresentable statement @" + std::to_string(static_cast<std::uint32_t>(node.id));
+        }
+
+        const Expr* unconverted(const Expr* node)
+        {
+            for (;;)
+            {
+                if (const auto* conversion = dynamic_cast<const ConversionExpr*>(node))
+                    node = conversion->value.get();
+                else if (const auto* paren = dynamic_cast<const ParenExpr*>(node))
+                    node = paren->expression.get();
+                else
+                    return node;
             }
         }
 
-        const Node* unconverted(const Node* node)
+        std::string_view binaryOperator(const BinaryExpr& node)
         {
-            while (node && (node->kind == NodeKind::ConversionExpr || node->kind == NodeKind::ParenExpr))
-                node = child(*node, node->kind == NodeKind::ParenExpr ? "Expression" : "Value");
-            return node;
+            if (const auto* item = dynamic_cast<const ArithmeticExpr*>(&node)) return render::enumName(item->op);
+            if (const auto* item = dynamic_cast<const CompareExpr*>(&node)) return render::enumName(item->op);
+            if (const auto* item = dynamic_cast<const LogicalExpr*>(&node)) return render::enumName(item->op);
+            if (const auto* item = dynamic_cast<const BitwiseExpr*>(&node)) return render::enumName(item->op);
+            if (const auto* item = dynamic_cast<const ShiftExpr*>(&node)) return render::enumName(item->op);
+            if (const auto* item = dynamic_cast<const AssignExpr*>(&node)) return render::enumName(item->op);
+            return {};
         }
 
-        std::string Renderer::assignmentTarget(const Node* node, unsigned depth)
+        std::string Renderer::assignmentTarget(const Expr* node, unsigned depth)
         {
-            if (node && node->kind == NodeKind::MemberAccessExpr)
-            {
-                const auto* receiver = child(*node, "Receiver");
-                const auto* field = symbol(node->reference);
-                if (receiver && receiver->kind == NodeKind::TypeReference && field && field->owner == owner
-                    && std::ranges::find(field->modifiers, FlagType::Final) != field->modifiers.end())
-                    return simpleName(*node);
-            }
+            if (const auto* item = dynamic_cast<const MemberAccessExpr*>(node))
+                if (dynamic_cast<const TypeReference*>(item->receiver.get()) && item->reference && item->reference->owner == owner
+                    && std::ranges::find(item->reference->modifiers, FlagType::Final) != item->reference->modifiers.end())
+                    return simpleName(*item);
             return expression(node, depth, true);
         }
 
-        std::string Renderer::update(const Node& node, unsigned depth)
+        std::string Renderer::update(const UpdateExpr& node, unsigned depth)
         {
-            const auto target = assignmentTarget(child(node, "Target"), depth);
-            const auto* value = unconverted(child(node, "Value"));
-            if (value)
+            const auto target = assignmentTarget(node.target.get(), depth);
+            const auto* value = unconverted(node.value.get());
+            if (const auto* binary = dynamic_cast<const BinaryExpr*>(value))
             {
-                const auto* left = unconverted(child(*value, "Left"));
-                const auto* right = child(*value, "Right");
-                const auto* operation = value->properties.empty() ? nullptr : &value->properties.front().value;
-                if (left && left->kind == NodeKind::UpdateValueExpr && left->flowTarget == node.id && right && operation)
+                const auto* left = dynamic_cast<const UpdateValueExpr*>(unconverted(binary->left.get()));
+                const auto* right = binary->right.get();
+                if (left && left->updateTarget == node.id && right)
                 {
-                    const auto op = std::visit([]<class T>(T item) -> std::string_view
-                    {
-                        if constexpr (std::is_same_v<T, ast::ArithmeticOp> || std::is_same_v<T, ast::BitwiseOp>
-                            || std::is_same_v<T, ast::ShiftOp>)
-                            return render::enumName(item);
-                        else
-                            return {};
-                    }, *operation);
-                    const auto* rhs = unconverted(right);
-                    const auto* constant = rhs ? property<ConstantValue>(*rhs, "Value") : nullptr;
-                    const auto* number = constant ? std::get_if<jint>(constant) : nullptr;
-                    const bool old = flag(node, "Returns original value");
-                    if ((op == "+" || op == "-") && number && *number == 1 && (old || node.type == left->type))
+                    const auto op = binaryOperator(*binary);
+                    const auto* constant = dynamic_cast<const IntExpr*>(unconverted(right));
+                    if ((op == "+" || op == "-") && constant && constant->value == 1
+                        && (node.returnOldValue || node.type == left->type))
                     {
                         const auto token = op == "+" ? "++" : "--";
-                        return old ? target + token : token + target;
+                        return node.returnOldValue ? target + token : token + target;
                     }
-                    if (!old && !op.empty())
+                    if (!node.returnOldValue && !op.empty())
                         return target + ' ' + std::string(op) + "= " + expression(right, depth, true);
                 }
-                // String += lowers to a helper call whose first array element is the old value.
-                if (value->kind == NodeKind::CallExpr)
+            }
+            if (const auto* call = dynamic_cast<const CallExpr*>(value); call && !call->arguments.empty())
+            {
+                // Lowered String += passes the old value as the first element of the array.
+                const auto* array = dynamic_cast<const NewArrayExpr*>(call->arguments.front().get());
+                if (array && array->initializer && !array->initializer->elements.empty())
                 {
-                    const auto* array = child(*value, "Arguments");
-                    const auto* initial = array ? child(*array, "Initializer") : nullptr;
-                    const auto* first = initial ? unconverted(child(*initial, "Elements")) : nullptr;
-                    if (first && first->kind == NodeKind::UpdateValueExpr && first->flowTarget == node.id)
+                    const auto& elements = array->initializer->elements;
+                    const auto* old = dynamic_cast<const UpdateValueExpr*>(unconverted(elements.front().get()));
+                    if (old && old->updateTarget == node.id)
                     {
-                        auto rhs = members(*initial, "Elements", [&](const Node& item) { return expression(&item, depth, true); },
-                            " + ", 1);
+                        auto rhs = nodes(elements, [&](const Expr& item) { return expression(&item, depth, true); }, " + ", 1);
                         if (!rhs.empty())
                             return target + " += \"\" + " + rhs;
                     }
@@ -840,196 +781,202 @@ namespace javac
             return target + " = /* unrepresentable update @" + std::to_string(static_cast<std::uint32_t>(node.id)) + " */ " + target;
         }
 
-        std::string Renderer::expression(const Node* node, unsigned depth, bool nested)
+        std::string Renderer::callArguments(const CallExpr& node, unsigned depth)
+        {
+            const auto normal = [&]
+            {
+                return nodes(node.arguments, [&](const Expr& item) { return expression(&item, depth); });
+            };
+            if (!node.invocation || node.invocation->signature.parameterTypes.size() != 1 || node.arguments.size() != 1)
+                return normal();
+            const auto* method = node.invocation->target;
+            const auto* declaringClass = method ? symbol(method->owner) : nullptr;
+            if (!declaringClass || declaringClass->qualifiedName != JAVA_LANG_STRING || method->name != u"valueOf")
+                return normal();
+
+            const auto formal = node.invocation->signature.parameterTypes.front();
+            const auto found = ast.types.find(formal);
+            const auto* declared = found == ast.types.end() ? nullptr : std::get_if<semantic::DeclaredType>(&found->second);
+            const auto* parameterClass = declared ? symbol(declared->declaration) : nullptr;
+            const auto& argument = node.arguments.front();
+            if (argument->type == formal || !parameterClass || parameterClass->qualifiedName != JAVA_LANG_OBJECT)
+                return normal();
+
+            // Java overload resolution could otherwise select valueOf(char[]) when re-reading this call.
+            return '(' + type(formal) + ") " + expression(argument.get(), depth, true);
+        }
+
+        std::string Renderer::expression(const Expr* node, unsigned depth, bool nested)
         {
             if (!node)
                 return {};
-            const auto expr = [&](std::string_view role) { return expression(child(*node, role), depth, true); };
+            const auto expr = [&](const uptr<Expr>& value) { return expression(value.get(), depth, true); };
             const auto grouped = [&](std::string value) { return nested ? '(' + value + ')' : value; };
-            const auto args = [&]
+            if (const auto* item = dynamic_cast<const NameExpr*>(node))
             {
-                return members(*node, "Arguments", [&](const Node& item) { return expression(&item, depth); });
-            };
-            const auto op = [&]() -> std::string
-            {
-                for (const auto& prop : node->properties)
-                    if (prop.role == "Operator")
-                        return std::visit([]<class T>(T item) -> std::string
-                        {
-                            if constexpr (std::is_enum_v<T>)
-                                return std::string(render::enumName(item));
-                            else
-                                return {};
-                        }, prop.value);
-                return {};
-            };
-            switch (node->kind)
-            {
-                case NodeKind::NameExpr:
-                    if (const auto* record = symbol(node->reference); record && record->owner != owner && symbol(record->owner)
-                        && std::holds_alternative<semantic::TypeSymbol>(ast.symbols.at(record->owner).data)
-                        && std::ranges::find(record->modifiers, FlagType::Static) != record->modifiers.end())
-                        return className(record->owner) + '.' + simpleName(*node);
-                    return simpleName(*node);
-                case NodeKind::TypeReference:
-                    return className(node->reference);
-                case NodeKind::MemberAccessExpr:
-                    return expr("Receiver") + '.' + simpleName(*node);
-                case NodeKind::ArrayLength:
-                    return expr("Receiver") + ".length";
-                case NodeKind::ArrayAccessExpr:
-                    return expr("Array expr") + '[' + expression(child(*node, "Index expr"), depth) + ']';
-                case NodeKind::ThisExpr:
-                    return "this";
-                case NodeKind::SuperExpr:
-                {
-                    auto qualifier = identifier(text(*node, "Qualifier"));
-                    return qualifier.empty() ? "super" : qualifier + ".super";
-                }
-                case NodeKind::NullExpr:
-                    return "null";
-                case NodeKind::Annotation:
-                    return annotation(*node, depth);
-                case NodeKind::ParenExpr:
-                    return '(' + expression(child(*node, "Expression"), depth) + ')';
-                case NodeKind::ArithmeticExpr:
-                case NodeKind::BitwiseExpr:
-                case NodeKind::CompareExpr:
-                case NodeKind::LogicalExpr:
-                case NodeKind::ShiftExpr:
-                    return grouped(expr("Left") + ' ' + op() + ' ' + expr("Right"));
-                case NodeKind::AssignExpr:
-                {
-                    const auto* right = child(*node, "Right");
-                    auto value = expr("Right");
-                    if (right && right->kind == NodeKind::ArrayInitializerExpr)
-                        value = "new " + type(right->type) + value;
-                    return grouped(assignmentTarget(child(*node, "Left"), depth) + ' ' + op() + ' ' + value);
-                }
-                case NodeKind::UnaryExpr:
-                    return grouped(op() + ' ' + expr("Operand"));
-                case NodeKind::UpdateExpr:
-                    return grouped(update(*node, depth));
-                case NodeKind::ConditionalExpr:
-                    return grouped(expr("Condition") + " ? " + expr("When true") + " : " + expr("When false"));
-                case NodeKind::CallExpr:
-                    return expr("Callee") + '(' + args() + ')';
-                case NodeKind::NewExpr:
-                {
-                    const auto qualifier = expr("Qualifier");
-                    auto name = type(writtenType(*node, "Type", node->type));
-                    if (!qualifier.empty())
-                        if (const auto* ctor = symbol(node->reference))
-                            name = className(ctor->owner, false);
-                    return (qualifier.empty() ? "" : qualifier + '.') + "new " + name + '(' + args() + ')';
-                }
-                case NodeKind::NewArrayExpr:
-                {
-                    auto dimensions = members(*node, "Dimensions", [&](const Node& item)
-                    {
-                        return '[' + expression(child(item, "Size"), depth) + ']';
-                    }, "");
-                    auto element = writtenType(*node, "Element type");
-                    if (element == TypeId::Invalid)
-                    {
-                        element = node->type;
-                        for (const auto& item : node->children)
-                            if (item.role == "Dimensions")
-                                if (const auto found = ast.types.find(element); found != ast.types.end())
-                                    if (const auto* array = std::get_if<semantic::ArrayType>(&found->second))
-                                        element = array->component;
-                    }
-                    auto elementName = type(element);
-                    if (const auto bracket = elementName.find('['); bracket != std::string::npos)
-                    {
-                        dimensions += elementName.substr(bracket);
-                        elementName.resize(bracket);
-                    }
-                    std::string raw;
-                    int arguments = 0;
-                    for (const char ch : elementName)
-                    {
-                        if (ch == '<') ++arguments;
-                        else if (ch == '>') --arguments;
-                        else if (!arguments) raw += ch;
-                    }
-                    auto result = "new " + raw + dimensions + expr("Initializer");
-                    if (raw != elementName)
-                        result = grouped('(' + type(node->type) + ") " + result);
-                    return result;
-                }
-                case NodeKind::ArrayInitializerExpr:
-                    return '{' + members(*node, "Elements", [&](const Node& item) { return expression(&item, depth); }) + '}';
-                case NodeKind::ClassLiteralExpr:
-                    return type(writtenType(*node, "Type")) + ".class";
-                case NodeKind::CastExpr:
-                {
-                    auto bounds = members(*node, "Additional bounds", [&](const Node& item)
-                    {
-                        return " & " + type(item.type);
-                    }, "");
-                    return grouped('(' + type(writtenType(*node, "Cast type", node->type), false, true) + bounds + ") " + expr("Value"));
-                }
-                case NodeKind::ConversionExpr:
-                {
-                    const auto* kind = property<ast::ConversionKind>(*node, "Conversion");
-                    if (kind && *kind == ast::ConversionKind::RequireNonNull)
-                        return "java.util.Objects.requireNonNull(" + expr("Value") + ')';
-                    if (kind && *kind == ast::ConversionKind::Box)
-                        return type(node->type) + ".valueOf(" + expr("Value") + ')';
-                    if (kind && *kind == ast::ConversionKind::Unbox)
-                        return expr("Value") + '.' + type(node->type) + "Value()";
-                    return grouped('(' + type(node->type, false, true) + ") " + expr("Value"));
-                }
-                case NodeKind::InstanceOfExpr:
-                {
-                    const auto* pattern = child(*node, "Pattern");
-                    return grouped(expr("Value") + " instanceof "
-                        + (pattern ? expression(pattern, depth) : type(writtenType(*node, "Test type"))));
-                }
-                case NodeKind::TypePattern:
-                    return type(writtenType(*node, "Type", node->type)) + ' ' + simpleName(*node);
-                case NodeKind::RecordPattern:
-                    return type(writtenType(*node, "Type", node->type)) + '('
-                        + members(*node, "Components", [&](const Node& item) { return expression(&item, depth); }) + ')';
-                case NodeKind::UnnamedPattern:
-                    return "_";
-                case NodeKind::SwitchExpr:
-                    return grouped(switchBody(*node, depth));
-                default:
-                    if (const auto* value = property<ConstantValue>(*node, "Value"))
-                        return literal(*value);
-                    return "/* unrepresentable expression @" + std::to_string(static_cast<std::uint32_t>(node->id)) + " */ null";
+                if (const auto* record = item->reference; record && record->owner != owner && symbol(record->owner)
+                    && std::holds_alternative<semantic::TypeSymbol>(ast.symbols.at(record->owner).data)
+                    && std::ranges::find(record->modifiers, FlagType::Static) != record->modifiers.end())
+                    return className(record->owner) + '.' + simpleName(*item);
+                return simpleName(*item);
             }
+            if (const auto* item = dynamic_cast<const TypeReference*>(node))
+                return className(item->reference->id);
+            if (const auto* item = dynamic_cast<const MemberAccessExpr*>(node))
+                return expr(item->receiver) + '.' + simpleName(*item);
+            if (const auto* item = dynamic_cast<const ArrayLength*>(node))
+                return expr(item->receiver) + ".length";
+            if (const auto* item = dynamic_cast<const ArrayAccessExpr*>(node))
+                return expr(item->arrayExpr) + '[' + expression(item->indexExpr.get(), depth) + ']';
+            if (const auto* item = dynamic_cast<const ThisExpr*>(node))
+                return item->qualifier.empty() ? "this" : identifier(EncodingTool::utf16ToUtf8(item->qualifier)) + ".this";
+            if (const auto* item = dynamic_cast<const SuperExpr*>(node))
+                return item->qualifier.empty() ? "super" : identifier(EncodingTool::utf16ToUtf8(item->qualifier)) + ".super";
+            if (dynamic_cast<const NullExpr*>(node))
+                return "null";
+            if (const auto* item = dynamic_cast<const Annotation*>(node))
+                return annotation(*item, depth);
+            if (const auto* item = dynamic_cast<const ParenExpr*>(node))
+                return '(' + expression(item->expression.get(), depth) + ')';
+            if (const auto* item = dynamic_cast<const AssignExpr*>(node))
+            {
+                auto value = expr(item->right);
+                if (dynamic_cast<const ArrayInitializerExpr*>(item->right.get()))
+                    value = "new " + type(item->right->type) + value;
+                return grouped(assignmentTarget(item->left.get(), depth) + ' ' + std::string(render::enumName(item->op)) + ' ' + value);
+            }
+            if (const auto* item = dynamic_cast<const BinaryExpr*>(node))
+                return grouped(expr(item->left) + ' ' + std::string(binaryOperator(*item)) + ' ' + expr(item->right));
+            if (const auto* item = dynamic_cast<const UnaryExpr*>(node))
+                return grouped(std::string(render::enumName(item->op)) + ' ' + expr(item->operand));
+            if (const auto* item = dynamic_cast<const UpdateExpr*>(node))
+                return grouped(update(*item, depth));
+            if (const auto* item = dynamic_cast<const ConditionalExpr*>(node))
+                return grouped(expr(item->condition) + " ? " + expr(item->whenTrue) + " : " + expr(item->whenFalse));
+            if (const auto* item = dynamic_cast<const CallExpr*>(node))
+                return expr(item->callee) + '(' + callArguments(*item, depth) + ')';
+            if (const auto* item = dynamic_cast<const NewExpr*>(node))
+            {
+                const auto qualifier = expr(item->qualifier);
+                auto name = type(writtenType(item->classType.get(), item->type));
+                if (!qualifier.empty() && item->reference)
+                    name = className(item->reference->owner, false);
+                return (qualifier.empty() ? "" : qualifier + '.') + "new " + name + '('
+                    + nodes(item->arguments, [&](const Expr& arg) { return expression(&arg, depth); }) + ')';
+            }
+            if (const auto* item = dynamic_cast<const NewArrayExpr*>(node))
+            {
+                auto dimensions = nodes(item->dimensions, [&](const ArrayDimensionExpr& dimension)
+                {
+                    return '[' + expression(dimension.sizeExpr.get(), depth) + ']';
+                }, "");
+                auto element = writtenType(item->elementType.get());
+                if (element == TypeId::Invalid)
+                {
+                    element = item->type;
+                    for (std::size_t i = 0; i < item->dimensions.size(); ++i)
+                        if (const auto found = ast.types.find(element); found != ast.types.end())
+                            if (const auto* array = std::get_if<semantic::ArrayType>(&found->second))
+                                element = array->component;
+                }
+                auto elementName = type(element);
+                if (const auto bracket = elementName.find('['); bracket != std::string::npos)
+                {
+                    dimensions += elementName.substr(bracket);
+                    elementName.resize(bracket);
+                }
+                std::string raw;
+                int arguments = 0;
+                for (const char ch : elementName)
+                {
+                    if (ch == '<') ++arguments;
+                    else if (ch == '>') --arguments;
+                    else if (!arguments) raw += ch;
+                }
+                auto result = "new " + raw + dimensions + expression(item->initializer.get(), depth);
+                if (raw != elementName)
+                    result = grouped('(' + type(item->type) + ") " + result);
+                return result;
+            }
+            if (const auto* item = dynamic_cast<const ArrayInitializerExpr*>(node))
+                return '{' + nodes(item->elements, [&](const Expr& element) { return expression(&element, depth); }) + '}';
+            if (const auto* item = dynamic_cast<const ClassLiteralExpr*>(node))
+                return type(writtenType(item->literalType.get())) + ".class";
+            if (const auto* item = dynamic_cast<const CastExpr*>(node))
+            {
+                const auto bounds = nodes(item->additionalBounds, [&](const TypeNode& bound) { return " & " + type(bound.type); }, "");
+                return grouped('(' + type(writtenType(item->castType.get(), item->type), false, true) + bounds + ") " + expr(item->value));
+            }
+            if (const auto* item = dynamic_cast<const ConversionExpr*>(node))
+            {
+                if (item->conversion == ast::ConversionKind::RequireNonNull)
+                    return "java.util.Objects.requireNonNull(" + expr(item->value) + ')';
+                if (item->conversion == ast::ConversionKind::Box)
+                    return type(item->type) + ".valueOf(" + expr(item->value) + ')';
+                if (item->conversion == ast::ConversionKind::Unbox)
+                    return expr(item->value) + '.' + type(item->type) + "Value()";
+                return grouped('(' + type(item->type, false, true) + ") " + expr(item->value));
+            }
+            if (const auto* item = dynamic_cast<const InstanceOfExpr*>(node))
+                return grouped(expr(item->value) + " instanceof "
+                    + (item->pattern ? pattern(*item->pattern, depth) : type(writtenType(item->testType.get()))));
+            if (const auto* item = dynamic_cast<const SwitchExpr*>(node))
+                return grouped(switchBody(*item, depth));
+
+            if (const auto* item = dynamic_cast<const IntExpr*>(node))
+                return literal(item->value);
+            if (const auto* item = dynamic_cast<const LongExpr*>(node))
+                return literal(item->value);
+            if (const auto* item = dynamic_cast<const FloatExpr*>(node))
+                return literal(item->value);
+            if (const auto* item = dynamic_cast<const DoubleExpr*>(node))
+                return literal(item->value);
+            if (const auto* item = dynamic_cast<const CharExpr*>(node))
+                return literal(item->value);
+            if (const auto* item = dynamic_cast<const ShortExpr*>(node))
+                return literal(item->value);
+            if (const auto* item = dynamic_cast<const ByteExpr*>(node))
+                return literal(item->value);
+            if (const auto* item = dynamic_cast<const BooleanExpr*>(node))
+                return literal(item->value);
+            if (const auto* item = dynamic_cast<const StringExpr*>(node))
+                return literal(item->value);
+            return "/* unrepresentable expression @" + std::to_string(static_cast<std::uint32_t>(node->id)) + " */ null";
         }
 
-        std::string Renderer::module(const Node& node, unsigned depth)
+        std::string Renderer::pattern(const Pattern& node, unsigned depth)
         {
-            const auto prefix = members(node, "Annotations", [&](const Node& ann) { return annotation(ann, depth) + '\n'; }, "");
-            auto result = prefix + (flag(node, "Open") ? "open module " : "module ") + simpleName(node) + " {\n";
-            result += members(node, "Directives", [&](const Node& directive)
+            if (const auto* item = dynamic_cast<const TypePattern*>(&node))
+                return type(writtenType(item->declaredType.get(), item->type)) + ' ' + simpleName(*item);
+            if (const auto* item = dynamic_cast<const RecordPattern*>(&node))
+                return type(writtenType(item->declaredType.get())) + '('
+                    + nodes(item->components, [&](const Pattern& component) { return pattern(component, depth); }) + ')';
+            return "_";
+        }
+
+        std::string Renderer::module(const ModuleDecl& node, unsigned depth)
+        {
+            const auto prefix = nodes(node.annotations, [&](const Annotation& ann) { return annotation(ann, depth) + '\n'; }, "");
+            auto result = prefix + (node.isOpen ? "open module " : "module ") + simpleName(node) + " {\n";
+            result += nodes(node.directives, [&](const ModuleDirective& directive)
             {
-                const auto* kind = property<ast::ModuleDirectiveType>(directive, "Kind");
                 auto head = indent(depth + 1);
-                switch (kind ? *kind : ast::ModuleDirectiveType::Requires)
+                switch (directive.directiveType)
                 {
                     case ast::ModuleDirectiveType::Requires:
                         head += "requires ";
-                        if (flag(directive, "Static")) head += "static ";
-                        if (flag(directive, "Transitive")) head += "transitive ";
+                        if (directive.isStatic) head += "static ";
+                        if (directive.isTransitive) head += "transitive ";
                         break;
                     case ast::ModuleDirectiveType::Exports: head += "exports "; break;
                     case ast::ModuleDirectiveType::Opens: head += "opens "; break;
                     case ast::ModuleDirectiveType::Uses: head += "uses "; break;
                     case ast::ModuleDirectiveType::Provides: head += "provides "; break;
                 }
-                head += simpleName(directive);
-                std::string targets;
-                for (const auto& property : directive.properties)
-                    if (property.role == "Target names")
-                        append(targets, EncodingTool::utf16ToUtf8(std::get<ustr>(std::get<ConstantValue>(property.value))), ", ");
-                if (!targets.empty())
-                    head += (kind && *kind == ast::ModuleDirectiveType::Provides ? " with " : " to ") + targets;
+                head += identifier(EncodingTool::utf16ToUtf8(directive.name));
+                if (!directive.targetNames.empty())
+                    head += (directive.directiveType == ast::ModuleDirectiveType::Provides ? " with " : " to ")
+                        + list(directive.targetNames, [](ustr_view target) { return EncodingTool::utf16ToUtf8(target); });
                 return head + ";\n";
             }, "");
             return result + "}\n";
@@ -1037,18 +984,18 @@ namespace javac
 
         std::string Renderer::unit(const CompilationUnit& unit)
         {
-            if (const auto* descriptor = child(unit.tree, "Module"))
-                return module(*descriptor, 0);
+            if (unit.moduleDecl)
+                return module(*unit.moduleDecl, 0);
             std::string result;
-            if (const auto* package = symbol(unit.package); package && !package->qualifiedName.empty())
+            if (unit.package && !unit.package->qualifiedName.empty())
             {
-                if (const auto* pkg = child(unit.tree, "Package"))
-                    result += members(*pkg, "Annotations", [&](const Node& ann) { return annotation(ann, 0) + '\n'; }, "");
-                result += "package " + EncodingTool::utf16ToUtf8(package->qualifiedName) + ";\n\n";
+                if (unit.packageDecl)
+                    result += nodes(unit.packageDecl->annotations, [&](const Annotation& ann) { return annotation(ann, 0) + '\n'; }, "");
+                result += "package " + EncodingTool::utf16ToUtf8(unit.package->qualifiedName) + ";\n\n";
             }
-            result += members(unit.tree, "Declarations", [&](const Node& node)
+            result += nodes(unit.decls, [&](const Decl& node)
             {
-                if (classes.contains(node.declaration) && !topLevel.contains(node.declaration))
+                if (node.symbol && liftedTypes.contains(node.symbol->id))
                     return std::string{};
                 return declaration(node, 0);
             }, "\n\n");

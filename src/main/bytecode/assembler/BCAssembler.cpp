@@ -12,27 +12,15 @@
 
 namespace javac::bc
 {
-    BCAssembler::BCAssembler(const std::map<Path, ast::ParserResult>& parserResults, const semantic::SemanticResult& semanticResult, LangLevel sourceLevel)
-    : parserResults(parserResults), semantics(semanticResult), targetLevel(sourceLevel)
+    BCAssembler::BCAssembler(const symbolic::SymbolicAST& ast, opt<LangLevel> target)
+        : targetLevel(target.value_or(ast.targetLevel)), ast(ast)
     {
-        for (const auto& entry : parserResults)
-        {
-            if (!entry.second.errors.empty())
-            {
-                throw std::invalid_argument("Compilation unit of file \"" + entry.first.string() + "\" contains invalid AST tree");
-            }
-        }
-        if (!semanticResult.errors.empty())
-        {
-            throw std::invalid_argument("Semantic analyzing of this compile failed and cannot continue");
-        }
     }
 
-    AttributeInfo BCAssembler::generateCodes(const ast::MethodDecl* method, ClassFileGenerator& generator)
+    AttributeInfo BCAssembler::generateCodes(const symbolic::MethodDecl& method, ClassFileGenerator& generator)
     {
-        const auto id = semantics.requireDeclarationId(*method);
-        const auto& symbol = semantics.requireSymbol(id);
-        const auto& executable = semantics.requireExecutable(id);
+        const auto& symbol = *method.symbol;
+        const auto& executable = std::get<semantic::ExecutableSymbol>(symbol.data);
         const bool isStatic = jcutils::contains(symbol.modifiers, FlagType::Static);
         InstAssembler assembler(*this, generator, isStatic);
         for (const semantic::SymbolId parameter : executable.parameters)
@@ -40,12 +28,9 @@ namespace javac::bc
             assembler.allocateLocal(parameter);
         }
 
-        assembler.processBlock(method->body.get());
-        const auto* returnType = std::get_if<semantic::SpecialType>(&semantics.requireType(executable.returnType));
-        if (!returnType || *returnType != semantic::SpecialType::Void)
-        {
+        assembler.processBlock(*method.body);
+        if (!isVoid(executable.returnType))
             throw std::logic_error("Generating a value return is not implemented");
-        }
         assembler.emit(Opcode::RETURN);
 
         return generator.makeCodeAttribute(
@@ -56,13 +41,12 @@ namespace javac::bc
             assembler.exceptionTables);
     }
 
-    void BCAssembler::processField(const ast::FieldDecl* field, ClassFileGenerator& generator)
+    void BCAssembler::processField(const symbolic::FieldDecl& field, ClassFileGenerator& generator)
     {
-        for (const auto& declarator : field->declarators)
+        for (const auto& declarator : field.declarators)
         {
-            const auto id = semantics.requireDeclarationId(declarator);
-            const auto& symbol = semantics.requireSymbol(id);
-            const auto& variable = semantics.requireVariable(id);
+            const auto& symbol = *declarator->symbol;
+            const auto& variable = std::get<semantic::VariableSymbol>(symbol.data);
 
             std::vector<AttributeInfo> attributes;
 
@@ -73,20 +57,19 @@ namespace javac::bc
         }
     }
 
-    void BCAssembler::processMethod(const ast::MethodDecl* method, ClassFileGenerator& generator)
+    void BCAssembler::processMethod(const symbolic::MethodDecl& method, ClassFileGenerator& generator)
     {
-        const auto id = semantics.requireDeclarationId(*method);
-        const auto& symbol = semantics.requireSymbol(id);
-        const auto& execSymbol = semantics.requireExecutable(id);
+        const auto& symbol = *method.symbol;
+        const auto& execSymbol = std::get<semantic::ExecutableSymbol>(symbol.data);
 
         std::vector<AttributeInfo> attributes;
 
-        if (method->defaultValue != nullptr)
+        if (method.defaultValue)
         {
             //TODO: if there is default value
         }
 
-        if (method->body != nullptr)
+        if (method.body)
         {
             attributes.push_back(generateCodes(method, generator));
         }
@@ -103,24 +86,24 @@ namespace javac::bc
         }
         if (execSymbol.isBridge)
             flags |= static_cast<uint16_t>(MethodAccessFlag::BRIDGE) | static_cast<uint16_t>(MethodAccessFlag::SYNTHETIC);
-        generator.addMethod(method->name, getDescriptor(execSymbol), flags, attributes);
+        generator.addMethod(symbol.name, getDescriptor(execSymbol), flags, attributes);
     }
 
-    void BCAssembler::processConstructor(const ast::ConstructorDecl* constructor, ClassFileGenerator& generator)
+    void BCAssembler::processConstructor(const symbolic::ConstructorDecl& constructor, ClassFileGenerator& generator)
     {
 
     }
 
-    void BCAssembler::processInitializer(const ast::InitializerDecl* initializer, ClassFileGenerator& generator)
+    void BCAssembler::processInitializer(const symbolic::InitializerDecl& initializer, ClassFileGenerator& generator)
     {
 
     }
 
-    void BCAssembler::processType(const ast::TypeDecl& typeDecl)
+    void BCAssembler::processType(const symbolic::TypeDecl& typeDecl)
     {
-        const auto id = semantics.requireDeclarationId(typeDecl);
-        const auto& symbol = semantics.requireSymbol(id);
-        const auto& type = semantics.requireTypeSymbol(id);
+        const auto& symbol = *typeDecl.symbol;
+        const auto id = symbol.id;
+        const auto& type = std::get<semantic::TypeSymbol>(symbol.data);
         const ustr name = internalClassName(type);
 
         uint16_t flags = makeClassAccessFlags(symbol.modifiers);
@@ -139,25 +122,25 @@ namespace javac::bc
             case semantic::TypeDeclarationKind::Enum:
             {
                 flags |= makeClassAccessFlags({}, {ClassAccessFlag::ENUM, ClassAccessFlag::SUPER});
-                const auto& enumDecl = dynamic_cast<const ast::EnumDecl&>(typeDecl);
-                if (std::ranges::none_of(enumDecl.constants, [](const ast::EnumConstantDecl& constant)
+                const bool hasConstantBody = std::ranges::any_of(typeDecl.members, [&](const auto& member)
                 {
-                    return constant.members.has_value();
-                }))
-                {
+                    const auto* nested = dynamic_cast<const symbolic::ClassDecl*>(member.get());
+                    if (!nested)
+                        return false;
+                    const auto super = std::get<semantic::TypeSymbol>(nested->symbol->data).superclass;
+                    if (super == semantic::TypeId::Invalid)
+                        return false;
+                    const auto* declared = std::get_if<semantic::DeclaredType>(&requireType(super));
+                    return declared && declared->declaration == id;
+                });
+                if (!hasConstantBody)
                     flags |= makeClassAccessFlags({}, {ClassAccessFlag::FINAL});
-                }
-                if (std::ranges::any_of(typeDecl.members, [](const auto& member)
+                if (std::ranges::any_of(typeDecl.members, [&](const auto& member)
                 {
-                    const auto* method = dynamic_cast<const ast::MethodDecl*>(member.get());
-                    return method && std::ranges::any_of(method->modifiers, [](const ast::ModifierFlag& modifier)
-                    {
-                        return modifier.flagType == FlagType::Abstract;
-                    });
+                    const auto* method = dynamic_cast<const symbolic::MethodDecl*>(member.get());
+                    return method && jcutils::contains(method->symbol->modifiers, FlagType::Abstract);
                 }))
-                {
                     flags |= makeClassAccessFlags({}, {ClassAccessFlag::ABSTRACT});
-                }
                 break;
             }
             case semantic::TypeDeclarationKind::Record:
@@ -171,10 +154,6 @@ namespace javac::bc
         {
             superName = getClassName(type.superclass);
         }
-        else if (name != JVM_OBJECT_CLASS && superName.empty())
-        {
-            throw std::logic_error("Missing superclass for class file");
-        }
 
         ClassFileGenerator generator(targetLevel);
         generator.defineClass(name, flags, superName);
@@ -185,30 +164,16 @@ namespace javac::bc
 
         for (const auto& member : typeDecl.members)
         {
-            if (const auto* fieldDecl = dynamic_cast<const ast::FieldDecl*>(member.get()))
-            {
-                processField(fieldDecl, generator);
-                continue;
-            }
-            if (const auto* methodDecl = dynamic_cast<const ast::MethodDecl*>(member.get()))
-            {
-                processMethod(methodDecl, generator);
-                continue;
-            }
-            if (const auto* constructorDecl = dynamic_cast<const ast::ConstructorDecl*>(member.get()))
-            {
-                processConstructor(constructorDecl, generator);
-                continue;
-            }
-            if (const auto* initializerDecl = dynamic_cast<const ast::InitializerDecl*>(member.get()))
-            {
-                processInitializer(initializerDecl, generator);
-                continue;
-            }
-            if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
-            {
+            if (const auto* field = dynamic_cast<const symbolic::FieldDecl*>(member.get()))
+                processField(*field, generator);
+            else if (const auto* method = dynamic_cast<const symbolic::MethodDecl*>(member.get()))
+                processMethod(*method, generator);
+            else if (const auto* constructor = dynamic_cast<const symbolic::ConstructorDecl*>(member.get()))
+                processConstructor(*constructor, generator);
+            else if (const auto* initializer = dynamic_cast<const symbolic::InitializerDecl*>(member.get()))
+                processInitializer(*initializer, generator);
+            else if (const auto* nested = dynamic_cast<const symbolic::TypeDecl*>(member.get()))
                 processType(*nested);
-            }
         }
 
         const Path outputPath{fs::path(name + u".class")};
@@ -218,24 +183,20 @@ namespace javac::bc
         }
     }
 
-    void BCAssembler::processCompilationUnit(const ast::CompilationUnit& compilationUnit)
+    void BCAssembler::processCompilationUnit(const symbolic::CompilationUnit& compilationUnit)
     {
-        for (const auto& decl : compilationUnit.decls)
-        {
-            if (const auto* typeDecl = dynamic_cast<const ast::TypeDecl*>(decl.get()))
-            {
-                processType(*typeDecl);
-            }
-        }
+        for (const auto& declaration : compilationUnit.decls)
+            if (const auto* type = dynamic_cast<const symbolic::TypeDecl*>(declaration.get()))
+                processType(*type);
     }
 
     std::map<Path, ClassFile> BCAssembler::assemble()
     {
         results.clear();
 
-        for (const auto& entry : parserResults)
+        for (const auto& [file, unit] : ast.units)
         {
-            processCompilationUnit(entry.second.compilationUnit);
+            processCompilationUnit(unit);
         }
 
         return smove(results);

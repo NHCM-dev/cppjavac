@@ -2333,7 +2333,7 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Test.java"
             path.write_text(source, encoding="utf-8")
-            actual = run(compiler, "--inspect", "--source", level, path, env=env)
+            actual = run(compiler, "--inspect", "--no-output", "--source", level, path, env=env)
             reference = run(javac, "-Xlint:-options", "-encoding", "UTF-8", "--release", level, path)
             if actual.returncode == reference.returncode == 0 and not diagnostics:
                 lowered = run(compiler, "--compile", "--no-output", "--source", level, path, env=env)
@@ -2360,7 +2360,7 @@ def main():
         base.write_text("class Base { static final int C = 1; }", encoding="utf-8")
         child.write_text("class Child extends Base { byte value = C; }", encoding="utf-8")
         for name, action in (
-            ("multifile-inspect", ["--inspect"]),
+            ("multifile-inspect", ["--inspect", "--no-output"]),
             ("compile-no-output", ["--compile", "--no-output"]),
         ):
             actual = run(compiler, *action, child, base, env=env)
@@ -2371,7 +2371,7 @@ def main():
         corrupt = root / "Broken.class"
         corrupt.write_bytes(b"bad")
         child.write_text("class Child { Broken field; }", encoding="utf-8")
-        actual = run(compiler, "--inspect", "-cp", root, child, env=env)
+        actual = run(compiler, "--inspect", "--no-output", "-cp", root, child, env=env)
         output = actual.stdout + actual.stderr
         if not actual.returncode or "Broken.class" not in output or "byte" not in output:
             failures.append(("corrupt-classpath", output, ""))
@@ -2390,6 +2390,12 @@ class Test {
     int folded() { final int n = 5; return Test.BASE + (n << 1); }
     String text() { return PREFIX + (1 + 2); }
     String dynamicText(int value) { return PREFIX + value; }
+    public static void main(String[] args) {
+        char[] a = null;
+        System.out.println("x=" + a);
+        a = new char[]{'a'};
+        System.out.println(("x=" + a).startsWith("x=[C@"));
+    }
     String 名字() { return "中文🌱\\n"; }
     int loop(int[] values) {
         int total = 0;
@@ -2411,7 +2417,7 @@ class Test {
         extra.write_text("package lowering; class Other { int value() { return Test.BASE; } }", encoding="utf-8")
         output = Path(directory) / "output"
         name = "symbolic-ast-lowering"
-        actual = run(compiler, "--symbolic-ast", "-o", output, path, extra, env=env)
+        actual = run(compiler, "--inspect", "-o", output, path, extra, env=env)
         sast = output / "Test.sast"
         other_sast = output / "Other.sast"
         tree = sast.read_text(encoding="utf-8") if sast.is_file() else ""
@@ -2454,17 +2460,23 @@ class Test {
             source_path = rebuild / (source_name + ".java")
             source_path.write_bytes(view.read_bytes())
             java_files.append(source_path)
-        compiled_view = run(javac, "-Xlint:-options", "-encoding", "UTF-8", "--release", "8", *java_files)
+        compiled_view = run(javac, "-Xlint:-options", "-encoding", "UTF-8", "--release", "8", "-d", rebuild, *java_files)
+        runtime_diagnostics = ""
         if compiled_view.returncode:
             missing.append("javac accepts the Java source view")
+        else:
+            ran_view = run(javac.with_stem("java"), "-cp", rebuild, "lowering.Test")
+            if ran_view.returncode or ran_view.stdout.splitlines() != ["x=null", "true"]:
+                missing.append("the Java source view preserves String.valueOf(Object) for char[] concatenation")
+                runtime_diagnostics = ran_view.stdout + ran_view.stderr
         suppressed = Path(directory) / "suppressed"
-        no_output = run(compiler, "--symbolic-ast", "--no-output", "-o", suppressed, path, env=env)
+        no_output = run(compiler, "--inspect", "--no-output", "-o", suppressed, path, env=env)
         if (no_output.returncode or (suppressed / "Test.sast").exists()
                 or (suppressed / "Test.sast.java").exists() or "CompilationUnit @" in no_output.stdout):
             missing.append("--no-output suppresses both outputs")
         if actual.returncode or missing or any(word in tree for word in forbidden):
             failures.append((name, actual.stdout + actual.stderr + tree + other_tree + rendered,
-                             "Missing expectations: " + ", ".join(missing) + "\n" + compiled_view.stderr))
+                             "Missing expectations: " + ", ".join(missing) + "\n" + compiled_view.stderr + runtime_diagnostics))
         print(f"{'FAIL' if failures and failures[-1][0] == name else 'PASS'} {name}")
 
     access_cases = (
@@ -2487,7 +2499,7 @@ class Test {
                         encoding="utf-8")
         for name, body, success in access_cases:
             child.write_text("package q; import p.Public; class Test extends Public { " + body + " }", encoding="utf-8")
-            actual = run(compiler, "--inspect", base, child, env=env)
+            actual = run(compiler, "--inspect", "--no-output", base, child, env=env)
             reference = run(javac, "-Xlint:-options", "--release", "8", base, child)
             output = actual.stdout + actual.stderr
             failed = (actual.returncode == 0) != success or (reference.returncode == 0) != success
@@ -2536,7 +2548,7 @@ class Test {
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(content, encoding="utf-8")
                 files.append(file)
-            actual = run(compiler, "--inspect", "--source", "9", *files, env=env)
+            actual = run(compiler, "--inspect", "--no-output", "--source", "9", *files, env=env)
             reference = run(javac, "--release", "9", "--module-source-path", source, "-d", root / "classes", *files)
             output = actual.stdout + actual.stderr
             success = diagnostic is None
@@ -2582,7 +2594,7 @@ class Test {
             provider = root / "Provider.java"
             descriptor.write_text(module, encoding="utf-8")
             provider.write_text("package service; " + body, encoding="utf-8")
-            actual = run(compiler, "--inspect", "--source", "9", descriptor, provider, env=env)
+            actual = run(compiler, "--inspect", "--no-output", "--source", "9", descriptor, provider, env=env)
             reference = run(javac, "--release", "9", "-d", root / "classes", descriptor, provider)
             output = actual.stdout + actual.stderr
             success = diagnostic is None
@@ -2641,7 +2653,7 @@ class Test {
             if name == "class-path-is-not-module-path":
                 option = "--class-path"
                 path = modules / "lib.jar"
-            actual = run(compiler, "--inspect", "--source", "9", option, path, descriptor, client, env=env)
+            actual = run(compiler, "--inspect", "--no-output", "--source", "9", option, path, descriptor, client, env=env)
             reference = run(javac, "--release", "9", "-d", root / "output", option, path, descriptor, client)
             accepted = diagnostic is None
             output = actual.stdout + actual.stderr
@@ -2678,7 +2690,7 @@ class Test {
             program.write_text(f"package {client}; import api.*; class Test {{{result_type} test(){{return new Api().value();}}}}",
                                encoding="utf-8")
             files.extend((client_descriptor, program))
-        actual = run(compiler, "--inspect", "--source", "9", "--module-path", modules, *files, env=env)
+        actual = run(compiler, "--inspect", "--no-output", "--source", "9", "--module-path", modules, *files, env=env)
         reference = run(javac, "--release", "9", "-p", modules, "--module-source-path", source,
                         "-d", root / "classes", *files)
         failed = actual.returncode != 0 or reference.returncode != 0
@@ -2719,7 +2731,7 @@ class Test {
             descriptor.write_text(f"module app {{ requires {module}; }}", encoding="utf-8")
             program = root / "Test.java"
             program.write_text("package client; class Test { api.Api field; }", encoding="utf-8")
-            actual = run(compiler, "--inspect", "--source", "9", "--module-path", jar, descriptor, program, env=env)
+            actual = run(compiler, "--inspect", "--no-output", "--source", "9", "--module-path", jar, descriptor, program, env=env)
             reference = run(javac, "--release", "9", "--module-path", jar, "-d", root / "classes", descriptor, program)
             output = actual.stdout + actual.stderr
             failed = ((actual.returncode == 0) != accepted or (reference.returncode == 0) != accepted
@@ -2748,7 +2760,7 @@ class Test {
         program = root / "Test.java"
         program.write_text("package client; class Test { one.Api a; two.Api b; }", encoding="utf-8")
         module_path = os.pathsep.join(modules)
-        actual = run(compiler, "--inspect", "--source", "9", "--module-path", module_path, descriptor, program, env=env)
+        actual = run(compiler, "--inspect", "--no-output", "--source", "9", "--module-path", module_path, descriptor, program, env=env)
         reference = run(javac, "--release", "9", "--module-path", module_path, "-d", root / "out", descriptor, program)
         failed = actual.returncode != 0 or reference.returncode != 0
         if failed:

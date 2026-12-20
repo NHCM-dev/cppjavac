@@ -5,12 +5,12 @@
 #ifndef CPPJAVAC_INSTASSEMBLER_H
 #define CPPJAVAC_INSTASSEMBLER_H
 
+#include <concepts>
+#include <stdexcept>
 #include <unordered_map>
 
-#include "main/ast/astdefs/Expressions.h"
-#include "main/ast/astdefs/Statements.h"
 #include "main/bytecode/defs/BytecodeDef.h"
-#include "main/semantic/semanticdefs/SemanticResult.h"
+#include "main/semantic/binder/SymbolicAST.h"
 #include "main/tool/HexGenerator.h"
 
 namespace javac::bc
@@ -31,7 +31,6 @@ namespace javac::bc
         };
 
         BCAssembler& assembler;
-        const semantic::SemanticResult& semantics;
         ClassFileGenerator& generator;
 
         HexGenerator hexGen;
@@ -54,8 +53,17 @@ namespace javac::bc
 
         void updateStack(uint16_t popped, uint16_t pushed);
         // Stack effects are measured in JVM slots. For example, ladd pops four and pushes two.
-        void emit(Opcode opcode, uint16_t popped = 0, uint16_t pushed = 0,
-            std::span<const uint8_t> operands = {});
+        template<std::same_as<uint8_t>... Bytes>
+        void emit(Opcode opcode, uint16_t popped = 0, uint16_t pushed = 0, Bytes... operands)
+        {
+            if (isVariableLengthOpcode(opcode) || operandCounts(opcode) != sizeof...(operands))
+            {
+                throw std::invalid_argument("Incorrect operands for JVM instruction");
+            }
+            updateStack(popped, pushed);
+            hexGen.writeU1(static_cast<uint8_t>(opcode));
+            (hexGen.writeU1(operands), ...);
+        }
         void emitU2(Opcode opcode, uint16_t operand, uint16_t popped, uint16_t pushed);
         [[nodiscard]] std::size_t position() const noexcept;
         [[nodiscard]] const ByteArray& bytes() const noexcept;
@@ -69,12 +77,19 @@ namespace javac::bc
 
 
 
-        void processVarDecl(const ast::VariableDecl* varDecl);
-        void processExprStatement(const ast::ExprStatement* exprStatement);
-        void processConstructorCallStatement(const ast::ConstructorCallStatement* stmt);
-        void pushOrProcessExpr(const ast::Expr* expr);
-        void pushOrProcessCallExpr(const ast::CallExpr* expr);
-        void processBlock(const ast::BlockStatement* block);
+        void processVarDecl(const symbolic::VariableDecl& declaration);
+        void processExprStatement(const symbolic::ExprStatement& statement);
+        void processConstructorCallStatement(const symbolic::ConstructorCallStatement& statement);
+
+        void pushOrProcessExpr(const symbolic::Expr& expression);
+        void pushNameExpr(const symbolic::NameExpr& nameExpr);
+        void pushMemberAccessExpr(const symbolic::MemberAccessExpr& memberExpr);
+        void pushNumber(const symbolic::Expr& expr);
+        void pushOrProcessCallExpr(const symbolic::CallExpr& call);
+
+        void processBlock(const symbolic::BlockStatement& block);
+        uint16_t pushArguments(std::span<const uptr<symbolic::Expr>> arguments, const semantic::ExecutableSymbol& executable,
+            uint16_t consumed);
     };
 }
 

@@ -425,11 +425,6 @@ namespace javac
                 hasError |= !compile();
                 break;
             }
-            case JavacAction::SymbolicASTExperimental:
-            {
-                hasError |= !symbolicASTExperimental();
-                break;
-            }
             case JavacAction::InspectExperimental:
             {
                 hasError |= !inspectExperimental();

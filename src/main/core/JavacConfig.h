@@ -21,7 +21,6 @@ namespace javac
         Parser = 101,
         ClassFile = 102,
         InspectExperimental = 103,
-        SymbolicASTExperimental = 104,
     };
 
     struct JavacConfig

@@ -7,10 +7,8 @@
 #include <map>
 
 #include "ClassFileGenerator.h"
-#include "main/ast/parser/Parser.h"
 #include "main/core/DataDef.h"
-#include "main/semantic/ClasspathReader.h"
-#include "main/semantic/semanticdefs/SemanticResult.h"
+#include "main/semantic/binder/SymbolicAST.h"
 
 namespace javac::bc
 {
@@ -21,43 +19,37 @@ namespace javac::bc
         friend class InstAssembler;
 
         const LangLevel targetLevel;
-        const std::map<Path, ast::ParserResult>& parserResults;
-        const semantic::SemanticResult& semantics;
+        const symbolic::SymbolicAST& ast;
 
         std::map<Path, ClassFile> results;
 
 
+        [[nodiscard]] const symbolic::Symbol& requireSymbol(semantic::SymbolId id) const;
+        [[nodiscard]] const semantic::TypeRecord& requireType(semantic::TypeId id) const;
+        [[nodiscard]] const semantic::TypeSymbol& requireTypeSymbol(semantic::SymbolId id) const;
+        [[nodiscard]] const semantic::VariableSymbol& requireVariable(semantic::SymbolId id) const;
+        [[nodiscard]] static const symbolic::Expr& unparenthesized(const symbolic::Expr& node);
+        [[nodiscard]] static const symbolic::Invocation& requireInvocation(const symbolic::Invocable& node);
+        [[nodiscard]] bool isVoid(semantic::TypeId type) const;
+
         static ustr internalClassName(const semantic::TypeSymbol& type);
         [[nodiscard]] opt<semantic::TypeId> eraseTypeVariable(semantic::TypeId type) const;
         [[nodiscard]] ustr getClassName(semantic::TypeId type) const;
-        ustr getClassName(const ast::TypeNode& node) const;
         [[nodiscard]] ustr getDescriptor(semantic::TypeId type) const;
         // Uses the declared formal parameters. Lowering adds any synthetic parameters.
         [[nodiscard]] ustr getDescriptor(const semantic::ExecutableSymbol& executable) const;
         [[nodiscard]] opt<AttributeInfo> makeExceptionsAttribute(const semantic::ExecutableSymbol& executable,
             ClassFileGenerator& generator) const;
 
-
-
-
-        AttributeInfo generateCodes(const ast::MethodDecl* method, ClassFileGenerator& generator);
-
-
-
-
-
-
-        void processField(const ast::FieldDecl* field, ClassFileGenerator& generator);
-        void processMethod(const ast::MethodDecl* method, ClassFileGenerator& generator);
-        void processConstructor(const ast::ConstructorDecl* constructor, ClassFileGenerator& generator);
-        void processInitializer(const ast::InitializerDecl* initializer, ClassFileGenerator& generator);
-
-        void processType(const ast::TypeDecl& typeDecl);
-        void processCompilationUnit(const ast::CompilationUnit& compilationUnit);
+        AttributeInfo generateCodes(const symbolic::MethodDecl& method, ClassFileGenerator& generator);
+        void processField(const symbolic::FieldDecl& field, ClassFileGenerator& generator);
+        void processMethod(const symbolic::MethodDecl& method, ClassFileGenerator& generator);
+        void processConstructor(const symbolic::ConstructorDecl& constructor, ClassFileGenerator& generator);
+        void processInitializer(const symbolic::InitializerDecl& initializer, ClassFileGenerator& generator);
+        void processType(const symbolic::TypeDecl& typeDecl);
+        void processCompilationUnit(const symbolic::CompilationUnit& compilationUnit);
     public:
-        BCAssembler(const std::map<Path, ast::ParserResult>& parserResults,
-            const semantic::SemanticResult& semanticResult,
-            LangLevel sourceLevel = LangLevel::Eight);
+        explicit BCAssembler(const symbolic::SymbolicAST& ast, opt<LangLevel> target = std::nullopt);
 
         std::map<Path, ClassFile> assemble();
     };

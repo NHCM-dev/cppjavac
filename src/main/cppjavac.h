@@ -42,16 +42,14 @@ Usage: javac <options> [input files]
 Required options:
 
     -c, --compile                  Compile source files into class files
-    -i, --inspect                  Check for errors and warnings without
-                                   generating output (experimental)
+    -i, --inspect                  Check and lower sources, saving .sast and
+                                   .sast.java files (experimental)
     -l, --lex                      Test lexer functionality and write tokens
                                    result (experimental)
     -p, --parse                    Test parser functionality and write out
                                    Abstract Syntax Tree result (experimental)
     -b, --class-file               Read .class files and write .classdump
                                    listings (experimental)
-    --symbolic-ast                 Save the resolved AST and a Java source view
-                                   (.sast and .sast.java, experimental)
 
 Options:
 

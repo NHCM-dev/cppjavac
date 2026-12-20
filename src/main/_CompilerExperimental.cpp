@@ -26,15 +26,10 @@ namespace javac
     bool Compiler::inspectExperimental()
     {
         jcutils::printWarningCustom("This inspect feature is currently experimental", "inspect");
-        return analyzeSources();
-    }
-
-
-    bool Compiler::symbolicASTExperimental()
-    {
-        jcutils::printWarningCustom("This symbolic AST feature is currently experimental", "symbolic-ast");
         if (!analyzeSources() || !lower())
             return false;
+        if (compilerConfig.noOutput)
+            return true;
 
         bool hasError = false;
         const auto& ast = compileRtData->symbolicAST;
