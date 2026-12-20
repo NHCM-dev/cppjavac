@@ -1,7 +1,7 @@
 #ifndef CPPJAVAC_JAVASOURCERENDERTOOL_H
 #define CPPJAVAC_JAVASOURCERENDERTOOL_H
 
-#include "main/semantic/binder/SymbolicAST.h"
+#include "../../semantic/semanticdefs/SymbolicAST.h"
 
 namespace javac
 {

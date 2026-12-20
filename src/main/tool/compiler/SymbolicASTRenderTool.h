@@ -1,7 +1,7 @@
 #ifndef CPPJAVAC_SYMBOLICASTRENDERTOOL_H
 #define CPPJAVAC_SYMBOLICASTRENDERTOOL_H
 
-#include "main/semantic/binder/SymbolicAST.h"
+#include "../../semantic/semanticdefs/SymbolicAST.h"
 
 class SymbolicASTRenderTool
 {

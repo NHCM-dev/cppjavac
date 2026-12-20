@@ -143,6 +143,42 @@ namespace javac::bc
         emit(Opcode::ALOAD_0, 0, 1);
     }
 
+    void InstAssembler::pushInt(jint value)
+    {
+        switch (value)
+        {
+            case -1:
+                return emit(Opcode::ICONST_M1, 0, 1);
+            case 0:
+                return emit(Opcode::ICONST_0, 0, 1);
+            case 1:
+                return emit(Opcode::ICONST_1, 0, 1);
+            case 2:
+                return emit(Opcode::ICONST_2, 0, 1);
+            case 3:
+                return emit(Opcode::ICONST_3, 0, 1);
+            case 4:
+                return emit(Opcode::ICONST_4, 0, 1);
+            case 5:
+                return emit(Opcode::ICONST_5, 0, 1);
+            default:
+                if (value >= -128 && value <= 127)
+                {
+                    return emit(Opcode::BIPUSH, 0, 1, static_cast<uint8_t>(value));
+                }
+                if (value >= -32768 && value <= 32767)
+                {
+                    return emitU2(Opcode::SIPUSH, 0, 1, static_cast<uint16_t>(value));
+                }
+                uint16_t index = generator.addInteger(value);
+                if (index > 255)
+                {
+                    return emitU2(Opcode::LDC_W, 0, 1, index);
+                }
+                return emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(index));
+        }
+    }
+
     void InstAssembler::processVarDecl(const symbolic::VariableDecl& declaration)
     {
         for (const auto& declarator : declaration.declarators)
@@ -272,8 +308,168 @@ namespace javac::bc
         {
             return pushShiftExpr(*shift);
         }
+        if (const auto* length = dynamic_cast<const symbolic::ArrayLength*>(&value))
+        {
+            return pushArrayLength(*length);
+        }
+        if (const auto* access = dynamic_cast<const symbolic::ArrayAccessExpr*>(&value))
+        {
+            return pushArrayAccessExpr(*access);
+        }
+        if (const auto* array = dynamic_cast<const symbolic::NewArrayExpr*>(&value))
+        {
+            return pushNewArrayExpr(*array);
+        }
+        if (const auto* initializer = dynamic_cast<const symbolic::ArrayInitializerExpr*>(&value))
+        {
+            return pushArrayInitializerExpr(*initializer, initializer->type);
+        }
 
         pushNumber(value);
+    }
+
+    namespace
+    {
+        struct ArrayInstructions
+        {
+            Opcode load;
+            Opcode store;
+            uint8_t primitiveCode; // NEWARRAY atype. Zero denotes a reference component.
+        };
+
+        ArrayInstructions arrayInstructions(const semantic::TypeRecord& component)
+        {
+            const auto* primitive = std::get_if<PrimitiveType>(&component);
+            if (!primitive)
+            {
+                return {Opcode::AALOAD, Opcode::AASTORE, 0};
+            }
+            switch (*primitive)
+            {
+                case PrimitiveType::Boolean: return {
+                    Opcode::BALOAD, Opcode::BASTORE,
+                    static_cast<uint8_t>(AType::BOOLEAN)
+                };
+                case PrimitiveType::Char: return {
+                    Opcode::CALOAD, Opcode::CASTORE,
+                    static_cast<uint8_t>(AType::CHAR)
+                };
+                case PrimitiveType::Float: return {
+                    Opcode::FALOAD, Opcode::FASTORE,
+                    static_cast<uint8_t>(AType::FLOAT)
+                };
+                case PrimitiveType::Double: return {
+                    Opcode::DALOAD, Opcode::DASTORE,
+                    static_cast<uint8_t>(AType::DOUBLE)
+                };
+                case PrimitiveType::Byte: return {
+                    Opcode::BALOAD, Opcode::BASTORE,
+                    static_cast<uint8_t>(AType::BYTE)
+                };
+                case PrimitiveType::Short: return {
+                    Opcode::SALOAD, Opcode::SASTORE,
+                    static_cast<uint8_t>(AType::SHORT)
+                };
+                case PrimitiveType::Int: return {
+                    Opcode::IALOAD, Opcode::IASTORE,
+                    static_cast<uint8_t>(AType::INT)
+                };
+                case PrimitiveType::Long: return {
+                    Opcode::LALOAD, Opcode::LASTORE,
+                    static_cast<uint8_t>(AType::LONG)
+                };
+            }
+            throw std::logic_error("Unsupported array component type");
+        }
+    }
+
+    void InstAssembler::pushArrayLength(const symbolic::ArrayLength& expr)
+    {
+        pushOrProcessExpr(*expr.receiver);
+        emit(Opcode::ARRAYLENGTH, 1, 1);
+    }
+
+    void InstAssembler::pushArrayAccessExpr(const symbolic::ArrayAccessExpr& expr)
+    {
+        const auto component = std::get<semantic::ArrayType>(assembler.requireType(expr.arrayExpr->type)).component;
+        const auto instructions = arrayInstructions(assembler.requireType(component));
+        pushOrProcessExpr(*expr.arrayExpr);
+        pushOrProcessExpr(*expr.indexExpr);
+        emit(instructions.load, 2, slotWidth(valueKind(component)));
+    }
+
+    void InstAssembler::emitNewArray(semantic::TypeId component)
+    {
+        const auto instructions = arrayInstructions(assembler.requireType(component));
+        if (instructions.primitiveCode)
+        {
+            return emit(Opcode::NEWARRAY, 1, 1, instructions.primitiveCode);
+        }
+        emitU2(Opcode::ANEWARRAY, 1, 1, generator.addClass(assembler.getClassName(component)));
+    }
+
+    void InstAssembler::pushNewArrayExpr(const symbolic::NewArrayExpr& expr)
+    {
+        if (expr.initializer)
+        {
+            return pushArrayInitializerExpr(*expr.initializer, expr.type);
+        }
+
+        std::size_t sized = 0;
+        for (const auto& dimension : expr.dimensions)
+        {
+            if (!dimension->sizeExpr)
+            {
+                break;
+            }
+            ++sized;
+        }
+        if (sized == 0 || sized > std::numeric_limits<uint8_t>::max())
+        {
+            throw std::logic_error("Invalid number of sized array dimensions");
+        }
+        for (std::size_t i = 0; i < sized; ++i)
+        {
+            pushOrProcessExpr(*expr.dimensions[i]->sizeExpr);
+        }
+
+        if (sized == 1)
+        {
+            const auto component = std::get<semantic::ArrayType>(assembler.requireType(expr.type)).component;
+            return emitNewArray(component);
+        }
+
+        const auto classIndex = generator.addClass(assembler.getClassName(expr.type));
+        const auto count = static_cast<uint8_t>(sized);
+        emit(Opcode::MULTIANEWARRAY, count, 1, static_cast<uint8_t>(classIndex >> 8),
+            static_cast<uint8_t>(classIndex), count);
+    }
+
+    void InstAssembler::pushArrayInitializerExpr(const symbolic::ArrayInitializerExpr& expr, semantic::TypeId arrayType)
+    {
+        const auto component = std::get<semantic::ArrayType>(assembler.requireType(arrayType)).component;
+        const auto instructions = arrayInstructions(assembler.requireType(component));
+        const auto width = slotWidth(valueKind(component));
+        if (expr.elements.size() > static_cast<std::size_t>(std::numeric_limits<jint>::max()))
+        {
+            throw std::length_error("Array initializer exceeds the JVM array length limit");
+        }
+        pushInt(static_cast<jint>(expr.elements.size()));
+        emitNewArray(component);
+        for (std::size_t i = 0; i < expr.elements.size(); ++i)
+        {
+            emit(Opcode::DUP, 1, 2);
+            pushInt(static_cast<jint>(i));
+            if (const auto* nested = dynamic_cast<const symbolic::ArrayInitializerExpr*>(expr.elements[i].get()))
+            {
+                pushArrayInitializerExpr(*nested, component);
+            }
+            else
+            {
+                pushOrProcessExpr(*expr.elements[i]);
+            }
+            emit(instructions.store, 2 + width, 0);
+        }
     }
 
     void InstAssembler::pushArithmeticExpr(const symbolic::ArithmeticExpr& expr)
@@ -540,41 +736,7 @@ namespace javac::bc
 
     void InstAssembler::pushNumber(const symbolic::Expr& expr)
     {
-        const auto pushInt = [&](jint value)
-        {
-            switch (value)
-            {
-                case -1:
-                    return emit(Opcode::ICONST_M1, 0, 1);
-                case 0:
-                    return emit(Opcode::ICONST_0, 0, 1);
-                case 1:
-                    return emit(Opcode::ICONST_1, 0, 1);
-                case 2:
-                    return emit(Opcode::ICONST_2, 0, 1);
-                case 3:
-                    return emit(Opcode::ICONST_3, 0, 1);
-                case 4:
-                    return emit(Opcode::ICONST_4, 0, 1);
-                case 5:
-                    return emit(Opcode::ICONST_5, 0, 1);
-                default:
-                    if (value >= -128 && value <= 127)
-                    {
-                        return emit(Opcode::BIPUSH, 0, 1, static_cast<uint8_t>(value));
-                    }
-                    if (value >= -32768 && value <= 32767)
-                    {
-                        return emitU2(Opcode::SIPUSH, 0, 1, static_cast<uint16_t>(value));
-                    }
-                    uint16_t index = generator.addInteger(value);
-                    if (index > 255)
-                    {
-                        return emitU2(Opcode::LDC_W, 0, 1, index);
-                    }
-                    return emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(index));
-            }
-        };
+
 
         if (const auto* boolean = dynamic_cast<const symbolic::BooleanExpr*>(&expr))
         {

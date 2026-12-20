@@ -8,7 +8,7 @@
 
 #include "ClassFileGenerator.h"
 #include "main/core/DataDef.h"
-#include "main/semantic/binder/SymbolicAST.h"
+#include "../../semantic/semanticdefs/SymbolicAST.h"
 
 namespace javac::bc
 {

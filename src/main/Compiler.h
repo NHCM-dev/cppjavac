@@ -10,7 +10,7 @@
 #include "lexer/LexerDef.h"
 #include "ast/parser/Parser.h"
 #include "ast/astdefs/Declarations.h"
-#include "semantic/binder/SymbolicAST.h"
+#include "semantic/semanticdefs/SymbolicAST.h"
 #include "semantic/semanticdefs/SemanticResult.h"
 #include "util/DataUtil.h"
 

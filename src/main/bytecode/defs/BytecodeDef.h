@@ -13,6 +13,17 @@
 
 namespace javac::bc
 {
+    enum class AType : uint8_t {
+        BOOLEAN = 4,
+        CHAR    = 5,
+        FLOAT   = 6,
+        DOUBLE  = 7,
+        BYTE    = 8,
+        SHORT   = 9,
+        INT     = 10,
+        LONG    = 11
+    };
+
     enum class Opcode : uint8_t
     {
         NOP = 0x00,

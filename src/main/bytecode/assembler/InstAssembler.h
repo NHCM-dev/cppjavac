@@ -10,7 +10,7 @@
 #include <unordered_map>
 
 #include "main/bytecode/defs/BytecodeDef.h"
-#include "main/semantic/binder/SymbolicAST.h"
+#include "../../semantic/semanticdefs/SymbolicAST.h"
 #include "main/tool/HexGenerator.h"
 
 namespace javac::bc
@@ -73,6 +73,7 @@ namespace javac::bc
 
 
         void pushThis();
+        void pushInt(jint value);
 
 
 
@@ -88,6 +89,11 @@ namespace javac::bc
         void pushUnaryExpr(const symbolic::UnaryExpr& expr);
         void pushBitwiseExpr(const symbolic::BitwiseExpr& expr);
         void pushShiftExpr(const symbolic::ShiftExpr& expr);
+        void pushArrayLength(const symbolic::ArrayLength& expr);
+        void pushArrayAccessExpr(const symbolic::ArrayAccessExpr& expr);
+        void pushNewArrayExpr(const symbolic::NewArrayExpr& expr);
+        void pushArrayInitializerExpr(const symbolic::ArrayInitializerExpr& expr, semantic::TypeId arrayType);
+        void emitNewArray(semantic::TypeId component);
 
         void pushNameExpr(const symbolic::NameExpr& nameExpr);
         void pushMemberAccessExpr(const symbolic::MemberAccessExpr& memberExpr);
