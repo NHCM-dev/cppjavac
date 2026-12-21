@@ -93,7 +93,7 @@ namespace javac
                     action = JavacAction::Lexer;
                 } else if (inspect)
                 {
-                    action = JavacAction::InspectExperimental;
+                    action = JavacAction::Inspect;
                 } else
                 {
                     action = JavacAction::Compile;

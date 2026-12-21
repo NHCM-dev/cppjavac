@@ -89,7 +89,7 @@ namespace javac
         bool analyze();
 
         bool lower();
-        bool inspectExperimental();
+        bool inspect();
 
         bool classFileExperimental();
 

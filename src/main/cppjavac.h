@@ -27,9 +27,9 @@ namespace javac
     inline std::string version =
 R"(
 cppjavac for Java 8
-Version 0.5.1
-Build b0.11
-Date 2026-12-20
+Version 0.6
+Build b0.12
+Date 2026-12-21
 
 )";
 
@@ -43,13 +43,15 @@ Required options:
 
     -c, --compile                  Compile source files into class files
     -i, --inspect                  Check and lower sources, saving .sast and
-                                   .sast.java files (experimental)
+                                   .sast.java files
+
+(Deprecated options)
     -l, --lex                      Test lexer functionality and write tokens
-                                   result (experimental)
+                                   result
     -p, --parse                    Test parser functionality and write out
-                                   Abstract Syntax Tree result (experimental)
+                                   Abstract Syntax Tree result
     -b, --class-file               Read .class files and write .classdump
-                                   listings (experimental)
+                                   listings
 
 Options:
 

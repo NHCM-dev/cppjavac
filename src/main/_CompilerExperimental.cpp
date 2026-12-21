@@ -23,9 +23,8 @@ namespace javac
 
     }
 
-    bool Compiler::inspectExperimental()
+    bool Compiler::inspect()
     {
-        jcutils::printWarningCustom("This inspect feature is currently experimental", "inspect");
         if (!analyzeSources() || !lower())
             return false;
         if (compilerConfig.noOutput)

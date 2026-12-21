@@ -20,7 +20,7 @@ namespace javac
         Lexer = 100,
         Parser = 101,
         ClassFile = 102,
-        InspectExperimental = 103,
+        Inspect = 103,
     };
 
     struct JavacConfig

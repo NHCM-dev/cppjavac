@@ -440,29 +440,32 @@ namespace javac
                 hasError |= !compile();
                 break;
             }
-            case JavacAction::InspectExperimental:
+            case JavacAction::Inspect:
             {
-                hasError |= !inspectExperimental();
+                hasError |= !inspect();
                 break;
             }
             case JavacAction::Lexer:
             {
+                jcutils::printNoteCustom("This Lexer token test feature is deprecated, consider using \"--inspect\" instead");
                 hasError |= !lexExperimental();
                 break;
             }
             case JavacAction::Parser:
             {
+                jcutils::printNoteCustom("This Parser Abstract Syntax Tree test feature is deprecated, consider using \"--inspect\" instead");
                 hasError |= !parseExperimental();
                 break;
             }
             case JavacAction::ClassFile:
             {
+                jcutils::printNoteCustom("This Class file dump analyze feature is deprecated, consider using \"--inspect\" instead");
                 hasError |= !classFileExperimental();
                 break;
             }
             default:
             {
-                jcutils::printErrorCustom("Unknown compiler starting action, this should not happen");
+                jcutils::printFatalErrorCustom("Unknown compiler starting action, this should not happen");
                 return false;
             }
         }
