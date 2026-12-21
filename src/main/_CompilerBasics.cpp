@@ -10,11 +10,7 @@ namespace javac
 {
     void Compiler::printTerminate()
     {
-        if (errsWarnsCount() == 0)
-        {
-            return;
-        }
-        jcutils::printErrorBy("Compiler forced to terminate." + errsWarnsStr());
+        jcutils::printFatalErrorBy("Compiler terminated." + errsWarnsStr());
     }
 
     void Compiler::noticeError(const std::string& error, std::string_view owner)
@@ -51,7 +47,7 @@ namespace javac
             {
                 errorAndWarning += " and ";
             }
-            errorAndWarning += std::to_string(warningCount) + " warning" + (errorCount > 1 ? "s" : "") + " generated";
+            errorAndWarning += std::to_string(warningCount) + " warning" + (warningCount > 1 ? "s" : "") + " generated";
         }
         if (errorAndWarning == " ")
         {

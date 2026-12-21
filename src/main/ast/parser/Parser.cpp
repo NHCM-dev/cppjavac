@@ -19,33 +19,19 @@ namespace javac::ast
     : filePath(smove(filePath)), inputStream(smove(inputStream)),
     extensions(smove(extensions)), sourceLangLevel(sourceLangLevel)
     {
-        if (!this->inputStream.invalidTokens.empty())
-        {
-            std::vector<Token> invalidTokens;
-            for (const auto& token : this->inputStream.invalidTokens)
-            {
-                invalidTokens.push_back(*token);
-            }
-            const SourceRange range = invalidTokens.front().range;
-            throw ParsingError(ParserExceptionType::InvalidTokenStream, ParserErrorFormat::InvalidTokenStream,
-                range, smove(invalidTokens));
-        }
-
         auto& tokens = this->inputStream.tokens;
         if (tokens.empty() || tokens.back().tokenType != TokenType::EndOfFile)
         {
-            Token eof{};
-            eof.tokenType = TokenType::EndOfFile;
-            if (!tokens.empty())
-            {
-                const auto end = tokens.back().range.end;
-                eof.range = SourceRange{end, end};
-            }
-            tokens.push_back(smove(eof));
+            const auto end = tokens.empty() ? SourceLocation{} : tokens.back().range.end;
+            tokens.push_back(Token{.tokenType = TokenType::EndOfFile, .range = {end, end}});
         }
         jcutils::removeIf(tokens, [](const Token& token)
         {
-            return token.tokenType == TokenType::LineComment
+            // These lexer errors can be skipped without discarding the enclosing syntax.
+            return token.invalidReason == lex::InvalidTokenType::UnknownTokenType
+                || token.invalidReason == lex::InvalidTokenType::InvalidUnicodeEscape
+                || token.invalidReason == lex::InvalidTokenType::NoneFinishMultiLineComment
+                || token.tokenType == TokenType::LineComment
                 || token.tokenType == TokenType::BlockComment
                 || token.tokenType == TokenType::JavadocComment
                 || token.tokenType == TokenType::NewLine
@@ -60,7 +46,6 @@ namespace javac::ast
         tokenPointer = 0;
         typeCloseRemainder.reset();
         compilationUnit.unitType = decideType(filePath);
-        this->callback = errorCallback;
 
         try
         {
@@ -78,6 +63,13 @@ namespace javac::ast
             noticeError(error);
         }
         compilationUnit.range = SourceRange{SourceLocation{}, tokens().back().range.end};
+        if (errorCallback)
+        {
+            for (auto& error : errors)
+            {
+                (*errorCallback)(error);
+            }
+        }
         ParserResult result;
         result.compilationUnit = smove(compilationUnit);
         result.errors = smove(errors);
@@ -198,7 +190,7 @@ namespace javac::ast
                 recover(directiveStart, RecoveryContext::ModuleDirective, &error);
             }
         }
-        expectSymbol(SymbolType::RBrace);
+        expectClosingBrace();
         decl.range = rangeFrom(start);
         compilationUnit.moduleDecl = smove(decl);
         if (!isAtEnd())

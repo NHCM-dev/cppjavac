@@ -4,7 +4,6 @@
 
 #include "Lexer.h"
 
-#include <stdexcept>
 #include <utility>
 
 #include "main/util/MathUtil.h"
@@ -12,7 +11,7 @@
 namespace javac::lex
 {
     static ustr translateUnicodeEscapes(ustr_view input,
-        std::vector<std::size_t>& sourceOffsets)
+        std::vector<std::size_t>& sourceOffsets, std::vector<std::size_t>& invalidEscapes)
     {
         constexpr ustr_view hexDigits = u"0123456789abcdefABCDEF";
         ustr translated;
@@ -35,12 +34,15 @@ namespace javac::lex
                     const auto value = offset < input.size() ? hexDigits.find(input[offset]) : hexDigits.npos;
                     if (value == hexDigits.npos)
                     {
-                        throw std::invalid_argument("Invalid Unicode escape at UTF-16 offset " + std::to_string(start));
+                        // Keep the first non-hex character for the normal lexer.
+                        invalidEscapes.push_back(translated.size());
+                        ch = u'\uffff';
+                        break;
                     }
                     ch = static_cast<char16_t>((ch << 4) | (value < 16 ? value : value - 6));
                     ++offset;
                 }
-                // The escape ends in a raw hex digit, even when its value is a backslash.
+                // A translated backslash does not carry over raw backslash parity.
                 oddBackslashes = false;
             }
             else
@@ -79,11 +81,12 @@ namespace javac::lex
         ustr literalValue;
         bool invalidEscape = false;
         std::vector<std::size_t> sourceOffsets;
+        std::vector<std::size_t> invalidEscapes;
         ustr translated;
         ustr_view source = sourceCode;
         if (source.find(u"\\u") != ustr_view::npos)
         {
-            translated = translateUnicodeEscapes(source, sourceOffsets);
+            translated = translateUnicodeEscapes(source, sourceOffsets, invalidEscapes);
             source = translated;
         }
         if (source.ends_with(u'\x001A'))
@@ -114,11 +117,17 @@ namespace javac::lex
             return isDecimalDigit(ch) || (ch >= u'a' && ch <= u'f') || (ch >= u'A' && ch <= u'F');
         };
         const auto isWhitespace = [](char16_t ch) { return ch == u' ' || ch == u'\t' || ch == u'\f'; };
+        const auto reportInvalid = [&](const Token& token) {
+            auto invalidToken = makeUniq<Token>(token);
+            if (callback)
+            {
+                (*callback)(invalidToken);
+            }
+            invalidTokens.push_back(smove(invalidToken));
+        };
         const auto pushInvalid = [&](InvalidTokenType reason) {
             pushToken(TokenType::Invalid, std::nullopt, std::nullopt, reason);
-            uptr<Token> invalidToken = std::make_unique<Token>(tokens.back());
-            (*callback)(invalidToken);
-            invalidTokens.push_back(smove(invalidToken));
+            reportInvalid(tokens.back());
         };
         const auto finishComment = [&] {
             if (comment)
@@ -133,9 +142,32 @@ namespace javac::lex
             needEndCommentType = TokenType::Invalid;
         };
 
+        auto invalidEscapeOffset = invalidEscapes.begin();
         for (; offset < sourceSize; ++offset)
         {
-            const char16_t currentChar = source[offset];
+            char16_t currentChar = source[offset];
+            if (invalidEscapeOffset != invalidEscapes.end() && offset == *invalidEscapeOffset)
+            {
+                ++invalidEscapeOffset;
+                const SourceRange range{
+                    {originalOffset(offset), line, column + 1},
+                    {originalOffset(offset + 1), line, column + 2}
+                };
+                const Token token{
+                    .tokenType = TokenType::Invalid,
+                    .content = sourceCode.substr(range.begin.offsetInFile, range.end.offsetInFile - range.begin.offsetInFile),
+                    .range = range,
+                    .invalidReason = InvalidTokenType::InvalidUnicodeEscape
+                };
+                reportInvalid(token);
+                if (!needEndString && !needEndChar && !needEndComment)
+                {
+                    tokens.push_back(token);
+                    ++column;
+                    continue;
+                }
+                currentChar = u' ';
+            }
             const char16_t nextChar = offset + 1 < sourceSize ? source[offset + 1] : u'\0';
             const bool newLine = currentChar == u'\n' || currentChar == u'\r';
 

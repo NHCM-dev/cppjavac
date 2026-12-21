@@ -175,6 +175,8 @@ namespace javac::lex
                 return "invalid escape sequence";
             case InvalidTokenType::InvalidNumericLiteral:
                 return "invalid numeric literal";
+            case InvalidTokenType::InvalidUnicodeEscape:
+                return "invalid Unicode escape";
         }
         return "invalid token";
     }

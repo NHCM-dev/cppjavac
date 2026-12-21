@@ -143,7 +143,6 @@ std::string TokenStreamRenderTool::render(const javac::lex::TokenStream& stream)
         output += '\n';
     }
 
-    // Invalid tokens already occur in the main token sequence.
     output += "\nInvalid tokens: " + std::to_string(stream.invalidTokens.size()) + '\n';
     return output;
 }

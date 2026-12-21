@@ -289,6 +289,18 @@ namespace javac::ast
             peek(), {peek()}, {std::string(symbolSpelling(type))});
     }
 
+    const Token& Parser::expectClosingBrace()
+    {
+        if (isAtEnd())
+        {
+            // Keep the parsed body when its closing brace is missing at EOF.
+            noticeError(ParsingError(ParserExceptionType::ExpectSymbol, ParserErrorFormat::ExpectSymbol,
+                peek(), {peek()}, {std::string(symbolSpelling(SymbolType::RBrace))}));
+            return peek();
+        }
+        return expectSymbol(SymbolType::RBrace);
+    }
+
     void Parser::expectTypeClose()
     {
         if (matchSymbol(SymbolType::RAngleBracket))

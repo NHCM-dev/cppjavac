@@ -141,14 +141,15 @@ namespace javac
     bool Compiler::parseExperimental()
     {
         jcutils::printWarningCustom("This parse feature is currently experimental", PARSER);
-        bool hasError = !lex();
-        hasError |= !parse();
+        lex();
+        parse();
+        if (!compileRtData->errors.empty())
+        {
+            return false;
+        }
+        bool hasError = false;
         for (const auto& [file, result] : compileRtData->parserResults)
         {
-            if (!result.errors.empty())
-            {
-                continue;
-            }
             const std::string output = ASTRenderTool::render(file, result.compilationUnit);
             const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
             const Path destination = getWritePath(file, "ast");

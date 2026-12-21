@@ -112,7 +112,7 @@ namespace javac::ast
             }
         }
 
-        blockStatement->range->end = expectSymbol(SymbolType::RBrace).range.end;
+        blockStatement->range->end = expectClosingBrace().range.end;
         return blockStatement;
     }
 
@@ -447,7 +447,7 @@ namespace javac::ast
             cases.push_back(smove(branch));
         }
 
-        range.end = expectSymbol(SymbolType::RBrace).range.end;
+        range.end = expectClosingBrace().range.end;
         return cases;
     }
 

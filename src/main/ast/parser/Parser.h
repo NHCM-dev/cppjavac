@@ -46,7 +46,6 @@ namespace javac::ast
         opt<std::pair<std::size_t, lex::Token>> typeCloseRemainder;
         bool allowCastLambda = true;
 
-        std::function<void(ParsingError& error)>* callback = nullptr;
 
 
 
@@ -100,6 +99,7 @@ namespace javac::ast
          * @return expected token
          */
         const lex::Token& expectSymbol(lex::SymbolType type);
+        const lex::Token& expectClosingBrace();
         /**
          * Consume one closing angle bracket in a generic type.
          * If the current token starts with '>' and contains more characters,

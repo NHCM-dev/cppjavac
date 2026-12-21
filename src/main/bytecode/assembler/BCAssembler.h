@@ -4,6 +4,8 @@
 
 #ifndef CPPJAVAC_BYTECODEASSEMBLER_H
 #define CPPJAVAC_BYTECODEASSEMBLER_H
+#include <exception>
+#include <functional>
 #include <map>
 #include <set>
 
@@ -125,7 +127,8 @@ namespace javac::bc
         explicit BCAssembler(const symbolic::SymbolicAST& ast, opt<LangLevel> target = std::nullopt,
             std::set<DebugInfo> debug = {});
 
-        std::map<Path, ClassFile> assemble();
+        std::map<Path, ClassFile> assemble(
+            const std::function<void(const Path&, const std::exception&)>& reportError = {});
     };
 } // javac
 

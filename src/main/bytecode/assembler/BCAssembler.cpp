@@ -488,7 +488,8 @@ namespace javac::bc
             throw std::logic_error("Duplicate module output: " + path.string());
     }
 
-    std::map<Path, ClassFile> BCAssembler::assemble()
+    std::map<Path, ClassFile> BCAssembler::assemble(
+        const std::function<void(const Path&, const std::exception&)>& reportError)
     {
         results.clear();
 
@@ -498,9 +499,20 @@ namespace javac::bc
                 modules.insert(unit.moduleDecl->symbol->name);
         for (const auto& [file, unit] : ast.units)
         {
-            const auto directory = modules.size() > 1 && unit.module
-                ? Path{fs::path(unit.module->name)} : Path{};
-            processCompilationUnit(unit, file, directory);
+            try
+            {
+                const auto directory = modules.size() > 1 && unit.module
+                    ? Path{fs::path(unit.module->name)} : Path{};
+                processCompilationUnit(unit, file, directory);
+            }
+            catch (const std::exception& error)
+            {
+                if (!reportError)
+                {
+                    throw;
+                }
+                reportError(file, error);
+            }
         }
 
         return smove(results);

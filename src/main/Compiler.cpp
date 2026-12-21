@@ -45,13 +45,30 @@ namespace javac
 
         try
         {
-            bc::BCAssembler assembler(compileRtData->symbolicAST, std::nullopt, compilerConfig.debugs);
-            for (auto& [path, classFile] : assembler.assemble())
+            if (verbose())
             {
-                if (!putFileToWrite(outputPath() / path, bc::ClassFileGenerator(smove(classFile)).generate()))
-                    throw std::logic_error("Duplicate class output: " + path.string());
+                jcutils::printDebugCustom("Assembling bytecode", "bytecode");
             }
-            return true;
+            const auto reportError = [this](const Path& file, const std::exception& error)
+            {
+                noticeError(file.string() + ": " + error.what(), "bytecode");
+            };
+            bc::BCAssembler assembler(compileRtData->symbolicAST, std::nullopt, compilerConfig.debugs);
+            for (auto& [path, classFile] : assembler.assemble(reportError))
+            {
+                try
+                {
+                    if (!putFileToWrite(outputPath() / path, bc::ClassFileGenerator(smove(classFile)).generate()))
+                    {
+                        noticeError("Duplicate class output: " + path.string(), "bytecode");
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    reportError(path, error);
+                }
+            }
+            return compileRtData->errors.empty();
         }
         catch (const std::exception& error)
         {
@@ -62,12 +79,17 @@ namespace javac
 
     bool Compiler::analyzeSources()
     {
-        return lex() && parse() && analyze();
+        lex();
+        parse();
+        if (!compileRtData->parserResults.empty())
+        {
+            analyze();
+        }
+        return compileRtData->errors.empty();
     }
 
-    bool Compiler::lex()
+    void Compiler::lex()
     {
-        bool hasError = false;
         for (const auto& source : compileRtData->sourceCodes)
         {
             const Path& path = source.first;
@@ -87,39 +109,22 @@ namespace javac
                 compileRtData->errors.emplace_back(message);
             };
 
-            lex::TokenStream tokenStream;
             try
             {
-
                 lex::Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
-                tokenStream = lexer.lex(&errorCallback);
+                compileRtData->tokenStreams.emplace(path, lexer.lex(&errorCallback));
             }
             catch (const std::invalid_argument& error)
             {
                 noticeError(displayPath + ": " + error.what(), LEXER);
-                hasError = true;
-                continue;
             }
-
-            hasError |= !tokenStream.invalidTokens.empty();
-
-            compileRtData->tokenStreams.emplace(path, smove(tokenStream));
         }
-
-        return !hasError;
     }
 
-    bool Compiler::parse()
+    void Compiler::parse()
     {
-        bool hasError = false;
         for (auto& [file, tokenStream] : compileRtData->tokenStreams)
         {
-            if (!tokenStream.invalidTokens.empty())
-            {
-                hasError = true;
-                continue;
-            }
-
             const std::string displayPath = file.string();
 
             if (verbose())
@@ -134,25 +139,12 @@ namespace javac
                 compileRtData->errors.push_back(smove(message));
             };
 
-            ast::ParserResult result;
-            try
-            {
-                ast::Parser parser = {smove(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
-                result = parser.parse(&errorCallback);
-            }
-            catch (const ast::ParsingError& error)
-            {
-                result.errors.push_back(error);
-            }
-
-            hasError |= !result.errors.empty();
-
-            compileRtData->parserResults.emplace(file, smove(result));
+            ast::Parser parser = {smove(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
+            compileRtData->parserResults.emplace(file, parser.parse(&errorCallback));
         }
-        return !hasError;
     }
 
-    bool Compiler::analyze()
+    void Compiler::analyze()
     {
         if (verbose())
         {
@@ -201,7 +193,7 @@ namespace javac
                     continue;
                 }
                 const auto related = result.sourceUnits.find(declaration->unit);
-                if (related != result.sourceUnits.end())
+                if (related != result.sourceUnits.end() && compileRtData->sourceCodes.contains(related->second.file))
                 {
                     const Path& declarationFile = related->second.file;
                     jcutils::printDiagnostic(jcutils::DiagnosticSeverity::Note, declarationFile, note,
@@ -219,13 +211,10 @@ namespace javac
                 compilerConfig.sourceLangLevel);
             compileRtData->semanticResult = analyzer.analyze(&errorCallback);
         }
-        catch (const std::runtime_error& error)
+        catch (const std::exception& error)
         {
             noticeError(error.what(), SEMANTIC);
-            return false;
         }
-
-        return compileRtData->semanticResult.errors.empty();
     }
 
     bool Compiler::lower()
@@ -254,9 +243,8 @@ namespace javac
         }
     }
 
-    bool Compiler::transformToUtf16()
+    void Compiler::transformToUtf16()
     {
-        bool hasError = false;
         for (const auto& file : compileRtData->filesToCompile)
         {
             const std::string displayPath = file.string();
@@ -274,20 +262,17 @@ namespace javac
             catch (const std::invalid_argument& error)
             {
                 noticeError(displayPath + ": " + error.what());
-                hasError = true;
                 continue;
             }
             catch (const std::ios_base::failure& error)
             {
                 noticeError(error.what());
-                hasError = true;
                 continue;
             }
 
             compileRtData->sourceCodes.emplace(file, smove(source));
         }
 
-        return !hasError;
     }
 
     bool Compiler::writeOutput()
@@ -298,11 +283,11 @@ namespace javac
             int result = FileIOTool::writeFile(path2Bytes.first, path2Bytes.second);
             switch (result)
             {
-                case -2:
+                case -1:
                     error = true;
                     noticeError("Failed to open or create file \"" + path2Bytes.first.string() + "\"");
                     break;
-                case -1:
+                case -2:
                     error = true;
                     noticeError("Failed to write to file \"" + path2Bytes.first.string() + "\"");
                     break;
@@ -314,37 +299,36 @@ namespace javac
                     break;
                 default:
                     error = true;
-                    noticeError("Unknown error occurred when trying to writing to file \"" + path2Bytes.first.string() + "\"");
+                    noticeError("Unknown error while writing to file \"" + path2Bytes.first.string() + "\"");
                     break;
             }
         }
         return !error;
     }
 
-    bool Compiler::preProcess()
+    void Compiler::preProcess()
     {
         const bool readsClassFiles = compilerConfig.action == JavacAction::ClassFile;
         const Path inputExtension = readsClassFiles ? ".class" : ".java";
-        bool hasError = false;
         for (const Path& path : compilerConfig.srcPaths)
         {
-            Path absolutePath = absolute(path);
-            if (!exists(absolutePath))
+            try
             {
-                noticeError("File or directory not found: " + absolutePath.string());
-                hasError = true;
-            } else
-            {
-                if (is_regular_file(absolutePath) && absolutePath.extension() == inputExtension)
+                const Path absolutePath = absolute(path);
+                const auto status = fs::status(absolutePath);
+                if (!exists(status))
                 {
-                    if (jcutils::containsOrInsert(compileRtData->filesToCompile, absolutePath))
+                    noticeError("File or directory not found: " + absolutePath.string());
+                    continue;
+                }
+                if (is_regular_file(status) && absolutePath.extension() == inputExtension)
+                {
+                    if (compileRtData->filesToCompile.insert(absolutePath).second && verbose())
                     {
-                        if (verbose())
-                        {
-                            jcutils::printDebugCustom("Adding file \"" + absolutePath.string() + "\"");
-                        }
+                        jcutils::printDebugCustom("Adding file \"" + absolutePath.string() + "\"");
                     }
-                } else if (is_directory(absolutePath))
+                }
+                else if (is_directory(status))
                 {
                     if (verbose())
                     {
@@ -352,40 +336,40 @@ namespace javac
                     }
                     for (const auto& entry : fs::recursive_directory_iterator(absolutePath))
                     {
-                        Path entryAbsolutePath = absolute(entry.path());
-                        if (is_regular_file(entryAbsolutePath) && entryAbsolutePath.extension() == inputExtension)
+                        const Path entryPath = entry.path();
+                        if (entryPath.extension() == inputExtension && entry.is_regular_file()
+                            && compileRtData->filesToCompile.insert(entryPath).second)
                         {
-                            if (jcutils::containsOrInsert(compileRtData->filesToCompile, entryAbsolutePath))
+                            addParentPath(entryPath, absolutePath);
+                            if (verbose())
                             {
-                                addParentPath(entryAbsolutePath, absolutePath);
-                                if (verbose())
-                                {
-                                    jcutils::printDebugCustom("Adding file \"" + entryAbsolutePath.string() + "\"");
-                                }
+                                jcutils::printDebugCustom("Adding file \"" + entryPath.string() + "\"");
                             }
                         }
                     }
                 }
             }
-        }
-        if (hasError)
-        {
-            return false;
-        }
-        if (!readsClassFiles && !transformToUtf16())
-        {
-            return false;
+            catch (const fs::filesystem_error& error)
+            {
+                noticeError(error.what());
+            }
         }
         if (compileRtData->filesToCompile.empty())
         {
-            jcutils::printErrorBy("Missing files");
-            return false;
+            if (compileRtData->errors.empty())
+            {
+                noticeError("Missing files");
+            }
+            return;
         }
         if (verbose())
         {
             jcutils::printInfoCustom("Scanned and found " + std::to_string(compileRtData->filesToCompile.size()) + " file(s) to compile", VERBOSE);
         }
-        return true;
+        if (!readsClassFiles)
+        {
+            transformToUtf16();
+        }
     }
 
     bool Compiler::postProcess()
@@ -420,14 +404,16 @@ namespace javac
         return true;
     }
 
-    bool Compiler::run()
+    bool Compiler::run() try
     {
         startTime = jcutils::getMSTime();
 
         bool hasError = false;
 
-        bool pre = preProcess();
-        if (!pre)
+        preProcess();
+        const bool hasInput = compilerConfig.action == JavacAction::ClassFile
+            ? !compileRtData->filesToCompile.empty() : !compileRtData->sourceCodes.empty();
+        if (!hasInput)
         {
             printTerminate();
             return false;
@@ -470,7 +456,7 @@ namespace javac
             }
         }
 
-        if (hasError)
+        if (hasError || !compileRtData->errors.empty())
         {
             printTerminate();
             return false;
@@ -485,8 +471,15 @@ namespace javac
 
         endTime = jcutils::getMSTime();
 
-        jcutils::printInfoBy("Finished compiling, time took: " + std::to_string((endTime - startTime)) + "ms");
+        jcutils::printSuccessCustom("Finished compiling");
+        jcutils::printInfoCustom("Time took: " + std::to_string((endTime - startTime)) + "ms");
 
         return true;
+    }
+    catch (const std::exception& error)
+    {
+        noticeError(error.what());
+        printTerminate();
+        return false;
     }
 } // javac

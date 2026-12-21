@@ -165,7 +165,6 @@ namespace javac::ast
 
     void Parser::noticeError(ParsingError error)
     {
-        (*callback)(error);
         if (error.involvedTokens.empty() && error.range)
         {
             error.involvedTokens = tokensInRange(*error.range);

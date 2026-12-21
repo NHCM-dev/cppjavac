@@ -19,13 +19,6 @@ namespace javac::semantic
     : parserResults(parserResults), classpathReader(classPaths, modulePaths, static_cast<unsigned>(sourceLevel)),
       sourceLevel(sourceLevel)
     {
-        for (const auto& entry : parserResults)
-        {
-            if (!entry.second.errors.empty())
-            {
-                throw std::invalid_argument("Compilation unit of file \"" + entry.first.string() + "\" contains invalid AST tree");
-            }
-        }
     }
 
     void SemanticAnalyzer::readSourceUnits()

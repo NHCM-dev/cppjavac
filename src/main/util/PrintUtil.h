@@ -32,7 +32,8 @@ namespace jcutils
         BrightBlue = 94,
         BrightMagenta = 95,
         BrightCyan = 96,
-        BrightWhite = 97
+        BrightWhite = 97,
+        Orange = 208
     };
 
     using Color = PrintColor;
@@ -43,7 +44,7 @@ namespace jcutils
     inline constexpr Color INFO_COLOR = Color::BrightCyan;
     inline constexpr Color DEBUG_COLOR = Color::BrightBlack;
     inline constexpr Color SUCCESS_COLOR = Color::BrightGreen;
-    inline constexpr Color WARNING_COLOR = Color::Magenta;
+    inline constexpr Color WARNING_COLOR = Color::Orange;
     inline constexpr Color ERROR_COLOR = Color::Red;
     inline constexpr Color NOTE_COLOR = Color::BrightYellow;
     inline constexpr Color REMARK_COLOR = Color::Blue;

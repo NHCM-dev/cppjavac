@@ -2377,6 +2377,37 @@ def main():
             failures.append(("corrupt-classpath", output, ""))
         print(f"{'FAIL' if failures and failures[-1][0] == 'corrupt-classpath' else 'PASS'} corrupt-classpath")
 
+    recovery_actions = ("--compile", "--inspect")
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        broken = root / "Broken.java"
+        broken.write_text(
+            "class Broken {\n"
+            "  # int invalid = ;\n"
+            r"  // \u00G0" "\n"
+            "  MissingInBroken field;\n",
+            encoding="utf-8",
+        )
+        other = root / "Other.java"
+        other.write_text("class Other { MissingInOther field; }", encoding="utf-8")
+        output_dir = root / "out"
+        expected = (
+            "File or directory not found", "unrecognized token", "invalid Unicode escape",
+            "Expected an expression, found ';'", "Expected '}', found end of file",
+            "cannot resolve 'MissingInBroken'", "cannot resolve 'MissingInOther'",
+        )
+        for action in recovery_actions:
+            name = f"frontend-error-recovery-{action[2:]}"
+            actual = run(compiler, action, "--verbose", "-o", output_dir, root / "Absent.java", broken, other, env=env)
+            output = re.sub(r"\x1b\[[0-9;]*m", "", actual.stdout + actual.stderr)
+            failed = (actual.returncode == 0 or any(message not in output for message in expected)
+                      or output.count("fatal error: Compiler terminated.") != 1
+                      or any(stage in output for stage in ("Lowering ", "Binding ", "Assembling bytecode"))
+                      or any(output_dir.rglob("*")))
+            if failed:
+                failures.append((name, output, ""))
+            print(f"{'FAIL' if failed else 'PASS'} {name}")
+
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "Test.java"
         path.write_text("""package lowering;
@@ -2860,7 +2891,8 @@ import java.lang.annotation.*;
 
     for name, output, reference in failures:
         print(f"\n{name}\ncppjavac:\n{output}\nreference:\n{reference}")
-    total = len(CASES) + 9 + len(access_cases) + len(module_cases) + len(service_cases) + len(path_cases) + len(jar_cases)
+    total = (len(CASES) + 9 + len(recovery_actions) + len(access_cases) + len(module_cases)
+             + len(service_cases) + len(path_cases) + len(jar_cases))
     print(f"{total - len(failures)}/{total} passed")
     return int(bool(failures))
 

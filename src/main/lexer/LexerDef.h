@@ -146,7 +146,8 @@ namespace javac::lex
         UnknownTokenType,
         EmptyCharacterLiteral,
         InvalidEscapeSequence,
-        InvalidNumericLiteral
+        InvalidNumericLiteral,
+        InvalidUnicodeEscape
     };
 
     /**

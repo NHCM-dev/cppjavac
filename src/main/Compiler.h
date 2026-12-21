@@ -80,23 +80,23 @@ namespace javac
         bool compile();
         bool analyzeSources();
 
-        bool lex();
+        void lex();
         bool lexExperimental();
 
-        bool parse();
+        void parse();
         bool parseExperimental();
 
-        bool analyze();
+        void analyze();
 
         bool lower();
         bool inspect();
 
         bool classFileExperimental();
 
-        bool transformToUtf16();
+        void transformToUtf16();
         bool writeOutput();
 
-        bool preProcess();
+        void preProcess();
         bool postProcess();
 
         [[nodiscard]]

@@ -49,7 +49,6 @@ namespace javac::lex
 
         /**
          * Tokenize java source code and generate a struct contains vector of tokens and references of invalid tokens
-         * @throws std::invalid_argument for malformed Unicode escapes before tokenization
          * @param spaceAndLine Process and produce space and new line tokens
          * @param comment Process and produce comment tokens
          * @return return a vector of tokens

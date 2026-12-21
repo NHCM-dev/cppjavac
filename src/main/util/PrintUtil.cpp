@@ -25,7 +25,8 @@ namespace jcutils
             return std::string(str);
         }
 
-        const std::string code = std::to_string(static_cast<int>(color));
+        const std::string value = std::to_string(static_cast<int>(color));
+        const std::string code = color == PrintColor::Orange ? "38;5;" + value : value;
         std::string result;
         result.reserve(colorStart.size() + code.size() + 1 + str.size() + colorReset.size());
         result.append(colorStart).append(code).append(1, 'm').append(str).append(colorReset);
@@ -64,7 +65,7 @@ namespace jcutils
         }
         else
         {
-            output << colorStart << std::to_string(static_cast<int>(color)) << 'm' << str << colorReset;
+            output << formatColor(str, color);
         }
     }
 

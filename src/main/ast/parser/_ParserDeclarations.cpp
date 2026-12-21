@@ -163,7 +163,7 @@ namespace javac::ast
     {
         expectSymbol(SymbolType::LBrace);
         parseTypeMembers(members, className, classContext, methodContext);
-        expectSymbol(SymbolType::RBrace);
+        expectClosingBrace();
     }
 
     void Parser::parseTypeMembers(std::vector<uptr<Decl>>& members, ustr_view className,
@@ -318,7 +318,7 @@ namespace javac::ast
             parseTypeMembers(decl.members, decl.name,
                 jcutils::ClassDeclContext::WithinEnum, jcutils::MethodDeclContext::WithinAbstractClass);
         }
-        expectSymbol(SymbolType::RBrace);
+        expectClosingBrace();
         return decl;
     }
 
