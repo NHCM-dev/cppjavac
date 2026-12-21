@@ -33,6 +33,15 @@ namespace javac::bc
 
     void InstAssembler::discardExpression(const symbolic::Expr& expression)
     {
+        const auto& value = BCAssembler::unparenthesized(expression);
+        if (const auto* update = dynamic_cast<const symbolic::UpdateExpr*>(&value))
+        {
+            return processUpdateExpr(*update, false);
+        }
+        if (const auto* assignment = dynamic_cast<const symbolic::AssignExpr*>(&value))
+        {
+            return processAssignExpr(*assignment, false);
+        }
         const auto depth = stackDepth;
         pushOrProcessExpr(expression);
         if (stackDepth == depth + 1)

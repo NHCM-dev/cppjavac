@@ -228,8 +228,9 @@ namespace javac::bc
 
         void pushNewExpr(const symbolic::NewExpr& expression);
 
-        void processAssignExpr(const symbolic::AssignExpr& expr);
-        void processUpdateExpr(const symbolic::UpdateExpr& expr);
+        void processAssignExpr(const symbolic::AssignExpr& expr, bool keepResult = true);
+        void processUpdateExpr(const symbolic::UpdateExpr& expr, bool keepResult = true);
+        bool tryEmitIntIncrement(const symbolic::UpdateExpr& expr, const AssignmentTarget& target);
         [[nodiscard]] AssignmentTarget prepareAssignmentTarget(const symbolic::Expr& expression);
         void readAssignmentTarget(const AssignmentTarget& target);
         void writeAssignmentTarget(const AssignmentTarget& target, bool keepResult);

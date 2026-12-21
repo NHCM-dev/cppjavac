@@ -309,7 +309,7 @@ namespace javac::bc
         setStackType(ValueKind::Reference, objectFrameType(className));
     }
 
-    void InstAssembler::processAssignExpr(const symbolic::AssignExpr& expr)
+    void InstAssembler::processAssignExpr(const symbolic::AssignExpr& expr, bool keepResult)
     {
         if (expr.op != ast::AssignOp::Assign)
         {
@@ -318,12 +318,53 @@ namespace javac::bc
 
         const auto target = prepareAssignmentTarget(*expr.left);
         pushOrProcessExpr(*expr.right);
-        writeAssignmentTarget(target, true);
+        writeAssignmentTarget(target, keepResult);
     }
 
-    void InstAssembler::processUpdateExpr(const symbolic::UpdateExpr& expr)
+    bool InstAssembler::tryEmitIntIncrement(const symbolic::UpdateExpr& expr, const AssignmentTarget& target)
+    {
+        const auto* primitive = std::get_if<PrimitiveType>(&assembler.requireType(target.type));
+        if (!primitive || *primitive != PrimitiveType::Int)
+            return false;
+
+        const auto* arithmetic = dynamic_cast<const symbolic::ArithmeticExpr*>(expr.value.get());
+        if (!arithmetic || (arithmetic->op != ast::ArithmeticOp::Add && arithmetic->op != ast::ArithmeticOp::Minus))
+            return false;
+
+        const auto* oldValue = dynamic_cast<const symbolic::UpdateValueExpr*>(arithmetic->left.get());
+        const auto* amount = dynamic_cast<const symbolic::IntExpr*>(arithmetic->right.get());
+        if (!oldValue || oldValue->updateTarget != expr.id || !amount)
+            return false;
+
+        const auto slot = local(target.local).slot;
+        const auto delta = arithmetic->op == ast::ArithmeticOp::Add
+            ? static_cast<jlong>(amount->value) : -static_cast<jlong>(amount->value);
+        if (slot > std::numeric_limits<uint8_t>::max()
+            || delta < std::numeric_limits<int8_t>::min() || delta > std::numeric_limits<int8_t>::max())
+            return false;
+
+        emit(Opcode::IINC, 0, 0, static_cast<uint8_t>(slot), static_cast<uint8_t>(delta));
+        return true;
+    }
+
+    void InstAssembler::processUpdateExpr(const symbolic::UpdateExpr& expr, bool keepResult)
     {
         const auto target = prepareAssignmentTarget(*expr.target);
+        // The lowered operation reads its old value as the left operand, before
+        // evaluating the right operand. A discarded primitive local update can read it directly.
+        if (!keepResult && target.local != semantic::SymbolId::Invalid && target.kind != ValueKind::Reference)
+        {
+            if (tryEmitIntIncrement(expr, target))
+                return;
+            if (!updateValues.emplace(expr.id, local(target.local)).second)
+            {
+                throw std::logic_error("Duplicate active update expression");
+            }
+            pushOrProcessExpr(*expr.value);
+            updateValues.erase(expr.id);
+            writeAssignmentTarget(target, false);
+            return;
+        }
         if (target.addressSlots != 0)
         {
             // Keep the receiver or array/index pair below the copy consumed by the read.
@@ -343,8 +384,8 @@ namespace javac::bc
         pushOrProcessExpr(*expr.value);
         updateValues.erase(expr.id);
 
-        writeAssignmentTarget(target, !expr.returnOldValue);
-        if (expr.returnOldValue)
+        writeAssignmentTarget(target, keepResult && !expr.returnOldValue);
+        if (keepResult && expr.returnOldValue)
         {
             emitLocalAccess(oldValue, false);
         }

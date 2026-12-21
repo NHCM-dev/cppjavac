@@ -1,0 +1,236 @@
+"""Compare assembler behavior with javac and check bytecode for common redundant operations."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+
+CASES = {
+    "assign_int": "int x = 1; x = n; return x;",
+    "assign_long": "long x = 1; x = n; return x;",
+    "assign_reference": 'String x = ""; x = "ok"; return x;',
+    "assign_chain": "int x, y; x = y = n; return x * y;",
+    "assign_value": "int x; return (x = n) + x;",
+    "discard_int_increment": "int x = n; x++; return x;",
+    "discard_int_decrement": "int x = n; --x; return x;",
+    "discard_int_add": "int x = n; x += 127; return x;",
+    "discard_int_subtract": "int x = n; x -= 128; return x;",
+    "discard_int_large_add": "int x = n; x += 128; return x;",
+    "discard_long_increment": "long x = n; x++; return x;",
+    "discard_long_prefix": "long x = n; ++x; return x;",
+    "discard_long_decrement": "long x = n; x--; return x;",
+    "discard_double_increment": "double x = n; x++; return x;",
+    "postfix_value": "long x = n; return x++ * 10 + x;",
+    "prefix_value": "long x = n; return ++x * 10 + x;",
+    "nested_update": "long x = n; x += (x = 7); return x;",
+    "compound_value": "int x = n; return (x += 3) * x;",
+    "byte_narrowing": "byte x = 127; x++; return x;",
+    "short_narrowing": "short x = 32767; x += n; return x;",
+    "char_narrowing": "char x = 0; --x; return (int) x;",
+    "boxed_increment": "Integer x = n; x++; return x;",
+    "boxed_postfix": "Long x = (long) n; Long old = x++; return old * 10 + x;",
+    "double_compound": "double x = n; x /= 2; return x;",
+    "mixed_compound": "int x = n; x *= 1.5; return x;",
+    "compound_remainder": "int x = 19; x %= n + 1; return x;",
+    "compound_unsigned_shift": "int x = -1; x >>>= n; return x;",
+    "compound_signed_shift": "long x = -16; x >>= n; return x;",
+    "compound_left_shift": "long x = 1; x <<= n + 32; return x;",
+    "compound_bitwise": "int x = 42; x ^= n; x &= 31; x |= 64; return x;",
+    "compound_boolean": "boolean x = n > 0; x &= n < 2; x ^= n == 3; return x;",
+    "compound_string": 'String s = "v"; s += n; return s;',
+    "field_write": "Box b = new Box(); b.value = n; return b.value;",
+    "field_update": "Box b = new Box(); b.value += n; return b.value;",
+    "field_postfix": "Box b = new Box(); return b.value++ * 10 + b.value;",
+    "static_field_write": "counter = n; return counter;",
+    "static_field_update": "counter = 10; counter ^= n; return counter;",
+    "array_write": "long[] a = {1, 2}; a[n & 1] = n; return a[0] + a[1];",
+    "array_update": "long[] a = {1, 2}; a[n & 1] += n; return a[0] + a[1];",
+    "array_postfix": "int[] a = {n}; return a[0]++ * 10 + a[0];",
+    "array_index_once": "counter = 0; int[] a = {n}; a[counter++]++; return counter * 10 + a[0];",
+    "array_receiver_once": "counter = 0; int[] a = {n}; touch(a)[0] += n; return 100 * counter + a[0];",
+    "array_evaluation_order": "int[] a = {1, 2}; int i = 0; a[i++] += a[i]; return a[0] * 10 + i;",
+    "reference_array_write": 'Object[] a = new String[1]; a[0] = "x"; return a[0];',
+    "multidimensional_array": "int[][] a = {{n}, {n + 1, n + 2}}; return a[0][0] + a[1].length;",
+    "if_else": "if (n < 2) return n + 1; else return n - 1;",
+    "nested_if": "if (n > 0) { if ((n & 1) != 0) return 10; } return 20;",
+    "else_if": "if (n == 0) return 0; else if (n == 2) return 2; else return -1;",
+    "conditional_int": "return n > 1 ? n : -n;",
+    "conditional_widening": "return n > 1 ? 10000000000L : n;",
+    "conditional_reference": 'return n > 1 ? "yes" : new StringBuilder("no").toString();',
+    "and_short_circuit": "counter = 0; boolean x = n != 0 && ++counter == 1; return x ? counter : -1;",
+    "or_short_circuit": "counter = 0; boolean x = n == 0 || ++counter == 1; return x ? counter : -1;",
+    "boolean_negation": "return !(n < 1 || n > 3);",
+    "boolean_eager": "counter = 0; boolean x = (n == 0) | (++counter == 1); return x && counter == 1;",
+    "for_count": "int sum = 0; for (int i = 0; i < n; i++) sum += i; return sum;",
+    "for_multi_update": "int sum = 0; for (int i = 0, j = n; i < j; i++, j--) sum += j - i; return sum;",
+    "for_expression_init": "int i; for (i = n; i > 0; --i) {} return i;",
+    "for_forever_break": "int x = n; for (;;) { if (x == 0) break; x--; } return x;",
+    "while_count": "int x = n; while (x > 0) x--; return x;",
+    "while_continue": "int x = 0, sum = 0; while (x < n) { if ((++x & 1) == 0) continue; sum += x; } return sum;",
+    "do_while": "int x = n; do { x--; } while (x > 0); return x;",
+    "do_continue": "int x = 0; do { x++; if (x <= n) continue; break; } while (x < n + 1); return x;",
+    "enhanced_for_array": "int sum = 0; for (int x : new int[]{n, 2, 3}) sum += x; return sum;",
+    "enhanced_for_iterable": "int sum = 0; for (Integer x : java.util.Arrays.asList(n, 2, 3)) sum += x; return sum;",
+    "labeled_break": "int x = 0; outer: for (int i=0; i<4; ++i) { for (int j=0; j<4; ++j) { if (i+j>n) break outer; x++; } } return x;",
+    "labeled_continue": "int x = 0; outer: for (int i=0; i<3; ++i) { for (int j=0; j<3; ++j) { if (j==n) continue outer; x++; } } return x;",
+    "labeled_block": "int x = n; block: { if (x == 0) break block; x += 2; } return x;",
+    "switch_fallthrough": "int x = 0; switch (n) { case 0: x++; case 1: x += 2; break; default: x = 9; } return x;",
+    "switch_sparse": "switch (n * 100) { case 0: return 1; case 100: return 2; case 300: return 3; default: return 4; }",
+    "switch_string": 'switch ("v" + n) { case "v0": return 0; case "v2": return 2; default: return -1; }',
+    "switch_enum": "switch (n > 1 ? Kind.A : Kind.B) { case A: return 5; case B: return 7; default: return 0; }",
+    "switch_in_loop": "int x = 0; for (int i = 0; i < 4; i++) { switch (i) { case 0: continue; case 1: x += n; break; default: x++; } } return x;",
+    "switch_scoped_case": "switch (n) { case 0: { int x = n + 2; return x * 2; } default: return n; }",
+    "try_catch": 'try { if (n == 0) throw new IllegalStateException("bad"); return n; } catch (IllegalStateException e) { return e.getMessage().length(); }',
+    "multi_catch": "try { if (n == 0) throw new IllegalArgumentException(); if (n == 1) throw new IllegalStateException(); return n; } catch (IllegalArgumentException | IllegalStateException e) { return -1; }",
+    "finally_return": "counter = 0; try { return n + 1; } finally { counter++; if (n == 2) return counter; }",
+    "finally_break": "int x = 0; while (x < 5) { try { if (x == n) break; } finally { x++; } } return x;",
+    "finally_continue": "int x = 0; for (int i = 0; i < 4; i++) { try { if (i == n) continue; x += 2; } finally { x++; } } return x;",
+    "resource_close": "counter = 0; try (Resource a = new Resource(1); Resource b = new Resource(n)) { counter = 4; } return counter;",
+    "resource_suppressed": 'try (Resource r = new Resource(-1)) { throw new IllegalArgumentException("body"); } catch (RuntimeException e) { return e.getMessage() + e.getSuppressed().length; }',
+    "synchronized_block": "Object lock = new Object(); synchronized (lock) { return n + 2; }",
+    "synchronized_exception": "Object lock = new Object(); try { synchronized (lock) { throw new IllegalStateException(); } } catch (IllegalStateException e) { return Thread.holdsLock(lock); }",
+    "assert_enabled": "try { assert n > 0 : n; } catch (AssertionError e) { return 1; } return 0;",
+    "lambda_capture": "java.util.function.IntUnaryOperator f = x -> x + n; return f.applyAsInt(5);",
+    "lambda_block": "java.util.function.IntUnaryOperator f = x -> { int y = 2 * x; return y - n; }; return f.applyAsInt(5);",
+    "static_method_reference": "java.util.function.IntUnaryOperator f = Math::abs; return f.applyAsInt(-n);",
+    "bound_method_reference": 'String s = "abcd"; java.util.function.IntSupplier f = s::length; return f.getAsInt() + n;',
+    "unbound_method_reference": 'java.util.function.ToIntFunction<String> f = String::length; return f.applyAsInt("v" + n);',
+    "constructor_reference": "java.util.function.Supplier<Box> f = Box::new; return f.get().value + n;",
+    "array_constructor_reference": "java.util.function.IntFunction<int[]> f = int[]::new; return f.apply(n).length;",
+    "anonymous_capture": "return new java.util.function.IntSupplier() { public int getAsInt() { return n + 1; } }.getAsInt();",
+    "local_class_capture": "class Local { int get() { return n + 2; } } return new Local().get();",
+    "generic_return_cast": "java.util.List<String> a = java.util.Arrays.asList(\"value\"); return a.get(0).length() + n;",
+    "generic_varargs": "return java.util.Arrays.asList(n, n + 1, n + 2).get(1);",
+    "instanceof_cast": 'Object o = n > 0 ? "x" : Integer.valueOf(n); return o instanceof String ? ((String)o).length() : 0;',
+    "interface_cast": 'Object o = n > 0 ? new StringBuilder("abc") : null; return o instanceof CharSequence && ((CharSequence) o).length() > n;',
+    "primitive_cast": "return (int) (n * 2.75);",
+    "primitive_widening": "return (double) (long) n + 0.5;",
+    "string_concat": 'return "n=" + n + ", ok=" + (n > 0);',
+    "array_clone": "long[] a = {n}; long[] b = a.clone(); b[0]++; return a[0] * 10 + b[0];",
+    "varargs_primitive": "return sum(n, n + 1, n + 2);",
+    "overloaded_call": 'return overload(n) + overload("v");',
+    "constructor_delegation": "Pair p = new Pair(n); return p.left * p.right;",
+    "char_array_constructor": "return new String(new char[]{'a', (char) ('0' + n)});",
+    "conditional_boxing": 'Object x = n == 0 ? "zero" : Integer.valueOf(n); return x.toString();',
+    "nested_finally": "counter = 0; try { try { return n; } finally { counter += 1; } } finally { if (n == 0) return counter + 2; }",
+}
+
+
+# These statement forms have a direct load/compute/store lowering. An exact sequence
+# also catches hidden temporaries, duplicate results, and pops.
+OPCODES = {
+    "assign_int": "iconst_1 istore_1 iload_0 istore_1 iload_1 ireturn",
+    "assign_long": "lconst_1 lstore_1 iload_0 i2l lstore_1 lload_1 lreturn",
+    "assign_reference": "ldc astore_1 ldc astore_1 aload_1 areturn",
+    "discard_int_increment": "iload_0 istore_1 iinc iload_1 ireturn",
+    "discard_int_decrement": "iload_0 istore_1 iinc iload_1 ireturn",
+    "discard_int_add": "iload_0 istore_1 iinc iload_1 ireturn",
+    "discard_int_subtract": "iload_0 istore_1 iinc iload_1 ireturn",
+    "discard_int_large_add": "iload_0 istore_1 iload_1 sipush iadd istore_1 iload_1 ireturn",
+    "discard_long_increment": "iload_0 i2l lstore_1 lload_1 lconst_1 ladd lstore_1 lload_1 lreturn",
+    "discard_long_prefix": "iload_0 i2l lstore_1 lload_1 lconst_1 ladd lstore_1 lload_1 lreturn",
+    "discard_long_decrement": "iload_0 i2l lstore_1 lload_1 lconst_1 lsub lstore_1 lload_1 lreturn",
+    "discard_double_increment": "iload_0 i2d dstore_1 dload_1 dconst_1 dadd dstore_1 dload_1 dreturn",
+}
+
+
+def source_text():
+    returns = {
+        "assign_int": "int", "assign_long": "long", "assign_reference": "String",
+        "discard_int_increment": "int", "discard_long_increment": "long",
+        "discard_int_decrement": "int", "discard_int_add": "int",
+        "discard_int_subtract": "int", "discard_int_large_add": "int",
+        "discard_long_prefix": "long", "discard_long_decrement": "long",
+        "discard_double_increment": "double",
+    }
+    methods = "\n".join(
+        f"    static {returns.get(name, 'Object')} {name}(int n) {{ {body} }}"
+        for name, body in CASES.items()
+    )
+    calls = "\n".join(f'            System.out.println("{name}=" + {name}(n));' for name in CASES)
+    return f"""class AssemblerCases {{
+    static int counter;
+    static class Box {{ long value = 1; }}
+    enum Kind {{ A, B }}
+    static class Pair {{
+        int left, right;
+        Pair(int n) {{ this(n, n + 1); }}
+        Pair(int left, int right) {{ this.left = left; this.right = right; }}
+    }}
+    static class Resource implements AutoCloseable {{
+        int id;
+        Resource(int id) {{ this.id = id; }}
+        public void close() {{
+            if (id < 0) throw new IllegalStateException("close");
+            counter = counter * 10 + id;
+        }}
+    }}
+    static int[] touch(int[] array) {{ counter++; return array; }}
+    static int sum(int... values) {{ int sum = 0; for (int value : values) sum += value; return sum; }}
+    static String overload(int value) {{ return "i" + value; }}
+    static String overload(String value) {{ return "s" + value; }}
+{methods}
+    public static void main(String[] args) {{
+        for (int n = 0; n < 4; n++) {{
+{calls}
+        }}
+    }}
+}}
+"""
+
+
+def run(*args, env=None):
+    result = subprocess.run(args, env=env, capture_output=True, encoding="utf-8", timeout=60)
+    if result.returncode:
+        raise RuntimeError(f"{args[0]} exited with {result.returncode}\n{result.stdout}{result.stderr}")
+    return result.stdout
+
+
+def method_opcodes(disassembly, name):
+    lines = disassembly.splitlines()
+    start = next(i for i, line in enumerate(lines) if re.search(rf"\b{name}\(int\);$", line))
+    instructions = []
+    for line in lines[start + 1:]:
+        if not line.strip():
+            break
+        if match := re.match(r"\s*\d+:\s+(\w+)", line):
+            instructions.append(match[1])
+    return " ".join(instructions)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("compiler", type=Path)
+    parser.add_argument("javac", type=Path, help="JDK with javac --release 8 support")
+    options = parser.parse_args()
+    compiler, javac = options.compiler.resolve(), options.javac.resolve()
+    env = {**os.environ, "JAVA_HOME": str(javac.parent.parent)}
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = root / "AssemblerCases.java"
+        source.write_text(source_text(), encoding="utf-8")
+        actual, reference = root / "actual", root / "reference"
+        reference.mkdir()
+        run(compiler, "--compile", "--source", "8", "-o", actual, source, env=env)
+        run(javac, "-Xlint:-options", "--release", "8", "-d", reference, source)
+        java = javac.with_stem("java")
+        result = run(java, "-ea", "-Xverify:all", "-cp", actual, "AssemblerCases").splitlines()
+        expected = run(java, "-ea", "-Xverify:all", "-cp", reference, "AssemblerCases").splitlines()
+        if len(result) != len(expected):
+            raise AssertionError(f"Expected {len(expected)} results, got {len(result)}")
+        for line, (want, got) in enumerate(zip(expected, result), 1):
+            if want != got:
+                raise AssertionError(f"Result {line}: expected {want!r}, got {got!r}")
+        dump = run(javac.with_stem("javap"), "-c", "-p", actual / "AssemblerCases.class")
+        for name, wanted in OPCODES.items():
+            got = method_opcodes(dump, name)
+            if got != wanted:
+                raise AssertionError(f"{name}: expected {wanted}, got {got}")
+    print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")
+
+
+if __name__ == "__main__":
+    main()
