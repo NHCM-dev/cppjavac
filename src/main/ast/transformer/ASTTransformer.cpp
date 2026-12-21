@@ -387,11 +387,11 @@ namespace javac
             lowerEnums(parserResult);
             insertImplicitVarInit(parserResult);
         }
+        lowerDefaultParameters();
         lowerEnclosingInstances();
         lowerLambdas();
         for (auto& [path, parserResult] : parserResults)
         {
-            lowerDefaultParameters(parserResult);
             enhancedFor(parserResult);
             tryWithResources(parserResult);
             lowerSwitches(parserResult);

@@ -47,7 +47,7 @@ namespace javac
         void lowerEnums(ast::ParserResult& parserResult);
 
         void alterVarargs();
-        void lowerDefaultParameters(ast::ParserResult& parserResult);
+        void lowerDefaultParameters();
 
     public:
         ASTTransformer(

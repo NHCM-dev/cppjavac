@@ -479,7 +479,9 @@ namespace javac::semantic
 
         // === Bodies and expressions ===
         void analyzeBodies(SourceUnitId unitId);
-        std::unordered_map<SymbolId, std::vector<ExpressionInfo>> parameterDefaults;
+        std::unordered_map<SymbolId, std::size_t> parameterDefaults;
+        std::vector<SymbolId> methodsWithDefaults;
+        void analyzeDefaultParameters();
         void analyzeTypeBodies(const ast::TypeDecl& type, SourceUnitId unitId);
         void analyzeMemberBodies(const ast::ASTNode& type, std::span<const uptr<ast::Decl>> members,
             SymbolId typeId, SourceUnitId unitId, bool implicitConstructor = true);

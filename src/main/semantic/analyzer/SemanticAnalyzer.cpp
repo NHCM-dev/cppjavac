@@ -819,6 +819,7 @@ namespace javac::semantic
     {
         result = {};
         parameterDefaults.clear();
+        methodsWithDefaults.clear();
         sourceTypesByBinaryName.clear();
         stringConcatUnits.clear();
         externalTypes.clear();
@@ -913,6 +914,8 @@ namespace javac::semantic
             checkDefiniteAssignment(unitId);
             reportErrors();
         }
+        analyzeDefaultParameters();
+        reportErrors();
         if (result.errors.empty())
         {
             if (!result.functionalTargets.empty())

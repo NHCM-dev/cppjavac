@@ -474,53 +474,54 @@ namespace javac::semantic
         }
         checkDuplicateExecutable(symbolId, candidates);
 
-        std::vector<ExpressionInfo> defaults;
-        const bool supportsDefaults = kind == ExecutableKind::Method && !queryAsExecutableSymbol(symbolId).isVarargs;
-        bool validDefaults = true;
-        for (std::size_t i = 0; i < methodDecl->parameters.size(); ++i)
+        std::size_t defaults = 0;
+        bool valid = true;
+        for (const auto& parameter : methodDecl->parameters)
         {
-            const auto& parameter = *methodDecl->parameters[i];
-            if (!parameter.defaultValue)
+            if (parameter->defaultValue)
+                ++defaults;
+            else if (defaults)
             {
-                if (!defaults.empty())
-                {
-                    noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, parameter.range,
-                        {}, {}, std::nullopt, u"only trailing parameters may have defaults");
-                    validDefaults = false;
-                }
-                continue;
+                noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, parameter->range,
+                    {}, {}, std::nullopt, u"only trailing parameters may have defaults");
+                valid = false;
             }
-            if (!supportsDefaults)
-            {
-                noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, parameter.range,
-                    {}, {}, std::nullopt, u"defaults require a non-varargs method");
-                break;
-            }
-            const auto target = queryAsVariableSymbol(queryAsExecutableSymbol(symbolId).parameters.at(i)).type;
-            const auto& value = *parameter.defaultValue;
-            const auto actual = analyzeExpression(&value, unitId, scope, target);
-            const auto* info = result.findExpression(value);
-            if (actual == TypeId::Invalid || target == TypeId::Invalid
-                || !info || (!info->constantValue && !dynamic_cast<const ast::NullExpr*>(&value)))
-            {
-                noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, value.range,
-                    {}, {}, std::nullopt, u"expected a compile-time constant or null");
-                validDefaults = false;
-                continue;
-            }
-            auto argument = *info;
-            if (!canAssign(value, actual, target, unitId, scope))
-            {
-                noticeError(SemanticErrorKind::TypeMismatch, unitId, value.range, {}, {actual, target});
-                validDefaults = false;
-                continue;
-            }
-            argument.targetType = target;
-            defaults.push_back(smove(argument));
         }
-        if (validDefaults && !defaults.empty())
+        if (defaults && (kind != ExecutableKind::Method || queryAsExecutableSymbol(symbolId).isVarargs))
         {
-            parameterDefaults.emplace(symbolId, smove(defaults));
+            noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, methodDecl->range,
+                {}, {}, std::nullopt, u"defaults require a non-varargs method");
+            valid = false;
+        }
+        if (defaults && valid)
+        {
+            parameterDefaults.emplace(symbolId, defaults);
+            methodsWithDefaults.push_back(symbolId);
+        }
+    }
+
+    void SemanticAnalyzer::analyzeDefaultParameters()
+    {
+        // Default bodies can declare anonymous classes that themselves declare defaults.
+        for (std::size_t index = 0; index < methodsWithDefaults.size(); ++index)
+        {
+            const auto id = methodsWithDefaults[index];
+            const auto origin = std::get<SourceDeclaration>(querySymbol(id).origin);
+            const auto& method = dynamic_cast<const ast::MethodDecl&>(*origin.node);
+            const auto parameters = queryAsExecutableSymbol(id).parameters;
+            const auto first = parameters.size() - parameterDefaults.at(id);
+            auto scopeRecord = queryScope(result.introducedScopes.at(&method));
+            for (std::size_t i = first; i < parameters.size(); ++i)
+                scopeRecord.variables.erase(method.parameters[i]->name);
+            auto scope = std::move(scopeRecord);
+            for (std::size_t i = first; i < parameters.size(); ++i)
+            {
+                // Each default gets a snapshot containing only preceding parameters.
+                const auto evaluationScope = addScope(scope);
+                analyzeInitializer(method.parameters[i]->defaultValue.get(), queryAsVariableSymbol(parameters[i]).type,
+                    origin.unit, evaluationScope);
+                scope.variables[method.parameters[i]->name].push_back({parameters[i]});
+            }
         }
     }
 

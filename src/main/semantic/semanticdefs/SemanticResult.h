@@ -61,7 +61,7 @@ namespace javac::semantic
         TypeId receiverType = TypeId::Invalid;
         ExecutableSignature signature; // Signature after replacing type parameters at this use site.
         bool usesVariableArity = false; // Whether this invocation packs arguments into a varargs array.
-        std::vector<ExpressionInfo> omittedDefaults;
+        bool usesDefaultArguments = false;
     };
 
     struct FunctionalTarget

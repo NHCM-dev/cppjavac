@@ -1083,8 +1083,8 @@ namespace javac::semantic
             else if (phase == InvocationPhase::DefaultArguments)
             {
                 const auto defaults = parameterDefaults.find(candidate);
-                if (suppliedArguments || !callee || argumentTypes.size() >= count || defaults == parameterDefaults.end()
-                    || count - argumentTypes.size() > defaults->second.size())
+                if (suppliedArguments || !callee || superAccess || argumentTypes.size() >= count || defaults == parameterDefaults.end()
+                    || count - argumentTypes.size() > defaults->second)
                     return std::nullopt;
             }
             else if (count != argumentTypes.size())
@@ -1520,12 +1520,7 @@ namespace javac::semantic
                 },
                 .usesVariableArity = phase == InvocationPhase::VariableArity
             };
-            if (phase == InvocationPhase::DefaultArguments)
-            {
-                const auto& defaults = parameterDefaults.at(match->symbol);
-                const auto omitted = match->parameters.size() - argumentTypes.size();
-                invocation.omittedDefaults.assign(defaults.end() - omitted, defaults.end());
-            }
+            invocation.usesDefaultArguments = phase == InvocationPhase::DefaultArguments;
             if (probe)
             {
                 probe->invocation = smove(invocation);

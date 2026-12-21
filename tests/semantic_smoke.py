@@ -2403,6 +2403,11 @@ def main():
     default_parameter_cases = (
         ("default-parameters-run", """class Test {
             static final int BASE = 2;
+            static int counter;
+            int seed = 4;
+            int runtime(int x, int y = ++counter + x + seed, int z = y * 2) { return z; }
+            static int capture(int x, java.util.function.IntSupplier y = () -> x + 1) { return y.getAsInt(); }
+            static int mutate(int x, int y = ++x) { return x * 10 + y; }
             static long scale(int x, long factor = BASE + 3, String label = null) {
                 return x * factor + (label == null ? 0 : label.length());
             }
@@ -2412,14 +2417,17 @@ def main():
             public static void main(String[] args) {
                 System.out.println(scale(2) + "," + scale(3, 4) + "," + scale(2, 3, "ok")
                     + "," + scale(choose(2)) + "," + small());
+                Test t = new Test();
+                System.out.println(t.runtime(++counter) + "," + t.runtime(++counter, 7)
+                    + "," + counter + "," + capture(3) + "," + mutate(3));
             }
         }""", None),
         ("default-parameters-gap", "class Test { void f(int a = 1, int b) {} }", "only trailing parameters"),
         ("default-parameters-varargs", "class Test { void f(int a = 1, int... b) {} }", "non-varargs method"),
         ("default-parameters-constructor", "class Test { Test(int a = 1) {} }", "constructors do not support defaults"),
         ("default-parameters-type", 'class Test { void f(int a = "x") {} }', "cannot be converted"),
-        ("default-parameters-nonconstant", "class Test { static void f(long a = System.nanoTime()) {} }",
-         "expected a compile-time constant"),
+        ("default-parameters-later-reference", "class Test { static void f(int a = b, int b = 2) {} }",
+         "cannot resolve 'b'"),
         ("default-parameters-ambiguous", "class Test { void f(int a = 1) {} void f(long a = 1) {} void g() { f(); } }",
          "ambiguous"),
     )
@@ -2432,14 +2440,15 @@ def main():
             output = actual.stdout + actual.stderr
             if expected is None:
                 checked = run(javac.with_stem("java"), "-Xverify:all", "-cp", root, "Test", env=env)
-                failed = actual.returncode != 0 or checked.returncode != 0 or checked.stdout.strip() != "10,12,8,10,10"
+                failed = (actual.returncode != 0 or checked.returncode != 0
+                          or checked.stdout.splitlines() != ["10,12,8,10,10", "14,14,3,4,44"])
                 output += checked.stdout + checked.stderr
                 disabled = run(compiler, "--compile", "--no-output", source, env=env)
                 failed |= disabled.returncode == 0
             else:
                 failed = actual.returncode == 0 or expected not in output
             if failed:
-                failures.append((name, output, expected or "10,12,8,10,10"))
+                failures.append((name, output, expected or "10,12,8,10,10\n14,14,3,4,44"))
             print(f"{'FAIL' if failed else 'PASS'} {name}")
 
     goto_cases = (

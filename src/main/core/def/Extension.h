@@ -19,7 +19,7 @@ enum class JavacExtension : std::uint8_t
     AllowKeywordIdentifiers,
     AllowNumericStartIdentifiers,
 
-    AllowDefaultParameters,             // Trailing constant defaults for non-varargs methods.
+    AllowDefaultParameters,             // Evaluate omitted trailing arguments in the declaring method's scope.
     AllowGoto,                          // Restrict jumps to the same block and enforce definite assignment.
 
     // Names and imports.
