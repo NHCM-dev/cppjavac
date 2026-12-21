@@ -588,7 +588,7 @@ namespace javac::ast
     {
         const auto start = tokenPointer;
         uptr<Expr> value;
-        if (checkKeyword(NEW))
+        if (startsNewExpression())
         {
             const bool classCreation = lookAhead([this]
             {
@@ -626,7 +626,8 @@ namespace javac::ast
         {
             value = parseParenExpr();
         }
-        else if (langLevelMeet(LangLevel::Fourteen) && checkKeyword(SWITCH))
+        else if (langLevelMeet(LangLevel::Fourteen) && checkKeyword(SWITCH)
+            && (!checkIdentifier() || peek(1).symbol == SymbolType::LParen))
         {
             value = parseSwitchExpr();
         }
@@ -664,7 +665,7 @@ namespace javac::ast
                 {
                     return value;
                 }
-                if (peek(1).keyword == NEW)
+                if (startsNewExpression(1))
                 {
                     advance();
                     value = parseNewExpr(smove(value));

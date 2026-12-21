@@ -173,6 +173,7 @@ namespace javac::ast
         // Return true if current token is an identifier
         [[nodiscard]]
         bool checkIdentifier() const;
+        bool startsNewExpression(size_t offset = 0);
         // If current token is an identifier, return true and advance, otherwise return false
         bool matchIdentifier();
         /**

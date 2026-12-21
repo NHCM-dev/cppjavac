@@ -29,6 +29,11 @@ namespace javac::ast
 
     bool Parser::checkVariableDecl()
     {
+        if (checkIdentifier() && peek(1).symbol >= SymbolType::Assign
+            && peek(1).symbol <= SymbolType::UnsignedRightShiftAssign)
+        {
+            return false;
+        }
         if (canBeAnnotation() || checkKeyword(FINAL) || checkKeyword(VOID)
             || (checkKeyword() && primitiveTypeFromKeyword(*peek().keyword)))
         {
@@ -130,6 +135,23 @@ namespace javac::ast
             return statement;
         }
 
+        if (checkIdentifier() && peek(1).symbol == SymbolType::Colon)
+        {
+            return parseLabeledStatement();
+        }
+        if (checkKeyword() && checkIdentifier())
+        {
+            const auto next = peek(1).symbol;
+            if ((next >= SymbolType::Assign && next <= SymbolType::UnsignedRightShiftAssign)
+                || next == SymbolType::Dot
+                || (next == SymbolType::LBracket && peek(2).symbol != SymbolType::RBracket)
+                || ((next == SymbolType::PlusPlus || next == SymbolType::MinusMinus)
+                    && peek(2).symbol == SymbolType::Semicolon))
+            {
+                return parseExprStatement();
+            }
+        }
+
         if (checkKeyword(THROW))            return parseThrowStatement();
         if (checkKeyword(RETURN))           return parseReturnStatement();
         if (checkKeyword(IF))               return parseIfStatement();
@@ -167,11 +189,6 @@ namespace javac::ast
                 return parseEnhancedForStatement();
             }
             return parseForStatement();
-        }
-
-        if (checkIdentifier() && peek(1).symbol == SymbolType::Colon)
-        {
-            return parseLabeledStatement();
         }
 
         if (langLevelMeet(LangLevel::Fourteen) && checkKeyword(YIELD) && lookAhead([this]

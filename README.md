@@ -12,9 +12,9 @@ Current development status of cppjavac
 - [x] parser (Abstract-Syntax-Tree parsing)
 - [x] Semantic Analysis (Symbol table, Flow Analysis)
 - [x] Lowering / Desugaring
-- [ ] Code Generation (Assembler)
-- [ ] Class File Writer
+- [x] Code Generation (Assembler)
 - [ ] Extension implementation
+- [ ] Other fun features
 
 Run the semantic regression suite with Python 3 and a JDK that supports
 `--release 8` and `--release 9`.

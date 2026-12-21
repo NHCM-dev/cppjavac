@@ -391,12 +391,23 @@ namespace javac::lex
                 const auto spelling = remaining.substr(0, length);
                 const bool integer = jcutils::isInteger(spelling);
                 const bool floating = !integer && jcutils::isFloat(spelling);
-                const auto wordLength = numericStart ? getJavaIdentifierLength(remaining, true) : 0;
+                const auto wordStart = currentChar == u'.' ? 1 : 0;
+                const auto word = remaining.substr(wordStart,
+                    numericStart ? getJavaIdentifierLength(remaining.substr(wordStart), true) : 0);
 
-                if (wordLength > length || (wordLength == length && !integer && !floating))
+                if (word.size() > length - wordStart || (word.size() == length - wordStart
+                    && !integer && !floating && word.find_first_not_of(u"0123456789_") != ustr_view::npos))
                 {
-                    appendRest(wordLength);
-                    pushToken(TokenType::Identifier, std::nullopt, std::nullopt, std::nullopt, true);
+                    if (wordStart)
+                    {
+                        // A leading dot separates a receiver from a digit-starting member name.
+                        pushToken(TokenType::Symbol, SymbolType::Dot);
+                    }
+                    else
+                    {
+                        appendRest(word.size());
+                        pushToken(TokenType::Identifier, std::nullopt, std::nullopt, std::nullopt, true);
+                    }
                 }
                 else
                 {

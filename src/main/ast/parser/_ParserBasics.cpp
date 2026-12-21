@@ -372,6 +372,29 @@ namespace javac::ast
         return peek().canBeIdentifier;
     }
 
+    bool Parser::startsNewExpression(size_t offset)
+    {
+        const auto& token = peek(offset);
+        if (token.keyword != NEW)
+        {
+            return false;
+        }
+        // With keyword identifiers enabled, a creation expression still needs a type.
+        return !token.canBeIdentifier || lookAhead([this, offset]
+        {
+            for (size_t index = 0; index <= offset; ++index)
+            {
+                advance();
+            }
+            if (checkSymbol(SymbolType::LAngleBracket))
+            {
+                parseExplicitTypeArgs();
+            }
+            parseTypeNode({}, nullptr, true, false);
+            return checkSymbol(SymbolType::LParen) || checkSymbol(SymbolType::LBracket) || canBeAnnotation();
+        });
+    }
+
     bool Parser::matchIdentifier()
     {
         if (checkIdentifier())

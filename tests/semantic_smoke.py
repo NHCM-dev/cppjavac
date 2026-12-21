@@ -2377,6 +2377,29 @@ def main():
             failures.append(("corrupt-classpath", output, ""))
         print(f"{'FAIL' if failures and failures[-1][0] == 'corrupt-classpath' else 'PASS'} corrupt-classpath")
 
+    extension_cases = (
+        ("keyword-identifiers",
+         "class Test { int new; int make() { int new; new = 1; int return = new; "
+         "return += 2; this.new = return; Object value = new Object(); "
+         "int[] numbers = new int[1]; return this.new; } }"),
+        ("numeric-start-identifiers",
+         "class Test { int 1field; int 2method() { return this.1field; } "
+         "double use() { int 3local = 2; this.1field = 3local; return this.2method() + .5; } }"),
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = root / "Test.java"
+        for extension, java in extension_cases:
+            name = f"extension-{extension}"
+            source.write_text(java, encoding="utf-8")
+            out = root / extension
+            enabled = run(compiler, "--compile", f"-ex:{extension}", "-o", out, source, env=env)
+            disabled = run(compiler, "--compile", "--no-output", source, env=env)
+            failed = enabled.returncode != 0 or not (out / "Test.class").is_file() or disabled.returncode == 0
+            if failed:
+                failures.append((name, enabled.stdout + enabled.stderr, disabled.stdout + disabled.stderr))
+            print(f"{'FAIL' if failed else 'PASS'} {name}")
+
     recovery_actions = ("--compile", "--inspect")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -2891,7 +2914,7 @@ import java.lang.annotation.*;
 
     for name, output, reference in failures:
         print(f"\n{name}\ncppjavac:\n{output}\nreference:\n{reference}")
-    total = (len(CASES) + 9 + len(recovery_actions) + len(access_cases) + len(module_cases)
+    total = (len(CASES) + 9 + len(extension_cases) + len(recovery_actions) + len(access_cases) + len(module_cases)
              + len(service_cases) + len(path_cases) + len(jar_cases))
     print(f"{total - len(failures)}/{total} passed")
     return int(bool(failures))
