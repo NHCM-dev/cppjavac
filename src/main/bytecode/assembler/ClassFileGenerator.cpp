@@ -26,6 +26,8 @@ namespace javac::bc
     void ClassFileGenerator::init()
     {
         classFile = ClassFile{};
+        utf8Constants.clear();
+        constants.clear();
         classFile.setVersion(classFileMajorVersion(targetLangLevel));
         generator = {};
     }
@@ -62,51 +64,59 @@ namespace javac::bc
 
     uint16_t ClassFileGenerator::addUtf8(ustr_view text)
     {
-        return addConstantObj(makeUniq<Utf8ConstantPoolObj>(ustr(text)));
+        if (const auto entry = utf8Constants.find(text); entry != utf8Constants.end())
+            return entry->second;
+        const auto index = addConstantObj(makeUniq<Utf8ConstantPoolObj>(ustr(text)));
+        utf8Constants.emplace(text, index);
+        return index;
     }
 
     uint16_t ClassFileGenerator::addClass(ustr_view name)
     {
-        return addConstantObj(makeUniq<ClassConstantPoolObj>(addUtf8(name)));
+        const auto nameIndex = addUtf8(name);
+        return internConstant<ClassConstantPoolObj>(ConstantPoolTag::Class, nameIndex, 0, nameIndex);
     }
 
     uint16_t ClassFileGenerator::addString(ustr_view value)
     {
-        return addConstantObj(makeUniq<StringConstantPoolObj>(addUtf8(value)));
+        const auto textIndex = addUtf8(value);
+        return internConstant<StringConstantPoolObj>(ConstantPoolTag::String, textIndex, 0, textIndex);
     }
 
     uint16_t ClassFileGenerator::addInteger(jint value)
     {
-        return addConstantObj(makeUniq<IntegerConstantPoolObj>(value));
+        return internConstant<IntegerConstantPoolObj>(ConstantPoolTag::Integer, static_cast<uint32_t>(value), 0, value);
     }
 
     uint16_t ClassFileGenerator::addFloat(jfloat value)
     {
-        return addConstantObj(makeUniq<FloatConstantPoolObj>(value));
+        return internConstant<FloatConstantPoolObj>(ConstantPoolTag::Float, std::bit_cast<uint32_t>(value), 0, value);
     }
 
     uint16_t ClassFileGenerator::addLong(jlong value)
     {
-        return addConstantObj(makeUniq<LongConstantPoolObj>(value));
+        return internConstant<LongConstantPoolObj>(ConstantPoolTag::Long, static_cast<uint64_t>(value), 0, value);
     }
 
     uint16_t ClassFileGenerator::addDouble(jdouble value)
     {
-        return addConstantObj(makeUniq<DoubleConstantPoolObj>(value));
+        return internConstant<DoubleConstantPoolObj>(ConstantPoolTag::Double, std::bit_cast<uint64_t>(value), 0, value);
     }
 
     uint16_t ClassFileGenerator::addNameAndType(ustr_view name, ustr_view descriptor)
     {
         const uint16_t nameIndex = addUtf8(name);
         const uint16_t descriptorIndex = addUtf8(descriptor);
-        return addConstantObj(makeUniq<NameAndTypeConstantPoolObj>(nameIndex, descriptorIndex));
+        return internConstant<NameAndTypeConstantPoolObj>(ConstantPoolTag::NameAndType, nameIndex,
+            descriptorIndex, nameIndex, descriptorIndex);
     }
 
     uint16_t ClassFileGenerator::addFieldRef(ustr_view owner, ustr_view name, ustr_view descriptor)
     {
         const uint16_t classIndex = addClass(owner);
         const uint16_t nameAndTypeIndex = addNameAndType(name, descriptor);
-        return addConstantObj(makeUniq<FieldRefConstantPoolObj>(classIndex, nameAndTypeIndex));
+        return internConstant<FieldRefConstantPoolObj>(ConstantPoolTag::FieldRef, classIndex,
+            nameAndTypeIndex, classIndex, nameAndTypeIndex);
     }
 
     uint16_t ClassFileGenerator::addMethodRef(ustr_view owner, ustr_view name, ustr_view descriptor, bool interfaceOwner)
@@ -115,9 +125,11 @@ namespace javac::bc
         const uint16_t nameAndTypeIndex = addNameAndType(name, descriptor);
         if (interfaceOwner)
         {
-            return addConstantObj(makeUniq<InterfaceMethodRefConstantPoolObj>(classIndex, nameAndTypeIndex));
+            return internConstant<InterfaceMethodRefConstantPoolObj>(ConstantPoolTag::InterfaceMethodRef, classIndex,
+                nameAndTypeIndex, classIndex, nameAndTypeIndex);
         }
-        return addConstantObj(makeUniq<MethodRefConstantPoolObj>(classIndex, nameAndTypeIndex));
+        return internConstant<MethodRefConstantPoolObj>(ConstantPoolTag::MethodRef, classIndex,
+            nameAndTypeIndex, classIndex, nameAndTypeIndex);
     }
 
     AttributeInfo ClassFileGenerator::makeAttribute(ustr_view name, ByteArray bytes)

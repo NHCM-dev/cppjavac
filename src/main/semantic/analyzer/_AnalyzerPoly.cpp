@@ -989,6 +989,10 @@ namespace javac::semantic
         {
             return invalid();
         }
+        if (reportErrors)
+            for (const auto& argument : input.typeArguments)
+                if (resolveType(argument, sourceUnitId, scopeId) == TypeId::Invalid)
+                    return invalid();
 
         const bool returnIgnored = inferResult || signature->returnType == typeVoid();
         const auto accept = [&](InvocationInfo invocation)

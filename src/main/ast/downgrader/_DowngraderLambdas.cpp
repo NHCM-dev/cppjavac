@@ -161,6 +161,12 @@ namespace javac
             semantics.writtenTypes.emplace(&node, type);
         }
 
+        bool hasReferenceTypeAnnotations(const ast::MethodRefExpr& reference)
+        {
+            return (reference.typeQualifier && ast::hasTypeAnnotations(*reference.typeQualifier))
+                || std::ranges::any_of(reference.typeArguments, ast::hasTypeAnnotations);
+        }
+
         bool LambdaLowering::isStatic(SymbolId symbol) const
         {
             const auto& modifiers = semantics.requireSymbol(symbol).modifiers;
@@ -492,10 +498,13 @@ namespace javac
 
             if (ref.exprQualifier)
                 discardConstant(ref.exprQualifier.get());
-            if (ref.typeQualifier)
-                discardType(*ref.typeQualifier);
-            for (const auto& type : ref.typeArguments)
-                discardType(type);
+            if (!hasReferenceTypeAnnotations(ref))
+            {
+                if (ref.typeQualifier)
+                    discardType(*ref.typeQualifier);
+                for (const auto& type : ref.typeArguments)
+                    discardType(type);
+            }
             finalizeBody(*method->body, smove(value), target.signature.returnType);
             methods[host].push_back(smove(method));
             return function;
@@ -712,10 +721,15 @@ namespace javac
             if (auto* cast = dynamic_cast<ast::CastExpr*>(slot->get()); cast
                 && semantics.functionalTargets.contains(ast::unparenthesizedExpr(cast->value.get())))
             {
+                if (ast::hasTypeAnnotations(cast->castType) || std::ranges::any_of(cast->additionalBounds, ast::hasTypeAnnotations))
+                    return false;
                 slot = &cast->value;
                 while (auto* paren = dynamic_cast<ast::ParenExpr*>(slot->get()))
                     slot = &paren->expression;
             }
+            if (const auto* reference = dynamic_cast<const ast::MethodRefExpr*>(slot->get());
+                reference && hasReferenceTypeAnnotations(*reference))
+                return false;
 
             const auto target = semantics.functionalTargets.find(slot->get());
             const auto* binding = semantics.findInvocation(*call);
@@ -806,6 +820,11 @@ namespace javac
             auto function = implementation(expr, target);
             auto creation = adapter(smove(function), target, type);
             creation->range = expr->range;
+            if (auto* reference = dynamic_cast<ast::MethodRefExpr*>(expr.get()); reference && hasReferenceTypeAnnotations(*reference))
+            {
+                auto& allocation = static_cast<ast::NewExpr&>(*creation);
+                allocation.loweredReference.reset(static_cast<ast::MethodRefExpr*>(expr.release()));
+            }
             expr = smove(creation);
         }
 

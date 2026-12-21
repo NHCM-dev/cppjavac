@@ -128,6 +128,8 @@ namespace javac
                 reference.key() = base;
                 semantics.references.insert(smove(reference));
             }
+            if (ast::hasTypeAnnotations(*base))
+                creation->anonymousBaseType = base;
             creation->type = ast::TypeNode{};
             creation->type.nameParts.emplace_back().name = cls->name;
             semantics.writtenTypes.emplace(&creation->type, anonymousType);

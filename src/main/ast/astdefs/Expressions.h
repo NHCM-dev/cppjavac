@@ -227,6 +227,8 @@ namespace javac::ast
         std::vector<uptr<Expr>> arguments; // Arguments in source order.
     };
 
+    struct MethodRefExpr;
+
     // Class instance creation: new Foo(1), optionally with an anonymous body.
     struct NewExpr : Expr
     {
@@ -235,6 +237,8 @@ namespace javac::ast
         TypeNode type; // Class type being instantiated.
         std::vector<uptr<Expr>> arguments; // Arguments in source order.
         opt<std::vector<uptr<Decl>>> members; // Absent without a class body; present and empty for {}.
+        uptr<MethodRefExpr> loweredReference; // Retains the written types of an annotated method reference.
+        const TypeNode* anonymousBaseType = nullptr; // The written base type after the body becomes a named declaration.
     };
 
     // Array initializer: {1, 2} or {{1}, {2}}.

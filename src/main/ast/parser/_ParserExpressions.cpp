@@ -613,7 +613,7 @@ namespace javac::ast
             || (checkKeyword() && primitiveTypeFromKeyword(*peek().keyword))) && lookAhead([this]
         {
             const auto type = parseTypeNode();
-            return type.objectType != ObjectType::Class && checkSymbol(SymbolType::DoubleColon);
+            return (type.objectType != ObjectType::Class || hasTypeAnnotations(type)) && checkSymbol(SymbolType::DoubleColon);
         }))
         {
             return parseMethodRefExpr(nullptr, parseTypeNode());

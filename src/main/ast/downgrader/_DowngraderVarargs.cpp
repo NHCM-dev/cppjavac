@@ -14,6 +14,7 @@ namespace javac
         void declaration(ast::Decl& node) override;
         void packVarargs(const ast::ASTNode& call, std::vector<uptr<ast::Expr>>& args);
         void arrayRecordComponents(ast::RecordDecl& record);
+        void appendArrayDimension(ast::TypeNode& type, ast::ArrayDimension dimension);
     };
 
     void VarargsLowering::arguments(const ast::ASTNode& call, std::vector<uptr<ast::Expr>>& args)
@@ -96,7 +97,7 @@ namespace javac
         {
             if (parameter->varargs)
             {
-                parameter->dimensions.insert(parameter->dimensions.begin(), smove(*parameter->varargs));
+                appendArrayDimension(*parameter->type, smove(*parameter->varargs));
                 parameter->varargs.reset();
             }
         }
@@ -109,8 +110,16 @@ namespace javac
         {
             if (!component.varargs)
                 continue;
-            auto& type = component.type;
-            const TypeId original = semantics.requireWrittenTypeId(type);
+            appendArrayDimension(component.type, smove(*component.varargs));
+            component.varargs.reset();
+        }
+    }
+
+    void VarargsLowering::appendArrayDimension(ast::TypeNode& type, ast::ArrayDimension dimension)
+    {
+        const TypeId original = semantics.requireWrittenTypeId(type);
+        if (type.objectType != ast::ObjectType::Array)
+        {
             const auto reference = semantics.findReferenceId(type);
             const auto range = type.range;
             auto element = makeUniq<ast::TypeNode>(smove(type));
@@ -124,10 +133,9 @@ namespace javac
             type.objectType = ast::ObjectType::Array;
             type.range = range;
             type.elementType = smove(element);
-            type.dimensions.push_back(smove(*component.varargs));
-            component.varargs.reset();
-            semantics.writtenTypes.insert_or_assign(&type, internType(semantic::ArrayType{.component = original}));
         }
+        type.dimensions.push_back(smove(dimension));
+        semantics.writtenTypes.insert_or_assign(&type, internType(semantic::ArrayType{.component = original}));
     }
 
     void ASTDowngrader::alterVarargs()

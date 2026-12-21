@@ -13,7 +13,26 @@ namespace javac::semantic
         {
             opt<std::vector<ustr>> targets;
             bool repeatable = false;
+            AnnotationRetention retention = AnnotationRetention::Class;
+            ustr containerDescriptor;
         };
+
+        AnnotationRetention sourceRetention(const ast::Annotation& annotation)
+        {
+            if (annotation.arguments.empty())
+                return AnnotationRetention::Class;
+            const auto* value = annotation.arguments.front().value.get();
+            ustr_view name;
+            if (const auto* member = dynamic_cast<const ast::MemberAccessExpr*>(value))
+                name = member->name;
+            else if (const auto* constant = dynamic_cast<const ast::NameExpr*>(value))
+                name = constant->name;
+            if (name == u"RUNTIME")
+                return AnnotationRetention::Runtime;
+            if (name == u"SOURCE")
+                return AnnotationRetention::Source;
+            return AnnotationRetention::Class;
+        }
 
         void skipElementValue(HexReader& input)
         {
@@ -72,6 +91,25 @@ namespace javac::semantic
                     for (unsigned pair = 0; pair < pairs; ++pair)
                     {
                         const auto name = file.utf8At(input.readU2());
+                        if (annotation == u"Ljava/lang/annotation/Retention;" && name == u"value")
+                        {
+                            if (input.readU1() != 'e' || file.utf8At(input.readU2()) != u"Ljava/lang/annotation/RetentionPolicy;")
+                                throw std::runtime_error("Invalid @Retention in class file");
+                            const auto policy = file.utf8At(input.readU2());
+                            if (policy == u"RUNTIME")
+                                metadata.retention = AnnotationRetention::Runtime;
+                            else if (policy == u"SOURCE")
+                                metadata.retention = AnnotationRetention::Source;
+                            continue;
+                        }
+                        if (annotation == u"Ljava/lang/annotation/Repeatable;" && name == u"value")
+                        {
+                            if (input.readU1() != 'c')
+                                throw std::runtime_error("Invalid @Repeatable in class file");
+                            if (const auto container = file.utf8At(input.readU2()))
+                                metadata.containerDescriptor = *container;
+                            continue;
+                        }
                         if (annotation != u"Ljava/lang/annotation/Target;" || name != u"value")
                         {
                             skipElementValue(input);
@@ -333,6 +371,8 @@ namespace javac::semantic
                         continue;
                     const auto& name = queryAsTypeSymbol(metaType).canonicalName;
                     metadata.repeatable |= name == u"java.lang.annotation.Repeatable";
+                    if (name == u"java.lang.annotation.Retention")
+                        metadata.retention = sourceRetention(meta);
                     if (name != u"java.lang.annotation.Target" || meta.arguments.empty())
                         continue;
                     auto& allowed = metadata.targets.emplace();
@@ -359,6 +399,16 @@ namespace javac::semantic
                 std::ranges::replace(name, u'.', u'/');
                 if (const auto* file = classpathReader.readClass(name, origin->container))
                     metadata = readAnnotationMetadata(file->file);
+                if (metadata.containerDescriptor.starts_with(u'L') && metadata.containerDescriptor.ends_with(u';'))
+                {
+                    const auto containerName = ustr_view(metadata.containerDescriptor).substr(1, metadata.containerDescriptor.size() - 2);
+                    if (const auto* file = classpathReader.readClass(containerName, origin->container))
+                    {
+                        const auto container = loadExternalType(containerName, unit, file->container);
+                        if (container != SymbolId::Invalid)
+                            queryAsTypeSymbol(container).annotationRetention = readAnnotationMetadata(file->file).retention;
+                    }
+                }
             }
             if (!std::ranges::any_of(targets, [&](ustr_view target)
                 {
@@ -368,12 +418,22 @@ namespace javac::semantic
                 noticeError(SemanticErrorKind::InvalidAnnotationTarget, unit, annotation->range, {id});
             if (!seen.insert(id).second && !metadata.repeatable)
                 noticeError(SemanticErrorKind::DuplicateAnnotation, unit, annotation->range, {id});
+            auto& annotationType = queryAsTypeSymbol(id);
+            annotationType.annotationRetention = metadata.retention;
+            annotationType.annotationTargets = smove(metadata.targets);
+            if (!metadata.containerDescriptor.empty())
+                annotationType.repeatableContainerDescriptor = smove(metadata.containerDescriptor);
             if (subject == SymbolId::Invalid)
                 continue;
 
             const auto& name = queryAsTypeSymbol(id).canonicalName;
             const auto& declaration = querySymbol(subject);
-            if (name == u"java.lang.Override")
+            if (name == u"java.lang.annotation.Retention")
+            {
+                if (const auto* type = std::get_if<TypeSymbol>(&declaration.data); type && type->kind == TypeDeclarationKind::Annotation)
+                    queryAsTypeSymbol(subject).annotationRetention = sourceRetention(*annotation);
+            }
+            else if (name == u"java.lang.Override")
             {
                 if (std::holds_alternative<ExecutableSymbol>(declaration.data)
                     && queryAsExecutableSymbol(subject).kind != ExecutableKind::Constructor
@@ -408,7 +468,13 @@ namespace javac::semantic
                     continue;
                 const auto* container = std::get_if<DeclaredType>(&queryType(written->second));
                 if (container)
+                {
                     loadExternalMembers(container->declaration);
+                    const auto containerType = queryAsTypeSymbol(container->declaration).binaryName;
+                    auto descriptor = u"L" + containerType + u";";
+                    std::ranges::replace(descriptor, u'.', u'/');
+                    queryAsTypeSymbol(subject).repeatableContainerDescriptor = smove(descriptor);
+                }
                 bool hasValue = false;
                 bool otherElementsHaveDefaults = true;
                 if (container && queryAsTypeSymbol(container->declaration).kind == TypeDeclarationKind::Annotation)

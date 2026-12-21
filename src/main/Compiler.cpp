@@ -14,6 +14,8 @@
 #include "lexer/Lexer.h"
 #include "ast/downgrader/ASTDowngrader.h"
 #include "ast/parser/Parser.h"
+#include "bytecode/assembler/BCAssembler.h"
+#include "bytecode/assembler/ClassFileGenerator.h"
 #include "semantic/analyzer/SemanticAnalyzer.h"
 #include "semantic/binder/SemanticBinder.h"
 #include "tool/EncodingTool.h"
@@ -41,8 +43,21 @@ namespace javac
             return true;
         }
 
-        noticeError("Semantic binding succeeded, but class file generation is not implemented");
-        return false;
+        try
+        {
+            bc::BCAssembler assembler(compileRtData->symbolicAST, std::nullopt, compilerConfig.debugs);
+            for (auto& [path, classFile] : assembler.assemble())
+            {
+                if (!putFileToWrite(outputPath() / path, bc::ClassFileGenerator(smove(classFile)).generate()))
+                    throw std::logic_error("Duplicate class output: " + path.string());
+            }
+            return true;
+        }
+        catch (const std::exception& error)
+        {
+            noticeError(error.what(), "bytecode");
+            return false;
+        }
     }
 
     bool Compiler::analyzeSources()

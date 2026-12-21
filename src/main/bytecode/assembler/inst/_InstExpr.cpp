@@ -68,7 +68,19 @@ namespace javac::bc
 
     void InstAssembler::pushOrProcessExpr(const symbolic::Expr& expression)
     {
-        const symbolic::Expr& value = BCAssembler::unparenthesized(expression);
+        const auto depth = stackDepth;
+        emitExpression(BCAssembler::unparenthesized(expression));
+        if (stackDepth > depth && expression.type != semantic::TypeId::Invalid)
+        {
+            const auto kind = valueKind(expression.type);
+            const auto current = operandStack.at(depth);
+            if (current.tag == VerificationTypeTag::Top)
+                setStackType(kind, frameType(expression.type));
+        }
+    }
+
+    void InstAssembler::emitExpression(const symbolic::Expr& value)
+    {
         if (const auto* call = dynamic_cast<const symbolic::CallExpr*>(&value))
         {
             return pushOrProcessCallExpr(*call);
@@ -162,17 +174,102 @@ namespace javac::bc
         }
         if (const auto* classLit = dynamic_cast<const symbolic::ClassLiteralExpr*>(&value))
         {
-            uint16_t classIndex = generator.addClass(assembler.getClassName(classLit->type));
-            return emitU2(Opcode::LDC, 1, 1, classIndex);
+            const auto literalType = classLit->literalType->type;
+            const auto& record = assembler.requireType(literalType);
+            const auto* primitive = std::get_if<PrimitiveType>(&record);
+            if (primitive || assembler.isVoid(literalType))
+            {
+                ustr owner = u"java/lang/Void";
+                if (primitive)
+                {
+                    for (const auto& [type, name] : primitiveWrappers)
+                        if (type == *primitive)
+                            owner = name;
+                    std::ranges::replace(owner, u'.', u'/');
+                }
+                return emitU2(Opcode::GETSTATIC, 0, 1, generator.addFieldRef(owner, u"TYPE", u"Ljava/lang/Class;"));
+            }
+            const auto classIndex = generator.addClass(assembler.getClassName(literalType));
+            if (classIndex <= UINT8_MAX)
+                return emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(classIndex));
+            return emitU2(Opcode::LDC_W, 0, 1, classIndex);
         }
         if (const auto* instanceOf = dynamic_cast<const symbolic::InstanceOfExpr*>(&value))
         {
             pushOrProcessExpr(*instanceOf->value);
-            uint16_t classIndex = generator.addClass(assembler.getClassName(instanceOf->type));
-            return emitU2(Opcode::INSTANCEOF, 0, 1, classIndex);
+            if (instanceOf->pattern)
+                throw std::logic_error("Pattern matching must be lowered before bytecode generation");
+            const auto classIndex = generator.addClass(assembler.getClassName(instanceOf->testType->type));
+            assembler.collectTypeAnnotations(codeTypeAnnotations,
+                {TypeAnnotationKind::InstanceOf, static_cast<uint16_t>(position())}, instanceOf->testType.get());
+            return emitU2(Opcode::INSTANCEOF, 1, 1, classIndex);
         }
+        if (const auto* conditional = dynamic_cast<const symbolic::ConditionalExpr*>(&value))
+        {
+            const auto onFalse = makeLabel();
+            const auto end = makeLabel();
+            const auto kind = valueKind(value.type);
+            const auto type = frameType(value.type);
+            branchIfFalse(*conditional->condition, onFalse);
+            if (reachable)
+            {
+                pushOrProcessExpr(*conditional->whenTrue);
+                if (type.tag == VerificationTypeTag::Object)
+                    coerceReference(assembler.getClassName(value.type));
+                setStackType(kind, type);
+                emitJump(end);
+            }
+            bindLabel(onFalse);
+            if (reachable)
+            {
+                pushOrProcessExpr(*conditional->whenFalse);
+                if (type.tag == VerificationTypeTag::Object)
+                    coerceReference(assembler.getClassName(value.type));
+                setStackType(kind, type);
+            }
+            return bindLabel(end);
+        }
+        if (dynamic_cast<const symbolic::LogicalExpr*>(&value) || dynamic_cast<const symbolic::CompareExpr*>(&value))
+        {
+            const auto onFalse = makeLabel();
+            const auto end = makeLabel();
+            branchIfFalse(value, onFalse);
+            if (reachable)
+            {
+                pushInt(1);
+                emitJump(end);
+            }
+            bindLabel(onFalse);
+            if (reachable)
+                pushInt(0);
+            return bindLabel(end);
+        }
+        if (const auto* sw = dynamic_cast<const symbolic::SwitchExpr*>(&value))
+            return pushSwitchExpr(*sw);
 
         pushNumber(value);
+    }
+
+    void InstAssembler::pushSwitchExpr(const symbolic::SwitchExpr& expr)
+    {
+        const auto fallback = makeLabel();
+        const auto end = makeLabel();
+        const YieldTarget target{{end, cleanups.size()}, reserveLocal(valueKind(expr.type)), frameType(expr.type)};
+        yieldTargets.emplace(expr.id, target);
+        processSwitchCases(expr, fallback, &target);
+        yieldTargets.erase(expr.id);
+        bindLabel(fallback);
+        if (reachable)
+        {
+            constexpr ustr_view type = u"java/lang/IncompatibleClassChangeError";
+            emitU2(Opcode::NEW, 0, 1, generator.addClass(type));
+            emit(Opcode::DUP, 1, 2);
+            emitU2(Opcode::INVOKESPECIAL, 1, 0, generator.addMethodRef(type, INIT_METHOD, u"()V"));
+            emit(Opcode::ATHROW, 1);
+            markUnreachable();
+        }
+        bindLabel(end);
+        emitLocalAccess(target.result, false);
     }
 
     void InstAssembler::pushNewExpr(const symbolic::NewExpr& expression)
@@ -182,8 +279,24 @@ namespace javac::bc
         auto& owner = assembler.requireTypeSymbol(symbol.owner);
         auto className = BCAssembler::internalClassName(owner);
 
-        uint16_t classIndex = generator.addClass(className);
+        const auto newPc = static_cast<uint16_t>(position());
+        assembler.collectTypeAnnotations(codeTypeAnnotations, {TypeAnnotationKind::New, newPc}, expression.classType.get());
+        for (const auto& entry : expression.anonymousTypeAnnotations)
+            codeTypeAnnotations.push_back({{TypeAnnotationKind::New, newPc}, entry.path, entry.annotation.get()});
+        collectTypeArguments(TypeAnnotationKind::ConstructorTypeArgument, newPc, expression.typeArguments);
+        if (const auto& reference = expression.loweredReference)
+        {
+            // This allocation is the instruction that represents the lowered method reference.
+            using enum TypeAnnotationKind;
+            assembler.collectTypeAnnotations(codeTypeAnnotations,
+                {reference->constructor ? ConstructorReference : MethodReference, newPc}, reference->qualifier.get());
+            collectTypeArguments(reference->constructor ? ConstructorReferenceTypeArgument : MethodReferenceTypeArgument,
+                newPc, reference->arguments);
+        }
+        const uint16_t classIndex = generator.addClass(className);
         emitU2(Opcode::NEW, 0, 1, classIndex);
+        const FrameValue uninitialized{VerificationTypeTag::Uninitialized, newPc};
+        setStackType(ValueKind::Reference, uninitialized);
         emit(Opcode::DUP, 1, 2);
 
         const uint16_t consumed = pushArguments(expression.arguments, constructor, 1);
@@ -193,6 +306,7 @@ namespace javac::bc
             INIT_METHOD,
             assembler.getDescriptor(constructor));
         emitU2(Opcode::INVOKESPECIAL, consumed, 0, methodRef);
+        setStackType(ValueKind::Reference, objectFrameType(className));
     }
 
     void InstAssembler::processAssignExpr(const symbolic::AssignExpr& expr)
@@ -217,6 +331,7 @@ namespace javac::bc
                 target.addressSlots, 2 * target.addressSlots);
         }
         readAssignmentTarget(target);
+        setStackType(target.kind, frameType(expr.target->type));
 
         // The lowered RHS may itself contain updates. Each old value has its own slot.
         const auto oldValue = reserveLocal(target.kind);
@@ -244,7 +359,8 @@ namespace javac::bc
             const auto instructions = arrayInstructions(assembler.requireType(component));
             pushOrProcessExpr(*array->arrayExpr);
             pushOrProcessExpr(*array->indexExpr);
-            return {.load = instructions.load, .store = instructions.store, .addressSlots = 2, .kind = valueKind(component)};
+            return {.load = instructions.load, .store = instructions.store, .addressSlots = 2,
+                .kind = valueKind(component), .type = component};
         }
 
         const auto* reference = dynamic_cast<const symbolic::ValueReferenceExpr*>(&target);
@@ -260,11 +376,14 @@ namespace javac::bc
             && variable.kind != semantic::VariableKind::RecordComponent
             && variable.kind != semantic::VariableKind::EnumConstant)
         {
-            return {.local = symbol.id, .kind = kind};
+            return {.local = symbol.id, .kind = kind, .type = variable.type};
         }
 
         const bool isStatic = variable.kind == semantic::VariableKind::EnumConstant
             || jcutils::contains(symbol.modifiers, FlagType::Static);
+        const auto qualifier = member ? member->receiver->type
+            : target.lookup ? target.lookup->thisType : semantic::TypeId::Invalid;
+        const auto owner = BCAssembler::internalClassName(memberOwner(symbol, qualifier));
         if (member)
         {
             const auto& receiver = BCAssembler::unparenthesized(*member->receiver);
@@ -289,6 +408,8 @@ namespace javac::bc
                 {
                     emit(Opcode::POP, 1, 0);
                 }
+                else
+                    coerceReference(owner);
             }
         }
         else if (!isStatic)
@@ -296,12 +417,12 @@ namespace javac::bc
             pushThis();
         }
 
-        const auto& owner = assembler.requireTypeSymbol(symbol.owner);
         const uint16_t fieldRef = generator.addFieldRef(
-            BCAssembler::internalClassName(owner), symbol.name, assembler.getDescriptor(variable.type));
+            owner, symbol.name, assembler.getDescriptor(variable.type));
         return {.load = isStatic ? Opcode::GETSTATIC : Opcode::GETFIELD,
             .store = isStatic ? Opcode::PUTSTATIC : Opcode::PUTFIELD, .fieldRef = fieldRef,
             .addressSlots = static_cast<uint16_t>(isStatic ? 0 : 1), .kind = kind,
+            .type = variable.type,
             .readAccessor = reference->readAccessor, .writeAccessor = reference->writeAccessor};
     }
 
@@ -327,6 +448,8 @@ namespace javac::bc
     {
         const auto width = slotWidth(target.kind);
         const auto consumed = static_cast<uint16_t>(target.addressSlots + width);
+        if (target.kind == ValueKind::Reference)
+            coerceReference(assembler.getClassName(target.type));
         if (target.writeAccessor)
         {
             // The lowered setter returns the assigned value.
@@ -382,6 +505,23 @@ namespace javac::bc
 
     void InstAssembler::pushNewArrayExpr(const symbolic::NewArrayExpr& expr)
     {
+        const TypeAnnotationTarget target{TypeAnnotationKind::New, static_cast<uint16_t>(position())};
+        symbolic::TypePath prefix;
+        for (const auto& dimension : expr.dimensions)
+        {
+            for (const auto& annotation : dimension->annotations)
+                codeTypeAnnotations.push_back({target, prefix, annotation.get()});
+            prefix.push_back({symbolic::TypePathKind::ArrayElement});
+        }
+        if (expr.elementType)
+        {
+            for (const auto& entry : expr.elementType->typeAnnotations)
+            {
+                auto path = prefix;
+                path.insert(path.end(), entry.path.begin(), entry.path.end());
+                codeTypeAnnotations.push_back({target, smove(path), entry.annotation.get()});
+            }
+        }
         if (expr.initializer)
         {
             return pushArrayInitializerExpr(*expr.initializer, expr.type);
@@ -428,6 +568,7 @@ namespace javac::bc
         }
         pushInt(static_cast<jint>(expr.elements.size()));
         emitNewArray(component);
+        setStackType(ValueKind::Reference, frameType(arrayType));
         for (std::size_t i = 0; i < expr.elements.size(); ++i)
         {
             emit(Opcode::DUP, 1, 2);
@@ -622,7 +763,8 @@ namespace javac::bc
             case semantic::VariableKind::RecordComponent:
             {
                 const auto& field = *nameExpr.reference;
-                const auto& owner = assembler.requireTypeSymbol(field.owner);
+                const auto thisType = nameExpr.lookup ? nameExpr.lookup->thisType : semantic::TypeId::Invalid;
+                const auto& owner = memberOwner(field, thisType);
                 uint16_t fieldRef = generator.addFieldRef(
                     BCAssembler::internalClassName(owner),
                     field.name,
@@ -638,6 +780,7 @@ namespace javac::bc
                     pushThis();
                     emitU2(Opcode::GETFIELD, 1, width, fieldRef);
                 }
+                setStackType(valueKind(var.type), frameType(var.type));
                 return;
             }
             default:
@@ -655,6 +798,7 @@ namespace javac::bc
             || jcutils::contains(field.modifiers, FlagType::Static);
         const bool isTypeReceiver = dynamic_cast<const symbolic::TypeReference*>(&receiver) != nullptr;
         const uint16_t width = slotWidth(valueKind(var.type));
+        const auto owner = BCAssembler::internalClassName(memberOwner(field, receiver.type));
 
         if (!isTypeReceiver)
         {
@@ -670,6 +814,8 @@ namespace javac::bc
             {
                 emit(Opcode::POP, 1, 0);
             }
+            else
+                coerceReference(owner);
         }
 
         if (const auto* accessor = memberExpr.readAccessor)
@@ -684,12 +830,12 @@ namespace javac::bc
                 assembler.getDescriptor(method),
                 isInterface);
             emitU2(Opcode::INVOKESTATIC, isStatic ? 0 : 1, width, methodRef);
+            setStackType(valueKind(method.returnType), frameType(method.returnType));
             return;
         }
 
-        const auto& owner = assembler.requireTypeSymbol(field.owner);
         const uint16_t fieldRef = generator.addFieldRef(
-            BCAssembler::internalClassName(owner),
+            owner,
             field.name,
             assembler.getDescriptor(var.type));
         if (isStatic)
@@ -699,6 +845,7 @@ namespace javac::bc
         {
             emitU2(Opcode::GETFIELD, 1, width, fieldRef);
         }
+        setStackType(valueKind(var.type), frameType(var.type));
     }
 
     void InstAssembler::pushNumber(const symbolic::Expr& expr)
@@ -821,9 +968,19 @@ namespace javac::bc
         const auto* toPrimitive = std::get_if<PrimitiveType>(&assembler.requireType(target));
 
         pushOrProcessExpr(*cast.value);
+        const auto recordCast = [&]
+        {
+            const auto pc = static_cast<uint16_t>(position());
+            assembler.collectTypeAnnotations(codeTypeAnnotations, {TypeAnnotationKind::Cast, pc, 0}, cast.castType.get());
+            for (std::size_t i = 0; i < cast.additionalBounds.size(); ++i)
+                assembler.collectTypeAnnotations(codeTypeAnnotations,
+                    {TypeAnnotationKind::Cast, pc, static_cast<uint8_t>(i + 1)}, cast.additionalBounds[i].get());
+        };
         if (fromPrimitive && toPrimitive)
         {
-            return emitPrimitiveConversion(*fromPrimitive, *toPrimitive);
+            emitPrimitiveConversion(*fromPrimitive, *toPrimitive);
+            recordCast();
+            return;
         }
 
         const auto wrapperClass = [](PrimitiveType type)
@@ -844,12 +1001,14 @@ namespace javac::bc
             if (const auto unboxed = unboxedPrimitiveType(sourceName))
             {
                 emitUnbox(*unboxed, sourceClass);
-                return emitPrimitiveConversion(*unboxed, *toPrimitive);
+                emitPrimitiveConversion(*unboxed, *toPrimitive);
+                return recordCast();
             }
 
             const auto wrapper = wrapperClass(*toPrimitive);
             emitCheckCast(wrapper);
-            return emitUnbox(*toPrimitive, wrapper);
+            emitUnbox(*toPrimitive, wrapper);
+            return recordCast();
         }
 
         // Leave the erasure of the first bound as the JVM verifier's result type.
@@ -857,15 +1016,16 @@ namespace javac::bc
         {
             emitCheckCast(assembler.getClassName(bound->type));
         }
+        recordCast();
         emitCheckCast(assembler.getClassName(target));
     }
 
     void InstAssembler::pushOrProcessCallExpr(const symbolic::CallExpr& call)
     {
+        const auto start = position();
         const auto& invocation = BCAssembler::requireInvocation(call);
         const auto& symbol = *invocation.target;
         const auto& method = std::get<semantic::ExecutableSymbol>(symbol.data);
-        const auto& owner = assembler.requireTypeSymbol(symbol.owner);
         if (invocation.dispatch == symbolic::Dispatch::ArrayConstructor)
             throw std::logic_error("Array constructor dispatch is not a method call");
 
@@ -873,6 +1033,11 @@ namespace javac::bc
         const auto* member = dynamic_cast<const symbolic::MemberAccessExpr*>(&callee);
         const auto* receiver = member && member->receiver ? &BCAssembler::unparenthesized(*member->receiver) : nullptr;
         const bool isStatic = invocation.dispatch == symbolic::Dispatch::Static;
+        const auto& owner = invocation.dispatch == symbolic::Dispatch::Special
+            ? assembler.requireTypeSymbol(symbol.owner) : memberOwner(symbol, invocation.receiverType);
+        const bool arrayClone = receiver && symbol.name == u"clone" && receiver->type != semantic::TypeId::Invalid
+            && std::holds_alternative<semantic::ArrayType>(assembler.requireType(receiver->type));
+        const auto ownerName = arrayClone ? assembler.getClassName(receiver->type) : BCAssembler::internalClassName(owner);
         if (!isStatic)
         {
             if (!receiver || dynamic_cast<const symbolic::SuperExpr*>(receiver))
@@ -883,20 +1048,28 @@ namespace javac::bc
                 pushOrProcessExpr(*receiver);
                 if (stackDepth != depth + 1)
                     throw std::logic_error("Method receiver did not produce a reference");
+                coerceReference(ownerName);
             }
         }
         else if (receiver && !dynamic_cast<const symbolic::TypeReference*>(receiver))
         {
-            throw std::logic_error("Static method calls through value expressions are not implemented");
+            if (!dynamic_cast<const symbolic::SuperExpr*>(receiver))
+            {
+                pushOrProcessExpr(*receiver);
+                emit(Opcode::POP, 1);
+            }
         }
 
         const uint16_t argsToPop = pushArguments(call.arguments, method, isStatic ? 0 : 1);
         const uint16_t pushed = assembler.isVoid(method.returnType) ? 0 : slotWidth(valueKind(method.returnType));
         const bool isInterface = owner.kind == semantic::TypeDeclarationKind::Interface
             || owner.kind == semantic::TypeDeclarationKind::Annotation;
-        const uint16_t methodRef = generator.addMethodRef(BCAssembler::internalClassName(owner),
+        const uint16_t methodRef = generator.addMethodRef(ownerName,
             symbol.name, assembler.getDescriptor(method), isInterface);
-        switch (invocation.dispatch)
+        const auto dispatch = invocation.dispatch == symbolic::Dispatch::Static || invocation.dispatch == symbolic::Dispatch::Special
+            ? invocation.dispatch : isInterface ? symbolic::Dispatch::Interface : symbolic::Dispatch::Virtual;
+        collectTypeArguments(TypeAnnotationKind::MethodTypeArgument, start, call.typeArguments);
+        switch (dispatch)
         {
             case symbolic::Dispatch::Static: emitU2(Opcode::INVOKESTATIC, argsToPop, pushed, methodRef); break;
             case symbolic::Dispatch::Special: emitU2(Opcode::INVOKESPECIAL, argsToPop, pushed, methodRef); break;
@@ -911,5 +1084,7 @@ namespace javac::bc
             }
             default: throw std::logic_error("Unsupported method dispatch");
         }
+        if (pushed)
+            setStackType(valueKind(method.returnType), frameType(method.returnType));
     }
 }

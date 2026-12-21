@@ -25,75 +25,33 @@ namespace javac::bc
         for (const auto& declarator : declaration.declarators)
         {
             allocateLocal(declarator->symbol->id);
+            trackLocalAnnotations(declaration, *declarator);
             if (declarator->initializer)
             {
                 pushOrProcessExpr(*declarator->initializer);
                 storeLocal(declarator->symbol->id);
+                recordDebugLocal(declarator->symbol->id);
             }
         }
     }
 
-    bool InstAssembler::processBlock(const symbolic::BlockStatement& block, semantic::TypeId returnType)
+    void InstAssembler::processBlock(const symbolic::BlockStatement& block)
     {
+        const auto debugStart = activeDebugLocals.size();
+        const auto annotatedStart = annotatedLocals.size();
+        auto& targets = gotoBlocks.emplace_back();
+        for (const auto& statement : block.statements)
+            if (const auto* labeled = dynamic_cast<const symbolic::LabeledStatement*>(statement.get()))
+                targets.try_emplace(labeled->label, JumpTarget{makeLabel(), cleanups.size()});
         for (const auto& statement : block.statements)
         {
-            if (dynamic_cast<const symbolic::EmptyStatement*>(statement.get()))
-            {
-                emit(Opcode::NOP);
-                continue;
-            }
-            if (const auto* ret = dynamic_cast<const symbolic::ReturnStatement*>(statement.get()))
-            {
-                processReturnStatement(*ret);
-                continue;
-            }
-            if (const auto* nested = dynamic_cast<const symbolic::BlockStatement*>(statement.get()))
-            {
-                if (processBlock(*nested, returnType))
-                {
-                    return true;
-                }
-                continue;
-            }
-            if (const auto* local = dynamic_cast<const symbolic::DeclStatement*>(statement.get()))
-            {
-                const auto* declaration = dynamic_cast<const symbolic::VariableDecl*>(local->declaration.get());
-                if (!declaration)
-                {
-                    throw std::logic_error("Local declaration bytecode is not implemented");
-                }
-                processVarDecl(*declaration);
-                continue;
-            }
-            if (const auto* expression = dynamic_cast<const symbolic::ExprStatement*>(statement.get()))
-            {
-                processExprStatement(*expression);
-                continue;
-            }
-            if (const auto* call = dynamic_cast<const symbolic::ConstructorCallStatement*>(statement.get()))
-            {
-                processConstructorCallStatement(*call);
-                continue;
-            }
-            if (const auto* returned = dynamic_cast<const symbolic::ReturnStatement*>(statement.get()))
-            {
-                if (returned->value)
-                {
-                    constexpr Opcode returns[] = {Opcode::IRETURN, Opcode::LRETURN, Opcode::FRETURN,
-                        Opcode::DRETURN, Opcode::ARETURN};
-                    const auto kind = valueKind(returnType);
-                    pushOrProcessExpr(*returned->value);
-                    emit(returns[static_cast<std::size_t>(kind)], slotWidth(kind));
-                }
-                else
-                {
-                    emit(Opcode::RETURN);
-                }
-                return true;
-            }
-            throw std::logic_error("Statement bytecode is not implemented for symbolic node @"
-                + std::to_string(static_cast<std::uint32_t>(statement->id)));
+            if (const auto* labeled = dynamic_cast<const symbolic::LabeledStatement*>(statement.get()))
+                bindLabel(gotoBlocks.back().at(labeled->label).label);
+            if (reachable)
+                processStatement(*statement);
         }
-        return false;
+        gotoBlocks.pop_back();
+        finishDebugScope(debugStart);
+        finishLocalAnnotationScope(annotatedStart);
     }
 }

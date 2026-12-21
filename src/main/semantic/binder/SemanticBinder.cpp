@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
+#include "main/util/DataUtil.h"
 
 namespace javac
 {
@@ -60,6 +61,8 @@ namespace javac
             void bindFields(ModifierFlag& tree, const ast::ModifierFlag& node);
             void bindFields(ArrayDimension& tree, const ast::ArrayDimension& node);
             void bindFields(TypeNode& tree, const ast::TypeNode& node);
+            void bindTypePaths(TypeNode& tree, const ast::TypeNode& node, const TypePath& prefix);
+            std::size_t nestingDepth(const Symbol* type) const;
             void bindFields(GenericParameter& tree, const ast::GenericParameter& node);
             void bindFields(VariableDeclarator& tree, const ast::VariableDeclarator& node);
             void bindFields(VariableDecl& tree, const ast::VariableDecl& node);
@@ -558,16 +561,78 @@ namespace javac
 
         void TreeBinder::bindFields(TypeNode& tree, const ast::TypeNode& node)
         {
-            tree.annotations = bindAll(node.annotations);
             tree.type = semantics.findWrittenTypeId(node).value_or(TypeId::Invalid);
+            bindTypePaths(tree, node, {});
+        }
+
+        std::size_t TreeBinder::nestingDepth(const Symbol* type) const
+        {
+            std::size_t depth = 0;
+            while (type && std::holds_alternative<semantic::TypeSymbol>(type->data)
+                && !jcutils::contains(type->modifiers, FlagType::Static))
+            {
+                const auto* outer = symbol(type->owner);
+                if (!outer || !std::holds_alternative<semantic::TypeSymbol>(outer->data))
+                    break;
+                const auto& current = std::get<semantic::TypeSymbol>(type->data);
+                if (current.canonicalName == current.binaryName)
+                    break; // Local and anonymous classes have no nested-type step.
+                ++depth;
+                type = outer;
+            }
+            return depth;
+        }
+
+        void TreeBinder::bindTypePaths(TypeNode& tree, const ast::TypeNode& node, const TypePath& prefix)
+        {
+            const auto add = [&](const std::vector<ast::Annotation>& annotations, const TypePath& path)
+            {
+                for (const auto& annotation : annotations)
+                    tree.typeAnnotations.push_back({path, bindOptional(annotation)});
+            };
+            auto path = prefix;
+            add(node.annotations, path);
+            for (const auto& dimension : node.dimensions)
+            {
+                add(dimension.annotations, path);
+                path.push_back({TypePathKind::ArrayElement});
+            }
+            if (node.elementType)
+                return bindTypePaths(tree, *node.elementType, path);
+
+            tree.leadingAnnotationPath = path;
+            bool first = true;
             for (const auto& part : node.nameParts)
             {
-                append(tree.annotations, part.annotations);
-                for (const auto& argument : part.typeArguments)
-                    append(tree.typeArgumentAnnotations, argument.annotations);
+                const auto* resolved = symbol(semantics.findReferenceId(part).value_or(SymbolId::Invalid));
+                if (!resolved && &part != &node.nameParts.back())
+                    continue; // Package segments have no type path.
+                if (!resolved)
+                    resolved = symbol(semantics.findReferenceId(node).value_or(SymbolId::Invalid));
+                auto segment = path;
+                segment.insert(segment.end(), nestingDepth(resolved), {TypePathKind::NestedType});
+                if (first)
+                {
+                    tree.leadingAnnotationPath = segment;
+                    first = false;
+                }
+                add(part.annotations, segment);
+                for (std::size_t index = 0; index < part.typeArguments.size(); ++index)
+                {
+                    const auto& argument = part.typeArguments[index];
+                    auto argumentPath = segment;
+                    argumentPath.push_back({TypePathKind::TypeArgument, static_cast<uint8_t>(index)});
+                    add(argument.annotations, argumentPath);
+                    if (argument.type)
+                    {
+                        if (argument.genericType != ast::GenericType::Exact)
+                            argumentPath.push_back({TypePathKind::WildcardBound});
+                        const auto leading = tree.leadingAnnotationPath;
+                        bindTypePaths(tree, *argument.type, argumentPath);
+                        tree.leadingAnnotationPath = leading;
+                    }
+                }
             }
-            for (const auto& dimension : node.dimensions)
-                append(tree.dimensionAnnotations, dimension.annotations);
         }
 
         void TreeBinder::bindFields(GenericParameter& tree, const ast::GenericParameter& node)
@@ -677,6 +742,8 @@ namespace javac
             if (!tree.symbol)
                 tree.name = node.name;
             tree.isCompact = node.isCompact;
+            if (tree.symbol)
+                tree.resultAnnotationPath.resize(nestingDepth(symbol(tree.symbol->owner)), {TypePathKind::NestedType});
             tree.modifiers = bindAll(node.modifiers);
             tree.typeParameters = bindAll(node.typeParameters);
             tree.receiverParam = bindOptional(node.receiverParam);
@@ -763,6 +830,7 @@ namespace javac
         {
             tree.isSuper = node.isSuper;
             tree.qualifier = bindOptional(node.qualifier);
+            tree.typeArguments = bindAll(node.typeArguments);
             tree.arguments = bindAll(node.arguments);
         }
 
@@ -985,6 +1053,7 @@ namespace javac
         void TreeBinder::bindFields(CallExpr& tree, const ast::CallExpr& node)
         {
             tree.callee = bindOptional(node.callee);
+            tree.typeArguments = bindAll(node.typeArguments);
             tree.arguments = bindAll(node.arguments);
         }
 
@@ -992,7 +1061,24 @@ namespace javac
         {
             tree.qualifier = bindOptional(node.qualifier);
             tree.classType = bindOptional(node.type);
+            tree.typeArguments = bindAll(node.typeArguments);
             tree.arguments = bindAll(node.arguments);
+            if (node.anonymousBaseType && tree.classType && tree.classType->reference)
+            {
+                const auto* enclosing = symbol(tree.classType->reference->owner);
+                TypeNode base;
+                const TypePath prefix(nestingDepth(enclosing) + 1, {TypePathKind::NestedType});
+                bindTypePaths(base, *node.anonymousBaseType, prefix);
+                tree.anonymousTypeAnnotations = smove(base.typeAnnotations);
+            }
+            if (node.loweredReference)
+            {
+                const auto& reference = *node.loweredReference;
+                tree.loweredReference.emplace(NewExpr::ReferenceTypeAnnotations{
+                    .constructor = !reference.methodName, .qualifier = bindOptional(reference.typeQualifier),
+                    .arguments = bindAll(reference.typeArguments)
+                });
+            }
         }
 
         void TreeBinder::bindFields(ArrayInitializerExpr& tree, const ast::ArrayInitializerExpr& node)

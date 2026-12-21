@@ -110,6 +110,24 @@ namespace javac::ast
         std::vector<ArrayDimension> dimensions; // Array dimensions in source order.
     };
 
+    inline bool hasTypeAnnotations(const TypeNode& type)
+    {
+        if (!type.annotations.empty() || (type.elementType && hasTypeAnnotations(*type.elementType)))
+            return true;
+        for (const auto& dimension : type.dimensions)
+            if (!dimension.annotations.empty())
+                return true;
+        for (const auto& part : type.nameParts)
+        {
+            if (!part.annotations.empty())
+                return true;
+            for (const auto& argument : part.typeArguments)
+                if (!argument.annotations.empty() || (argument.type && hasTypeAnnotations(*argument.type)))
+                    return true;
+        }
+        return false;
+    }
+
     // A declared type parameter: T extends A & B.
     struct GenericParameter : ASTNode
     {

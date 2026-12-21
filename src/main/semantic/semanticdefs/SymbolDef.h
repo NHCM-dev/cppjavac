@@ -96,6 +96,8 @@ namespace javac::semantic
         Record
     };
 
+    enum class AnnotationRetention : std::uint8_t { Class, Source, Runtime };
+
     // The links between one record component and the declarations associated with it.
     struct RecordComponentSymbols
     {
@@ -121,6 +123,9 @@ namespace javac::semantic
         SymbolId enumValuesMethod = SymbolId::Invalid;
         SymbolId enumValueOfMethod = SymbolId::Invalid;
         std::vector<RecordComponentSymbols> recordComponents; // Header order.
+        AnnotationRetention annotationRetention = AnnotationRetention::Class;
+        opt<std::vector<ustr>> annotationTargets;
+        ustr repeatableContainerDescriptor;
     };
 
     struct TypeParameterSymbol

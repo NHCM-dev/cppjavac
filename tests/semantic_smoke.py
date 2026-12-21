@@ -2479,6 +2479,97 @@ class Test {
                              "Missing expectations: " + ", ".join(missing) + "\n" + compiled_view.stderr + runtime_diagnostics))
         print(f"{'FAIL' if failures and failures[-1][0] == name else 'PASS'} {name}")
 
+        name = "verified-class-output"
+        classes = Path(directory) / "classes"
+        compiled = run(compiler, "--compile", "-o", classes, path, extra, env=env)
+        ran = run(javac.with_stem("java"), "-Xverify:all", "-cp", classes, "lowering.Test")
+        if compiled.returncode or ran.returncode or ran.stdout.splitlines() != ["x=null", "true"]:
+            failures.append((name, compiled.stdout + compiled.stderr + ran.stdout + ran.stderr, "x=null\ntrue"))
+        print(f"{'FAIL' if failures and failures[-1][0] == name else 'PASS'} {name}")
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        descriptor = root / "module-info.java"
+        descriptor.write_text("module sample.backend { exports demo; }", encoding="utf-8")
+        source = root / "Main.java"
+        source.write_text("""package demo;
+import java.lang.annotation.*;
+@Retention(RetentionPolicy.RUNTIME) @interface Mark { int value() default 7; }
+@Mark public class Main {
+    static int count;
+    static Number first(java.util.List<? extends Number> values) { return values.get(0); }
+    static class Resource implements AutoCloseable {
+        public void close() { throw new IllegalStateException("close"); }
+    }
+    static int suppressed() {
+        try (Resource resource = new Resource()) {
+            throw new IllegalArgumentException("body");
+        } catch (IllegalArgumentException expected) {
+            return expected.getSuppressed().length;
+        }
+    }
+    static int test() {
+        int initialized;
+        if (1 < 2) initialized = 4;
+        outer: for (int i = 0; i < 5; i++) {
+            try {
+                synchronized (Main.class) {
+                    switch (i) {
+                        case 0: continue outer;
+                        case 1: throw new IllegalArgumentException();
+                        default: return initialized;
+                    }
+                }
+            } catch (IllegalArgumentException | IllegalStateException expected) {
+                count += 10;
+            } finally {
+                count++;
+            }
+        }
+        return -1;
+    }
+    public static void main(String[] args) {
+        System.out.println(test());
+        System.out.println(count);
+        System.out.println(Main.class.getAnnotation(Mark.class).value());
+        System.out.println(first(java.util.Arrays.asList(9)));
+        System.out.println(suppressed());
+    }
+}
+""", encoding="utf-8")
+        name = "verified-module-output"
+        classes = root / "classes"
+        compiled = run(compiler, "--compile", "--source", "9", "--target", "9", "-o", classes,
+                       descriptor, source, env=env)
+        ran = run(javac.with_stem("java"), "-Xverify:all", "--module-path", classes, "-m", "sample.backend/demo.Main")
+        if compiled.returncode or ran.returncode or ran.stdout.splitlines() != ["4", "13", "7", "9", "1"]:
+            failures.append((name, compiled.stdout + compiled.stderr + ran.stdout + ran.stderr, "4\n13\n7\n9\n1"))
+        print(f"{'FAIL' if failures and failures[-1][0] == name else 'PASS'} {name}")
+
+    with tempfile.TemporaryDirectory() as directory:
+        name = "verified-type-use-annotations"
+        root = Path(directory)
+        source = Path(__file__).with_name("TypeUseAnnotations.java")
+        java = javac.with_stem("java")
+        actual = run(compiler, "--compile", "--generate-debug:none", "-o", root / "actual", source, env=env)
+        reference = run(javac, "-Xlint:-options", "--release", "8", "-d", root / "reference", source)
+        actual_run = run(java, "-Xverify:all", "-cp", root / "actual", "TypeUseAnnotations")
+        reference_run = run(java, "-Xverify:all", "-cp", root / "reference", "TypeUseAnnotations")
+        dump = run(javac.with_stem("javap"), "-p", "-v", "-classpath", root / "actual", "TypeUseAnnotations")
+        markers = ("RuntimeVisibleTypeAnnotations", "RuntimeInvisibleTypeAnnotations", "WILDCARD",
+                   "LOCAL_VARIABLE", "RESOURCE_VARIABLE", "EXCEPTION_PARAMETER", "CAST, offset=",
+                   "INSTANCEOF, offset=", "NEW, offset=", "METHOD_INVOCATION_TYPE_ARGUMENT",
+                   "CONSTRUCTOR_INVOCATION_TYPE_ARGUMENT",
+                   "CONSTRUCTOR_REFERENCE, offset=", "METHOD_REFERENCE, offset=", "METHOD_REFERENCE_TYPE_ARGUMENT")
+        missing = [marker for marker in markers if marker not in dump.stdout]
+        if (actual.returncode or reference.returncode or actual_run.returncode or reference_run.returncode
+                or actual_run.stdout != reference_run.stdout or dump.returncode or missing
+                or "SourceOnly" in dump.stdout or "InvokeDynamic" in dump.stdout):
+            failures.append((name, actual.stdout + actual.stderr + actual_run.stdout + actual_run.stderr +
+                             dump.stderr + "\nMissing attributes or targets: " + ", ".join(missing),
+                             reference.stderr + reference_run.stdout + reference_run.stderr))
+        print(f"{'FAIL' if failures and failures[-1][0] == name else 'PASS'} {name}")
+
     access_cases = (
         ("public-through-package-private-owner", "int f(Public p){return p.value+p.read();}", True),
         ("protected-type-and-subtype-receiver", "int f(Test p){return p.guard;} Node n;", True),
@@ -2769,7 +2860,7 @@ class Test {
 
     for name, output, reference in failures:
         print(f"\n{name}\ncppjavac:\n{output}\nreference:\n{reference}")
-    total = len(CASES) + 6 + len(access_cases) + len(module_cases) + len(service_cases) + len(path_cases) + len(jar_cases)
+    total = len(CASES) + 9 + len(access_cases) + len(module_cases) + len(service_cases) + len(path_cases) + len(jar_cases)
     print(f"{total - len(failures)}/{total} passed")
     return int(bool(failures))
 

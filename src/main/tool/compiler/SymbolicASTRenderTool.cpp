@@ -47,7 +47,7 @@ namespace
 
     struct Child
     {
-        std::string_view label;
+        std::string label;
         const Node* node;
     };
 
@@ -78,13 +78,13 @@ namespace
             if constexpr (requires { value.get(); })
             {
                 if (value)
-                    details.children.push_back({label, value.get()});
+                    details.children.push_back({std::string(label), value.get()});
             }
             else
             {
                 for (const auto& child : value)
                     if (child)
-                        details.children.push_back({label, child.get()});
+                        details.children.push_back({std::string(label), child.get()});
             }
         };
 
@@ -128,9 +128,21 @@ namespace
         } else if (const auto* item = dynamic_cast<const TypeNode*>(&node))
         {
             details.name = "TypeNode";
-            add("Annotations", item->annotations);
-            add("Type argument annotations", item->typeArgumentAnnotations);
-            add("Dimension annotations", item->dimensionAnnotations);
+            for (const auto& entry : item->typeAnnotations)
+            {
+                std::string label = "Type annotation";
+                for (const auto& step : entry.path)
+                {
+                    switch (step.kind)
+                    {
+                        case TypePathKind::ArrayElement: label += " / array element"; break;
+                        case TypePathKind::NestedType: label += " / nested type"; break;
+                        case TypePathKind::WildcardBound: label += " / wildcard bound"; break;
+                        case TypePathKind::TypeArgument: label += " / type argument " + std::to_string(step.argument); break;
+                    }
+                }
+                details.children.push_back({smove(label), entry.annotation.get()});
+            }
         } else if (const auto* item = dynamic_cast<const GenericParameter*>(&node))
         {
             details.name = "GenericParameter";
@@ -278,6 +290,7 @@ namespace
             details.name = "ConstructorCallStatement";
             describeValue(details, "Super", item->isSuper);
             add("Qualifier", item->qualifier);
+            add("Type arguments", item->typeArguments);
             add("Arguments", item->arguments);
         } else if (const auto* item = dynamic_cast<const ReturnStatement*>(&node))
         {
@@ -454,12 +467,19 @@ namespace
         {
             details.name = "CallExpr";
             add("Callee", item->callee);
+            add("Type arguments", item->typeArguments);
             add("Arguments", item->arguments);
         } else if (const auto* item = dynamic_cast<const NewExpr*>(&node))
         {
             details.name = "NewExpr";
             add("Qualifier", item->qualifier);
             add("Type", item->classType);
+            add("Type arguments", item->typeArguments);
+            if (item->loweredReference)
+            {
+                add("Reference type", item->loweredReference->qualifier);
+                add("Reference type arguments", item->loweredReference->arguments);
+            }
             add("Arguments", item->arguments);
         } else if (const auto* item = dynamic_cast<const ArrayInitializerExpr*>(&node))
         {

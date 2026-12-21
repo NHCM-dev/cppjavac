@@ -130,6 +130,7 @@ namespace javac
             discardType(*type.elementType);
         for (const auto& part : type.nameParts)
         {
+            semantics.references.erase(&part);
             discardAnnotations(part.annotations);
             for (const auto& argument : part.typeArguments)
             {

@@ -163,12 +163,28 @@ namespace javac::symbolic
         std::vector<uptr<Annotation>> annotations;
     };
 
+    enum class TypePathKind : uint8_t { ArrayElement, NestedType, WildcardBound, TypeArgument };
+
+    struct TypePathStep
+    {
+        TypePathKind kind;
+        uint8_t argument = 0;
+        auto operator<=>(const TypePathStep&) const = default;
+    };
+
+    using TypePath = std::vector<TypePathStep>;
+
+    struct TypeUseAnnotation
+    {
+        TypePath path;
+        uptr<Annotation> annotation;
+    };
+
     struct TypeNode final : Node, Reference
     {
         TypeId type = TypeId::Invalid;
-        std::vector<uptr<Annotation>> annotations;
-        std::vector<uptr<Annotation>> typeArgumentAnnotations;
-        std::vector<uptr<Annotation>> dimensionAnnotations;
+        std::vector<TypeUseAnnotation> typeAnnotations;
+        TypePath leadingAnnotationPath; // Where an annotation from the declaration's modifiers applies.
     };
 
     struct GenericParameter final : Node, NamedDeclaration
@@ -262,6 +278,7 @@ namespace javac::symbolic
     struct ConstructorDecl final : ExecutableDecl
     {
         bool isCompact = false;
+        TypePath resultAnnotationPath;
     };
 
     struct InitializerDecl final : Decl
@@ -324,6 +341,7 @@ namespace javac::symbolic
     {
         bool isSuper = false;
         uptr<Expr> qualifier;
+        std::vector<uptr<TypeNode>> typeArguments;
         std::vector<uptr<Expr>> arguments;
     };
 
@@ -513,14 +531,25 @@ namespace javac::symbolic
     struct CallExpr final : Expr, Invocable
     {
         uptr<Expr> callee;
+        std::vector<uptr<TypeNode>> typeArguments;
         std::vector<uptr<Expr>> arguments;
     };
 
     struct NewExpr final : Expr, Invocable
     {
+        struct ReferenceTypeAnnotations
+        {
+            bool constructor;
+            uptr<TypeNode> qualifier;
+            std::vector<uptr<TypeNode>> arguments;
+        };
+
         uptr<Expr> qualifier;
         uptr<TypeNode> classType;
+        std::vector<uptr<TypeNode>> typeArguments;
         std::vector<uptr<Expr>> arguments;
+        opt<ReferenceTypeAnnotations> loweredReference;
+        std::vector<TypeUseAnnotation> anonymousTypeAnnotations;
     };
 
     struct ArrayInitializerExpr final : Expr

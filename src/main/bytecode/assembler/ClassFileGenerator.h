@@ -4,6 +4,8 @@
 
 #ifndef CPPJAVAC_CLASSFILEGENERATOR_H
 #define CPPJAVAC_CLASSFILEGENERATOR_H
+#include <map>
+#include <tuple>
 #include "main/bytecode/defs/AttributeDef.h"
 #include "main/bytecode/defs/BytecodeDef.h"
 #include "main/core/def/JavaDef.h"
@@ -17,9 +19,21 @@ namespace javac::bc
         LangLevel targetLangLevel;
 
         ClassFile classFile;
+        std::map<ustr, uint16_t, std::less<>> utf8Constants;
+        std::map<std::tuple<ConstantPoolTag, uint64_t, uint64_t>, uint16_t> constants;
 
         void writeConstantPool();
         static void writeAttribute(HexGenerator& output, const AttributeInfo& attribute);
+        template<typename Constant, typename... Args>
+        uint16_t internConstant(ConstantPoolTag tag, uint64_t first, uint64_t second, Args... args)
+        {
+            const auto key = std::tuple{tag, first, second};
+            if (const auto entry = constants.find(key); entry != constants.end())
+                return entry->second;
+            const auto index = addConstantObj(makeUniq<Constant>(args...));
+            constants.emplace(key, index);
+            return index;
+        }
     public:
         explicit ClassFileGenerator(LangLevel targetLangLevel = LangLevel::Eight);
         explicit ClassFileGenerator(ClassFile file);

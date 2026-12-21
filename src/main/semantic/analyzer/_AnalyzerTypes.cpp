@@ -466,15 +466,26 @@ namespace javac::semantic
                 if (!annotations.empty())
                     typeAnnotationSites.push_back({annotations, unitId, scopeId});
             };
-            recordAnnotations(typeNode.annotations);
-            for (const auto& dimension : typeNode.dimensions)
-                recordAnnotations(dimension.annotations);
-            for (const auto& part : typeNode.nameParts)
+            const auto collect = [&](const auto& self, const ast::TypeNode& type) -> void
             {
-                recordAnnotations(part.annotations);
-                for (const auto& argument : part.typeArguments)
-                    recordAnnotations(argument.annotations);
-            }
+                recordAnnotations(type.annotations);
+                for (const auto& dimension : type.dimensions)
+                    recordAnnotations(dimension.annotations);
+                if (type.elementType)
+                    self(self, *type.elementType);
+                for (const auto& part : type.nameParts)
+                {
+                    recordAnnotations(part.annotations);
+                    for (const auto& argument : part.typeArguments)
+                    {
+                        recordAnnotations(argument.annotations);
+                        if (argument.type)
+                            self(self, *argument.type);
+                    }
+                }
+            };
+            // A type already resolved during overload probing may still have unchecked annotations.
+            collect(collect, typeNode);
         }
         if (const auto entry = result.writtenTypes.find(&typeNode); entry != result.writtenTypes.end())
         {
@@ -592,6 +603,7 @@ namespace javac::semantic
                 return recordType(TypeId::Invalid);
             }
             result.references.emplace(&typeNode, symbol);
+            result.references.emplace(&parts.front(), symbol);
             return recordType(addType(TypeVariable{.declaration = symbol}));
         }
 
@@ -617,6 +629,7 @@ namespace javac::semantic
                 .enclosingType = enclosingType,
                 .isRaw = part.typeArguments.empty() && !part.diamond && !type.typeParameters.empty()
             };
+            result.references.emplace(&part, symbol);
 
             for (const auto& argument : part.typeArguments)
             {

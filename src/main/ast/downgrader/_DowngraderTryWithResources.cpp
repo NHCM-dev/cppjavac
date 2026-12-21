@@ -71,6 +71,7 @@ namespace javac
             auto variable = moveVariableDecl(*resource.resourceDecl);
             auto& declarator = variable->declarators.front();
             symbol = semantics.requireDeclarationId(declarator);
+            std::get<semantic::VariableSymbol>(semantics.symbols.at(symbol).data).kind = semantic::VariableKind::Resource;
             if (originalScope != scope)
             {
                 auto binding = semantics.scopes.at(originalScope).variables.extract(declarator.name);
