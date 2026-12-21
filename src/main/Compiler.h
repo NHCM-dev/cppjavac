@@ -81,17 +81,17 @@ namespace javac
         bool analyzeSources();
 
         void lex();
-        bool lexExperimental();
+        bool lexDeprecated();
 
         void parse();
-        bool parseExperimental();
+        bool parseDeprecated();
 
         void analyze();
 
         bool lower();
         bool inspect();
 
-        bool classFileExperimental();
+        bool classFileDeprecated();
 
         void transformToUtf16();
         bool writeOutput();

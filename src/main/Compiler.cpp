@@ -434,19 +434,19 @@ namespace javac
             case JavacAction::Lexer:
             {
                 jcutils::printNoteCustom("This Lexer token test feature is deprecated, consider using \"--inspect\" instead");
-                hasError |= !lexExperimental();
+                hasError |= !lexDeprecated();
                 break;
             }
             case JavacAction::Parser:
             {
                 jcutils::printNoteCustom("This Parser Abstract Syntax Tree test feature is deprecated, consider using \"--inspect\" instead");
-                hasError |= !parseExperimental();
+                hasError |= !parseDeprecated();
                 break;
             }
             case JavacAction::ClassFile:
             {
                 jcutils::printNoteCustom("This Class file dump analyze feature is deprecated, consider using \"--inspect\" instead");
-                hasError |= !classFileExperimental();
+                hasError |= !classFileDeprecated();
                 break;
             }
             default:
@@ -471,8 +471,7 @@ namespace javac
 
         endTime = jcutils::getMSTime();
 
-        jcutils::printSuccessCustom("Finished compiling");
-        jcutils::printInfoCustom("Time took: " + std::to_string((endTime - startTime)) + "ms");
+        jcutils::printSuccessBy("Finished compiling, time took: " + std::to_string((endTime - startTime)) + "ms");
 
         return true;
     }

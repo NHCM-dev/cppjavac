@@ -49,9 +49,8 @@ namespace javac
         return !hasError;
     }
 
-    bool Compiler::classFileExperimental()
+    bool Compiler::classFileDeprecated()
     {
-        jcutils::printWarningCustom("This class file analysis feature is currently experimental", CLASS_FILE);
         bool hasError = false;
         for (const auto& path : compileRtData->filesToCompile)
         {
@@ -88,9 +87,8 @@ namespace javac
         return !hasError;
     }
 
-    bool Compiler::lexExperimental()
+    bool Compiler::lexDeprecated()
     {
-        jcutils::printWarningCustom("This lex feature is currently experimental", LEXER);
         bool hasError = false;
         for (const auto& source : compileRtData->sourceCodes)
         {
@@ -138,9 +136,8 @@ namespace javac
         return !hasError;
     }
 
-    bool Compiler::parseExperimental()
+    bool Compiler::parseDeprecated()
     {
-        jcutils::printWarningCustom("This parse feature is currently experimental", PARSER);
         lex();
         parse();
         if (!compileRtData->errors.empty())

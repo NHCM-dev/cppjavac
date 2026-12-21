@@ -15,25 +15,25 @@
 
 namespace jcutils
 {
-    constexpr std::string_view colorStart = "\033[";
+    constexpr std::string_view colorStart = "\033[38;2;";
     constexpr std::string_view colorReset = "\033[0m";
 
-    static std::string formatColor(std::string_view str, PrintColor color)
+    static std::string formatColor(std::string_view str, Color color)
     {
-        if (str.empty() || color == PrintColor::None)
+        if (str.empty())
         {
             return std::string(str);
         }
 
-        const std::string value = std::to_string(static_cast<int>(color));
-        const std::string code = color == PrintColor::Orange ? "38;5;" + value : value;
+        const std::string code = std::to_string(color.red) + ";"
+            + std::to_string(color.green) + ";" + std::to_string(color.blue);
         std::string result;
         result.reserve(colorStart.size() + code.size() + 1 + str.size() + colorReset.size());
         result.append(colorStart).append(code).append(1, 'm').append(str).append(colorReset);
         return result;
     }
 
-    static void writeColored(std::ostream& output, std::string_view str, PrintColor color)
+    static void writeColored(std::ostream& output, std::string_view str, Color color)
     {
         #ifdef _WIN32
         if (&output == &std::cout || &output == &std::cerr)
@@ -59,14 +59,7 @@ namespace jcutils
             }
         }
         #endif
-        if (str.empty() || color == PrintColor::None)
-        {
-            output << str;
-        }
-        else
-        {
-            output << formatColor(str, color);
-        }
+        output << formatColor(str, color);
     }
 
     static void writeMessage(std::ostream& output, std::string_view str,

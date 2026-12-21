@@ -2,7 +2,6 @@
 
 A simple Java compiler written in C++ trying to achieve the functionality of original javac while enabling
 some interesting compiler extensions, improve performance and better user experience.  
-While most of the feature are still not implemented, further development is still on schedule.
 
 ## Current status
 
