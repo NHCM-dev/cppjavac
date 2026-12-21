@@ -752,16 +752,45 @@ namespace javac::semantic
         {
             const ScopeId blockScope = nestedScope(ScopeKind::Block);
             bool reachable = true;
+            opt<ustr_view> forwardLabel;
             for (const uptr<ast::Statement>& child : block->statements)
             {
-                if (!reachable)
+                if (const auto* label = dynamic_cast<const ast::LabeledStatement*>(child.get());
+                    label && forwardLabel == label->label)
+                {
+                    forwardLabel.reset();
+                    reachable = true;
+                }
+                if (!reachable && !forwardLabel)
                 {
                     noticeError(SemanticErrorKind::UnreachableStatement, sourceUnitId, child->range);
                     break;
                 }
                 analyzeStatement(child.get(), sourceUnitId, blockScope);
+                if (const auto* jump = dynamic_cast<const ast::GotoStatement*>(child.get()); jump && !forwardLabel)
+                    forwardLabel = jump->label;
                 reachable = completesNormally(*child).value_or(true);
             }
+        } else if (const auto* jump = dynamic_cast<const ast::GotoStatement*>(input))
+        {
+            const auto* block = dynamic_cast<const ast::BlockStatement*>(queryScope(scopeId).jumpTarget);
+            if (block)
+            {
+                const auto& statements = block->statements;
+                const auto source = std::ranges::find_if(statements, [input](const auto& child)
+                {
+                    return child.get() == input;
+                });
+                const auto matchesLabel = [&](const auto& child)
+                {
+                    const auto* label = dynamic_cast<const ast::LabeledStatement*>(child.get());
+                    return label && label->label == jump->label;
+                };
+                if (source != statements.end() && std::ranges::count_if(statements, matchesLabel) == 1
+                    && std::any_of(std::next(source), statements.end(), matchesLabel))
+                    return;
+            }
+            noticeError(SemanticErrorKind::InvalidGoto, sourceUnitId, input->range, {}, {}, std::nullopt, jump->label);
         } else if (const auto* decl = dynamic_cast<const ast::DeclStatement*>(input))
         {
             if (const auto* local = dynamic_cast<const ast::VariableDecl*>(decl->declaration.get()))

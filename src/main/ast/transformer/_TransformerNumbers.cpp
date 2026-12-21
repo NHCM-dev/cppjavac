@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "TypedLoweringWalker.h"
 
 #include <utility>
@@ -461,12 +461,12 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::castAndBoxNumbers(ast::ParserResult& parserResult)
+    void ASTTransformer::castAndBoxNumbers(ast::ParserResult& parserResult)
     {
         NumberConversionLowering(semantics, NumberConversionLowering::Phase::Context).walk(parserResult.compilationUnit);
     }
 
-    void ASTDowngrader::promoteOperatorOperands(ast::ParserResult& parserResult)
+    void ASTTransformer::promoteOperatorOperands(ast::ParserResult& parserResult)
     {
         NumberConversionLowering(semantics, NumberConversionLowering::Phase::Operators).walk(parserResult.compilationUnit);
     }

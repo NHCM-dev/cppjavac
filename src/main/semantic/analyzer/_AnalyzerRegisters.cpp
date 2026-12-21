@@ -473,6 +473,55 @@ namespace javac::semantic
             candidates.push_back(entry.symbol);
         }
         checkDuplicateExecutable(symbolId, candidates);
+
+        std::vector<ExpressionInfo> defaults;
+        const bool supportsDefaults = kind == ExecutableKind::Method && !queryAsExecutableSymbol(symbolId).isVarargs;
+        bool validDefaults = true;
+        for (std::size_t i = 0; i < methodDecl->parameters.size(); ++i)
+        {
+            const auto& parameter = *methodDecl->parameters[i];
+            if (!parameter.defaultValue)
+            {
+                if (!defaults.empty())
+                {
+                    noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, parameter.range,
+                        {}, {}, std::nullopt, u"only trailing parameters may have defaults");
+                    validDefaults = false;
+                }
+                continue;
+            }
+            if (!supportsDefaults)
+            {
+                noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, parameter.range,
+                    {}, {}, std::nullopt, u"defaults require a non-varargs method");
+                break;
+            }
+            const auto target = queryAsVariableSymbol(queryAsExecutableSymbol(symbolId).parameters.at(i)).type;
+            const auto& value = *parameter.defaultValue;
+            const auto actual = analyzeExpression(&value, unitId, scope, target);
+            const auto* info = result.findExpression(value);
+            if (actual == TypeId::Invalid || target == TypeId::Invalid
+                || !info || (!info->constantValue && !dynamic_cast<const ast::NullExpr*>(&value)))
+            {
+                noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, value.range,
+                    {}, {}, std::nullopt, u"expected a compile-time constant or null");
+                validDefaults = false;
+                continue;
+            }
+            auto argument = *info;
+            if (!canAssign(value, actual, target, unitId, scope))
+            {
+                noticeError(SemanticErrorKind::TypeMismatch, unitId, value.range, {}, {actual, target});
+                validDefaults = false;
+                continue;
+            }
+            argument.targetType = target;
+            defaults.push_back(smove(argument));
+        }
+        if (validDefaults && !defaults.empty())
+        {
+            parameterDefaults.emplace(symbolId, smove(defaults));
+        }
     }
 
     void SemanticAnalyzer::registerMethod(const ast::ConstructorDecl* constructorDecl,
@@ -482,6 +531,14 @@ namespace javac::semantic
                                           ExecutableKind::Constructor, constructorDecl->modifiers);
         resolveExecutableParameters(id, constructorDecl->typeParameters, constructorDecl->parameters,
                                     constructorDecl->receiverParam, constructorDecl->thrownTypes);
+        for (const auto& parameter : constructorDecl->parameters)
+        {
+            if (parameter->defaultValue)
+            {
+                noticeError(SemanticErrorKind::InvalidDefaultParameter, unitId, parameter->range,
+                    {}, {}, std::nullopt, u"constructors do not support defaults");
+            }
+        }
 
         if (constructorDecl->isCompact)
         {

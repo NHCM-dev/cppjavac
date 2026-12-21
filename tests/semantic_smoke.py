@@ -2400,6 +2400,76 @@ def main():
                 failures.append((name, enabled.stdout + enabled.stderr, disabled.stdout + disabled.stderr))
             print(f"{'FAIL' if failed else 'PASS'} {name}")
 
+    default_parameter_cases = (
+        ("default-parameters-run", """class Test {
+            static final int BASE = 2;
+            static long scale(int x, long factor = BASE + 3, String label = null) {
+                return x * factor + (label == null ? 0 : label.length());
+            }
+            static int choose(int x) { return x; }
+            static int choose(int x, int y = 3) { return x + y; }
+            static int small(byte b = 10) { return b; }
+            public static void main(String[] args) {
+                System.out.println(scale(2) + "," + scale(3, 4) + "," + scale(2, 3, "ok")
+                    + "," + scale(choose(2)) + "," + small());
+            }
+        }""", None),
+        ("default-parameters-gap", "class Test { void f(int a = 1, int b) {} }", "only trailing parameters"),
+        ("default-parameters-varargs", "class Test { void f(int a = 1, int... b) {} }", "non-varargs method"),
+        ("default-parameters-constructor", "class Test { Test(int a = 1) {} }", "constructors do not support defaults"),
+        ("default-parameters-type", 'class Test { void f(int a = "x") {} }', "cannot be converted"),
+        ("default-parameters-nonconstant", "class Test { static void f(long a = System.nanoTime()) {} }",
+         "expected a compile-time constant"),
+        ("default-parameters-ambiguous", "class Test { void f(int a = 1) {} void f(long a = 1) {} void g() { f(); } }",
+         "ambiguous"),
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = root / "Test.java"
+        for name, java, expected in default_parameter_cases:
+            source.write_text(java, encoding="utf-8")
+            actual = run(compiler, "--compile", "-ex:default-parameters", "-o", root, source, env=env)
+            output = actual.stdout + actual.stderr
+            if expected is None:
+                checked = run(javac.with_stem("java"), "-Xverify:all", "-cp", root, "Test", env=env)
+                failed = actual.returncode != 0 or checked.returncode != 0 or checked.stdout.strip() != "10,12,8,10,10"
+                output += checked.stdout + checked.stderr
+                disabled = run(compiler, "--compile", "--no-output", source, env=env)
+                failed |= disabled.returncode == 0
+            else:
+                failed = actual.returncode == 0 or expected not in output
+            if failed:
+                failures.append((name, output, expected or "10,12,8,10,10"))
+            print(f"{'FAIL' if failed else 'PASS'} {name}")
+
+    goto_cases = (
+        ("goto-uninitialized-local", 'goto LABEL; String hhh = "HHH"; LABEL: System.out.println(hhh);',
+         "variable 'hhh' might not have been initialized"),
+        ("goto-assigned-after-label", 'goto LABEL; String hhh = "skipped"; LABEL: hhh = "ok"; '
+         'System.out.println(hhh); default();', None),
+        ("goto-missing-label", "goto LABEL;", "requires a later label in the same block"),
+        ("goto-backward-label", "LABEL: ; goto LABEL;", "requires a later label in the same block"),
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = root / "Test.java"
+        for name, body, expected in goto_cases:
+            source.write_text("class Test { public static void main(String[] args) { "
+                              + body + ' } static void default(int value = 12) { System.out.println(value); } }',
+                              encoding="utf-8")
+            actual = run(compiler, "--compile", "-ex:goto,keyword-identifiers,default-parameters",
+                         "-o", root, source, env=env)
+            output = actual.stdout + actual.stderr
+            if expected is None:
+                checked = run(javac.with_stem("java"), "-Xverify:all", "-cp", root, "Test", env=env)
+                failed = actual.returncode != 0 or checked.returncode != 0 or checked.stdout.splitlines() != ["ok", "12"]
+                output += checked.stdout + checked.stderr
+            else:
+                failed = actual.returncode == 0 or expected not in output or "unordered_map::at" in output
+            if failed:
+                failures.append((name, output, expected or "ok\n12"))
+            print(f"{'FAIL' if failed else 'PASS'} {name}")
+
     recovery_actions = ("--compile", "--inspect")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -2914,7 +2984,8 @@ import java.lang.annotation.*;
 
     for name, output, reference in failures:
         print(f"\n{name}\ncppjavac:\n{output}\nreference:\n{reference}")
-    total = (len(CASES) + 9 + len(extension_cases) + len(recovery_actions) + len(access_cases) + len(module_cases)
+    total = (len(CASES) + 9 + len(extension_cases) + len(default_parameter_cases) + len(goto_cases)
+             + len(recovery_actions) + len(access_cases) + len(module_cases)
              + len(service_cases) + len(path_cases) + len(jar_cases))
     print(f"{total - len(failures)}/{total} passed")
     return int(bool(failures))

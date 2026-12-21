@@ -2,7 +2,7 @@
 // Created by NHCM on 2026/12/18.
 //
 
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -526,7 +526,7 @@ namespace javac
         return concat;
     }
 
-    void ASTDowngrader::stringConcat(ast::ParserResult& parserResult)
+    void ASTTransformer::stringConcat(ast::ParserResult& parserResult)
     {
         auto method = semantic::SymbolId::Invalid;
         for (const auto& [id, unit] : semantics.sourceUnits)

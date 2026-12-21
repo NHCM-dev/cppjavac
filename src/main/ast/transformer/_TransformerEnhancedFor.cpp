@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -161,7 +161,7 @@ namespace javac
         LoweringWalker::rewriteStatement(node);
     }
 
-    void ASTDowngrader::enhancedFor(ast::ParserResult& parserResult)
+    void ASTTransformer::enhancedFor(ast::ParserResult& parserResult)
     {
         EnhancedForLowering lowering(semantics);
         lowering.walk(parserResult.compilationUnit);

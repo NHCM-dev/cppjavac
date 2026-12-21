@@ -312,6 +312,8 @@ namespace javac::semantic
                 return formatDiagnostic("missing return value in {}", {subject});
             case InvalidJump:
                 return formatDiagnostic("{} has no matching target", {subject});
+            case InvalidGoto:
+                return formatDiagnostic("goto {} requires a later label in the same block", {subject});
             case InvalidCast:
                 return formatDiagnostic("cannot cast {} to {}", {type(0), type(1)});
             case InvalidInstantiation:
@@ -381,6 +383,8 @@ namespace javac::semantic
                 return formatDiagnostic("annotation {} is missing a value for {}", {symbol(0), subject});
             case InvalidAnnotationValue:
                 return formatDiagnostic("annotation value must be a constant, enum constant, class literal, or annotation compatible with {}", {type(0)});
+            case InvalidDefaultParameter:
+                return formatDiagnostic("invalid default parameter: {}", {subject});
             case InvalidAnnotationElement:
                 return formatDiagnostic("invalid declaration of annotation element {}", {symbol(0)});
             case DuplicateAnnotationTarget:

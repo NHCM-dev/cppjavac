@@ -275,7 +275,7 @@ namespace javac::ast
         uptr<Expr> value; // Expression being converted.
     };
 
-    // An implicit conversion made explicit by the downgrader.
+    // An implicit conversion made explicit by the transformer.
     enum class ConversionKind { Primitive, Box, Unbox, CheckCast, RequireNonNull };
 
     struct ConversionExpr : Expr

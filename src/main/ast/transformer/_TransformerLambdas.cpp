@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -843,7 +843,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::lowerLambdas()
+    void ASTTransformer::lowerLambdas()
     {
         LambdaLowering lowering(semantics);
         lowering.lower(parserResults);

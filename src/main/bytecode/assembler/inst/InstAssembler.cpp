@@ -41,14 +41,24 @@ namespace javac::bc
         const auto annotatedStart = annotatedLocals.size();
         auto& targets = gotoBlocks.emplace_back();
         for (const auto& statement : block.statements)
-            if (const auto* labeled = dynamic_cast<const symbolic::LabeledStatement*>(statement.get()))
-                targets.try_emplace(labeled->label, JumpTarget{makeLabel(), cleanups.size()});
+            if (const auto* jump = dynamic_cast<const symbolic::GotoStatement*>(statement.get());
+                jump && !targets.contains(jump->label))
+                targets.emplace(jump->label, JumpTarget{makeLabel(), cleanups.size()});
         for (const auto& statement : block.statements)
         {
             if (const auto* labeled = dynamic_cast<const symbolic::LabeledStatement*>(statement.get()))
-                bindLabel(gotoBlocks.back().at(labeled->label).label);
+                if (const auto target = gotoBlocks.back().find(labeled->label); target != gotoBlocks.back().end())
+                    bindLabel(target->second.label);
             if (reachable)
                 processStatement(*statement);
+            else if (const auto* declaration = dynamic_cast<const symbolic::DeclStatement*>(statement.get());
+                declaration && !gotoBlocks.back().empty())
+            {
+                // A forward goto can skip initialization while leaving locals in scope at its target.
+                if (const auto* variable = dynamic_cast<const symbolic::VariableDecl*>(declaration->declaration.get()))
+                    for (const auto& declarator : variable->declarators)
+                        allocateLocal(declarator->symbol->id);
+            }
         }
         gotoBlocks.pop_back();
         finishDebugScope(debugStart);

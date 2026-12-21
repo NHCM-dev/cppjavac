@@ -1080,6 +1080,13 @@ namespace javac::semantic
                     return std::nullopt;
                 }
             }
+            else if (phase == InvocationPhase::DefaultArguments)
+            {
+                const auto defaults = parameterDefaults.find(candidate);
+                if (suppliedArguments || !callee || argumentTypes.size() >= count || defaults == parameterDefaults.end()
+                    || count - argumentTypes.size() > defaults->second.size())
+                    return std::nullopt;
+            }
             else if (count != argumentTypes.size())
             {
                 return std::nullopt;
@@ -1096,6 +1103,8 @@ namespace javac::semantic
             }
 
             std::vector<TypeId> effective = parameters;
+            if (phase == InvocationPhase::DefaultArguments)
+                effective.resize(argumentTypes.size());
             if (variableArity)
             {
                 const ArrayType* array = std::get_if<ArrayType>(&queryType(parameters.back()));
@@ -1412,7 +1421,8 @@ namespace javac::semantic
             return std::nullopt;
         };
 
-        for (InvocationPhase phase : {InvocationPhase::Strict, InvocationPhase::Loose, InvocationPhase::VariableArity})
+        for (InvocationPhase phase : {InvocationPhase::Strict, InvocationPhase::Loose,
+            InvocationPhase::VariableArity, InvocationPhase::DefaultArguments})
         {
             std::vector<ApplicableMethod> applicable;
             for (SymbolId candidate : candidates)
@@ -1510,6 +1520,12 @@ namespace javac::semantic
                 },
                 .usesVariableArity = phase == InvocationPhase::VariableArity
             };
+            if (phase == InvocationPhase::DefaultArguments)
+            {
+                const auto& defaults = parameterDefaults.at(match->symbol);
+                const auto omitted = match->parameters.size() - argumentTypes.size();
+                invocation.omittedDefaults.assign(defaults.end() - omitted, defaults.end());
+            }
             if (probe)
             {
                 probe->invocation = smove(invocation);

@@ -12,7 +12,7 @@
 #include "cppjavac.h"
 #include "core/JavacConfig.h"
 #include "lexer/Lexer.h"
-#include "ast/downgrader/ASTDowngrader.h"
+#include "ast/transformer/ASTTransformer.h"
 #include "ast/parser/Parser.h"
 #include "bytecode/assembler/BCAssembler.h"
 #include "bytecode/assembler/ClassFileGenerator.h"
@@ -227,9 +227,9 @@ namespace javac
         }
         try
         {
-            ASTDowngrader downgrader(smove(compileRtData->parserResults), smove(compileRtData->semanticResult),
+            ASTTransformer transformer(smove(compileRtData->parserResults), smove(compileRtData->semanticResult),
                 compilerConfig.targetLangLevel);
-            auto lowered = downgrader.lower();
+            auto lowered = transformer.lower();
             stage = "binding";
             if (verbose())
                 jcutils::printDebugCustom("Binding the lowered AST", stage);

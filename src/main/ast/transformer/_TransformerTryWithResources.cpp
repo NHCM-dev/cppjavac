@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -240,7 +240,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::tryWithResources(ast::ParserResult& parserResult)
+    void ASTTransformer::tryWithResources(ast::ParserResult& parserResult)
     {
         TryWithResourcesLowering lowering(semantics);
         lowering.walk(parserResult.compilationUnit);

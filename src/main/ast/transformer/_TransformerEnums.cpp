@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -510,7 +510,7 @@ namespace javac
         LoweringWalker::declaration(node);
     }
 
-    void ASTDowngrader::lowerEnums(ast::ParserResult& parserResult)
+    void ASTTransformer::lowerEnums(ast::ParserResult& parserResult)
     {
         EnumLowering lowering(semantics);
         lowering.walk(parserResult.compilationUnit);

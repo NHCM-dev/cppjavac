@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -257,7 +257,7 @@ namespace javac
         node = smove(guard);
     }
 
-    void ASTDowngrader::lowerAssertions(ast::ParserResult& parserResult)
+    void ASTTransformer::lowerAssertions(ast::ParserResult& parserResult)
     {
         AssertionLowering lowering(semantics);
         lowering.walk(parserResult.compilationUnit);

@@ -2,7 +2,7 @@
 #define CPPJAVAC_SEMANTICBINDER_H
 
 #include "../semanticdefs/SymbolicAST.h"
-#include "main/ast/downgrader/ASTDowngrader.h"
+#include "main/ast/transformer/ASTTransformer.h"
 
 namespace javac
 {

@@ -2,7 +2,7 @@
 // Created by NHCM on 2026/12/15.
 //
 
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 
 #include <algorithm>
 #include <limits>
@@ -30,7 +30,7 @@ namespace javac
         return static_cast<Id>(maximum + 1);
     }
 
-    ASTDowngrader::ASTDowngrader(
+    ASTTransformer::ASTTransformer(
             std::map<Path, ast::ParserResult> parserResults,
             semantic::SemanticResult semanticResult,
             LangLevel targetLevel)
@@ -39,7 +39,7 @@ namespace javac
 
     }
 
-    void ASTDowngrader::insertImplicitConstructor(ast::ParserResult& parserResult)
+    void ASTTransformer::insertImplicitConstructor(ast::ParserResult& parserResult)
     {
         const auto visit = [&](auto&& self, ast::Decl& declaration) -> void
         {
@@ -130,7 +130,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::insertImplicitSuper(ast::ParserResult& parserResult)
+    void ASTTransformer::insertImplicitSuper(ast::ParserResult& parserResult)
     {
         const auto visit = [&](auto&& self, ast::Decl& declaration) -> void
         {
@@ -197,7 +197,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::insertImplicitVarInit(ast::ParserResult& parserResult)
+    void ASTTransformer::insertImplicitVarInit(ast::ParserResult& parserResult)
     {
         const auto visit = [&](auto&& self, ast::Decl& declaration) -> void
         {
@@ -376,7 +376,7 @@ namespace javac
         }
     }
 
-    LoweringResult ASTDowngrader::lower()
+    LoweringResult ASTTransformer::lower()
     {
         parserResults.merge(semantics.generatedUnits);
         materializeLocalClasses();
@@ -391,6 +391,7 @@ namespace javac
         lowerLambdas();
         for (auto& [path, parserResult] : parserResults)
         {
+            lowerDefaultParameters(parserResult);
             enhancedFor(parserResult);
             tryWithResources(parserResult);
             lowerSwitches(parserResult);

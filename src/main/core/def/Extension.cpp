@@ -16,9 +16,8 @@ namespace javac
             {AllowKeywordIdentifiers, "keyword-identifiers"},
             {AllowNumericStartIdentifiers, "numeric-start-identifiers"},
 
-            // Planned extensions. Enable each entry after its implementation is complete.
-            // {AllowDefaultParameters, "default-parameters"},
-            // {AllowGoto, "goto"},
+            {AllowDefaultParameters, "default-parameters"},
+            {AllowGoto, "goto"},
             // {AllowPublicClassNameMismatch, "public-class-name-mismatch"},
             // {AllowMultiplePublicClasses, "multiple-public-classes"},
             // {AllowImportAliases, "import-aliases"},

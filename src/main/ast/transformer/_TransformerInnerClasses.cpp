@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -192,7 +192,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::materializeLocalClasses()
+    void ASTTransformer::materializeLocalClasses()
     {
         ClassMaterializer materializer(semantics);
         for (auto& [path, result] : parserResults)
@@ -793,7 +793,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::lowerEnclosingInstances()
+    void ASTTransformer::lowerEnclosingInstances()
     {
         EnclosingLowering lowering(semantics);
         lowering.lower(parserResults);

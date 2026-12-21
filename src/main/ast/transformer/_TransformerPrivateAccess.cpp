@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -377,7 +377,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::lowerPrivateAccess()
+    void ASTTransformer::lowerPrivateAccess()
     {
         PrivateAccessLowering lowering(semantics);
         lowering.lower(parserResults);

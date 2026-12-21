@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "main/core/def/GeneratedNames.h"
 #include "TypedLoweringWalker.h"
 
@@ -169,7 +169,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::lowerGenericBridges()
+    void ASTTransformer::lowerGenericBridges()
     {
         GenericBridgeLowering lowering(semantics);
         for (auto& [path, result] : parserResults)

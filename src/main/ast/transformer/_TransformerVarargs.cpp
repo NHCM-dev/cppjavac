@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "TypedLoweringWalker.h"
 
 namespace javac
@@ -138,7 +138,7 @@ namespace javac
         semantics.writtenTypes.insert_or_assign(&type, internType(semantic::ArrayType{.component = original}));
     }
 
-    void ASTDowngrader::alterVarargs()
+    void ASTTransformer::alterVarargs()
     {
         VarargsLowering lowering(semantics);
         for (auto& entry : parserResults)

@@ -4,7 +4,7 @@
 
 #include "SemanticAnalyzer.h"
 #include "main/core/def/GeneratedNames.h"
-#include "main/ast/downgrader/ASTDowngrader.h"
+#include "main/ast/transformer/ASTTransformer.h"
 
 #include <functional>
 #include <stdexcept>
@@ -818,6 +818,7 @@ namespace javac::semantic
     SemanticResult SemanticAnalyzer::analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback)
     {
         result = {};
+        parameterDefaults.clear();
         sourceTypesByBinaryName.clear();
         stringConcatUnits.clear();
         externalTypes.clear();

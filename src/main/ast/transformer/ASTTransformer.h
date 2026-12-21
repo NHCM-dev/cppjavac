@@ -2,8 +2,8 @@
 // Created by NHCM on 2026/12/15.
 //
 
-#ifndef CPPJAVAC_ASTDOWNGRADER_H
-#define CPPJAVAC_ASTDOWNGRADER_H
+#ifndef CPPJAVAC_ASTTRANSFORMER_H
+#define CPPJAVAC_ASTTRANSFORMER_H
 #include <map>
 
 #include "main/ast/parser/Parser.h"
@@ -21,7 +21,7 @@ namespace javac
         LangLevel targetLevel;
     };
 
-    class ASTDowngrader
+    class ASTTransformer
     {
         std::map<Path, ast::ParserResult> parserResults;
         semantic::SemanticResult semantics;
@@ -47,9 +47,10 @@ namespace javac
         void lowerEnums(ast::ParserResult& parserResult);
 
         void alterVarargs();
+        void lowerDefaultParameters(ast::ParserResult& parserResult);
 
     public:
-        ASTDowngrader(
+        ASTTransformer(
             std::map<Path, ast::ParserResult> parserResults,
             semantic::SemanticResult  semanticResult,
             LangLevel targetLevel = LangLevel::Eight);
@@ -59,4 +60,4 @@ namespace javac
 
 } // javac
 
-#endif //CPPJAVAC_ASTDOWNGRADER_H
+#endif //CPPJAVAC_ASTTRANSFORMER_H

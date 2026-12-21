@@ -31,7 +31,8 @@ namespace javac::semantic
     {
         Strict,
         Loose,
-        VariableArity
+        VariableArity,
+        DefaultArguments
     };
 
     enum class InferenceRelation
@@ -478,6 +479,7 @@ namespace javac::semantic
 
         // === Bodies and expressions ===
         void analyzeBodies(SourceUnitId unitId);
+        std::unordered_map<SymbolId, std::vector<ExpressionInfo>> parameterDefaults;
         void analyzeTypeBodies(const ast::TypeDecl& type, SourceUnitId unitId);
         void analyzeMemberBodies(const ast::ASTNode& type, std::span<const uptr<ast::Decl>> members,
             SymbolId typeId, SourceUnitId unitId, bool implicitConstructor = true);

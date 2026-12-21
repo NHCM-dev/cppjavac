@@ -1,4 +1,4 @@
-#include "ASTDowngrader.h"
+#include "ASTTransformer.h"
 #include "TypedLoweringWalker.h"
 
 namespace javac
@@ -86,7 +86,7 @@ namespace javac
         }
     }
 
-    void ASTDowngrader::foldConstants(ast::ParserResult& parserResult)
+    void ASTTransformer::foldConstants(ast::ParserResult& parserResult)
     {
         ConstantFolding(semantics).walk(parserResult.compilationUnit);
     }

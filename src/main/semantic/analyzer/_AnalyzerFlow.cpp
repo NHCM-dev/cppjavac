@@ -468,8 +468,25 @@ namespace javac::semantic
             }
             if (const auto* block = dynamic_cast<const ast::BlockStatement*>(input))
             {
+                opt<ustr_view> forwardLabel;
+                AssignmentState jumpState;
                 for (const auto& child : block->statements)
                 {
+                    if (forwardLabel)
+                    {
+                        const auto* label = dynamic_cast<const ast::LabeledStatement*>(child.get());
+                        if (!label || label->label != *forwardLabel)
+                            continue;
+                        state = smove(jumpState);
+                        forwardLabel.reset();
+                    }
+                    if (const auto* jump = dynamic_cast<const ast::GotoStatement*>(child.get()); jump && state.hasFlow())
+                    {
+                        forwardLabel = jump->label;
+                        jumpState = smove(state);
+                        state.completeAbruptly();
+                        continue;
+                    }
                     statement(child.get(), state);
                 }
             } else if (const auto* declaration = dynamic_cast<const ast::DeclStatement*>(input))
