@@ -173,6 +173,8 @@ def source_text():
     static int sum(int... values) {{ int sum = 0; for (int value : values) sum += value; return sum; }}
     static String overload(int value) {{ return "i" + value; }}
     static String overload(String value) {{ return "s" + value; }}
+    static void debugWideLocal() {{ int first = 1; long finalWideLocal = 2L; }}
+    static void debugGenericLocal() {{ java.util.List<String> finalGenericLocal = null; }}
 {methods}
     public static void main(String[] args) {{
         for (int n = 0; n < 4; n++) {{
@@ -184,7 +186,7 @@ def source_text():
 
 
 def run(*args, env=None):
-    result = subprocess.run(args, env=env, capture_output=True, encoding="utf-8", timeout=60)
+    result = subprocess.run(args, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
     if result.returncode:
         raise RuntimeError(f"{args[0]} exited with {result.returncode}\n{result.stdout}{result.stderr}")
     return result.stdout
@@ -216,7 +218,7 @@ def main():
         actual, reference = root / "actual", root / "reference"
         reference.mkdir()
         run(compiler, "--compile", "--source", "8", "-o", actual, source, env=env)
-        run(javac, "-Xlint:-options", "--release", "8", "-d", reference, source)
+        run(javac, "-Xlint:-options", "-g", "--release", "8", "-d", reference, source)
         java = javac.with_stem("java")
         result = run(java, "-ea", "-Xverify:all", "-cp", actual, "AssemblerCases").splitlines()
         expected = run(java, "-ea", "-Xverify:all", "-cp", reference, "AssemblerCases").splitlines()
@@ -234,6 +236,13 @@ def main():
             got = method_opcodes(dump, name)
             if got != wanted:
                 raise AssertionError(f"{name}: expected {wanted}, got {got}")
+        actual_debug = run(javac.with_stem("javap"), "-v", "-p", actual / "AssemblerCases.class")
+        reference_debug = run(javac.with_stem("javap"), "-v", "-p", reference / "AssemblerCases.class")
+        local_rows = r"^\s*(\d+)\s+(\d+)\s+(\d+)\s+(final(?:Wide|Generic)Local)\s+(\S+)\s*$"
+        expected_rows = sorted(re.findall(local_rows, reference_debug, re.M))
+        actual_rows = sorted(re.findall(local_rows, actual_debug, re.M))
+        if len(expected_rows) != 3 or actual_rows != expected_rows:
+            raise AssertionError(f"Final local debug ranges: expected {expected_rows}, got {actual_rows}")
     print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")
 
 

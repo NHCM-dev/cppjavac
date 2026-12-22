@@ -229,8 +229,9 @@ namespace javac::bc
         void processContinueStatement(const symbolic::ContinueStatement& statement);
         void processStatement(const symbolic::Statement& statement);
         void registerGotoTargets(const symbolic::Statement& statement, GotoRegion& region);
-        void processPlainStatement(const symbolic::Statement& statement, const GotoRegion& region,
-            bool recordBlockLine = true);
+        void processPlainStatement(const symbolic::Statement& statement, const GotoRegion& region);
+        void processBlockContents(const symbolic::BlockStatement& block, const GotoRegion& region,
+            bool methodBody = false);
         void processLabeledStatement(const symbolic::LabeledStatement& statement, const GotoRegion* region = nullptr);
         void bindGotoLabel(const symbolic::LabeledStatement& statement, const GotoRegion& region);
 
@@ -275,7 +276,7 @@ namespace javac::bc
 
         void pushOrProcessCallExpr(const symbolic::CallExpr& call);
 
-        void processBlock(const symbolic::BlockStatement& block);
+        void processBlock(const symbolic::BlockStatement& block, bool methodBody = false);
 
     };
 }

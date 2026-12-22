@@ -108,19 +108,13 @@ namespace javac::bc
         bindLabel(end);
     }
 
-    void InstAssembler::processPlainStatement(const symbolic::Statement& statement, const GotoRegion& region,
-        bool recordBlockLine)
+    void InstAssembler::processPlainStatement(const symbolic::Statement& statement, const GotoRegion& region)
     {
         if (const auto* block = dynamic_cast<const symbolic::BlockStatement*>(&statement))
         {
-            if (reachable && recordBlockLine)
+            if (reachable)
                 recordLine(statement);
-            const auto debugStart = activeDebugLocals.size();
-            const auto annotatedStart = annotatedLocals.size();
-            for (const auto& child : block->statements)
-                processPlainStatement(*child, region);
-            finishDebugScope(debugStart);
-            finishLocalAnnotationScope(annotatedStart);
+            processBlockContents(*block, region);
         }
         else if (const auto* label = dynamic_cast<const symbolic::LabeledStatement*>(&statement))
         {
@@ -140,7 +134,25 @@ namespace javac::bc
         }
     }
 
-    void InstAssembler::processBlock(const symbolic::BlockStatement& block)
+    void InstAssembler::processBlockContents(const symbolic::BlockStatement& block, const GotoRegion& region,
+        bool methodBody)
+    {
+        const auto debugStart = activeDebugLocals.size();
+        const auto annotatedStart = annotatedLocals.size();
+        for (const auto& child : block.statements)
+            processPlainStatement(*child, region);
+        if (methodBody && reachable)
+        {
+            if (returnType != semantic::TypeId::Invalid && !assembler.isVoid(returnType))
+                throw std::logic_error("Non-void method reached the end of its body");
+            // The implicit return is still inside the method body's local scopes.
+            emit(Opcode::RETURN);
+        }
+        finishDebugScope(debugStart);
+        finishLocalAnnotationScope(annotatedStart);
+    }
+
+    void InstAssembler::processBlock(const symbolic::BlockStatement& block, bool methodBody)
     {
         GotoRegion region;
         registerGotoTargets(block, region);
@@ -149,7 +161,7 @@ namespace javac::bc
             region.locals = initializedLocals;
             region.stack = operandStack;
         }
-        processPlainStatement(block, region, false);
+        processBlockContents(block, region, methodBody);
         for (const auto label : region.targets)
             gotoTargets.erase(label);
     }

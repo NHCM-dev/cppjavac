@@ -49,13 +49,7 @@ namespace javac::bc
                 assembler.recordDebugLocal(parameter);
             }
             assembler.recordLine(body);
-            assembler.processBlock(body);
-            if (assembler.reachable)
-            {
-                if (!constructor && !isVoid(executable.returnType))
-                    throw std::logic_error("Non-void method reached the end of its body");
-                assembler.emit(Opcode::RETURN);
-            }
+            assembler.processBlock(body, true);
             assembler.finishJumps();
             assembler.finishDebugInfo(receiverClass);
             addTypeAnnotations(assembler.codeTypeAnnotations, generator, assembler.attributes);
