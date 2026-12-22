@@ -18,8 +18,8 @@ namespace javac
 
             {AllowDefaultParameters, "default-parameters"},
             {AllowGoto, "goto"},
-            // {AllowPublicClassNameMismatch, "public-class-name-mismatch"},
-            // {AllowMultiplePublicClasses, "multiple-public-classes"},
+            {AllowPublicClassNameMismatch, "public-class-name-mismatch"},
+            {AllowMultiplePublicClasses, "multiple-public-classes"},
             // {AllowImportAliases, "import-aliases"},
             // {AllowVariableShadowing, "variable-shadowing"},
             // {AllowTrailingCommas, "trailing-commas"},

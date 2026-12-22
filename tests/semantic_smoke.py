@@ -2400,6 +2400,37 @@ def main():
                 failures.append((name, enabled.stdout + enabled.stderr, disabled.stdout + disabled.stderr))
             print(f"{'FAIL' if failed else 'PASS'} {name}")
 
+    public_type_cases = (
+        ("public-types-standard", "public class Test {} class Other {}", "", None, ["Test", "Other"]),
+        ("public-type-name-mismatch", "public class Other {}", "", "must be declared in", []),
+        ("public-type-allow-mismatch", "public class Other {}", "public-class-name-mismatch", None, ["Other"]),
+        ("multiple-public-requires-flag", "public class Test {} public class Other {}",
+         "public-class-name-mismatch", "Only one public top-level type", []),
+        ("multiple-public-requires-name-mismatch", "public class Test {} public class Other {}",
+         "multiple-public-classes", "must be declared in", []),
+        ("multiple-public-classes", """package mixed;
+            import java.util.List;
+            public class Test { List<Other> values; }
+            public class Other { List<Test> values; }
+        """, "multiple-public-classes,public-class-name-mismatch", None, ["mixed/Test", "mixed/Other"]),
+    )
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = root / "Test.java"
+        for name, java, extensions, expected, classes in public_type_cases:
+            source.write_text(java, encoding="utf-8")
+            out = root / name
+            flags = [f"-ex:{extensions}"] if extensions else []
+            actual = run(compiler, "--compile", *flags, "-o", out, source, env=env)
+            output = actual.stdout + actual.stderr
+            emitted = {path.relative_to(out).with_suffix("").as_posix() for path in out.rglob("*.class")}
+            failed = ((actual.returncode != 0) != (expected is not None)
+                      or (expected is not None and expected not in output)
+                      or emitted != set(classes))
+            if failed:
+                failures.append((name, output, expected or str(classes)))
+            print(f"{'FAIL' if failed else 'PASS'} {name}")
+
     default_parameter_cases = (
         ("default-parameters-run", """class Test {
             static final int BASE = 2;
@@ -2993,7 +3024,8 @@ import java.lang.annotation.*;
 
     for name, output, reference in failures:
         print(f"\n{name}\ncppjavac:\n{output}\nreference:\n{reference}")
-    total = (len(CASES) + 9 + len(extension_cases) + len(default_parameter_cases) + len(goto_cases)
+    total = (len(CASES) + 9 + len(extension_cases) + len(public_type_cases)
+             + len(default_parameter_cases) + len(goto_cases)
              + len(recovery_actions) + len(access_cases) + len(module_cases)
              + len(service_cases) + len(path_cases) + len(jar_cases))
     print(f"{total - len(failures)}/{total} passed")

@@ -567,7 +567,7 @@ namespace javac::ast
 
         void parseOrdinary();
         void parseModular();
-        void parseImports(bool misplaced = false);
+        std::vector<ImportDecl> parseImports(bool misplaced = false);
         ModuleDirective parseModuleDirective();
 
         void checkModifierConflicts(const std::vector<ModifierFlag>& modifiers, jcutils::ModifierDeclaration declaration);

@@ -19,13 +19,28 @@ namespace javac::bc
 
     enum class TypeAnnotationKind : uint8_t
     {
-        ClassParameter = 0x00, MethodParameter = 0x01, Supertype = 0x10,
-        ClassParameterBound = 0x11, MethodParameterBound = 0x12, Field = 0x13,
-        Return = 0x14, Receiver = 0x15, FormalParameter = 0x16, Throws = 0x17,
-        Local = 0x40, Resource = 0x41, Catch = 0x42, InstanceOf = 0x43, New = 0x44,
-        ConstructorReference = 0x45, MethodReference = 0x46,
-        Cast = 0x47, ConstructorTypeArgument = 0x48, MethodTypeArgument = 0x49,
-        ConstructorReferenceTypeArgument = 0x4a, MethodReferenceTypeArgument = 0x4b
+        ClassParameter = 0x00,
+        MethodParameter = 0x01,
+        Supertype = 0x10,
+        ClassParameterBound = 0x11,
+        MethodParameterBound = 0x12,
+        Field = 0x13,
+        Return = 0x14,
+        Receiver = 0x15,
+        FormalParameter = 0x16,
+        Throws = 0x17,
+        Local = 0x40,
+        Resource = 0x41,
+        Catch = 0x42,
+        InstanceOf = 0x43,
+        New = 0x44,
+        ConstructorReference = 0x45,
+        MethodReference = 0x46,
+        Cast = 0x47,
+        ConstructorTypeArgument = 0x48,
+        MethodTypeArgument = 0x49,
+        ConstructorReferenceTypeArgument = 0x4a,
+        MethodReferenceTypeArgument = 0x4b
     };
 
     struct TypeAnnotationRange

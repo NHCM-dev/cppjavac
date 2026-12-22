@@ -4,6 +4,8 @@
 
 #include "Parser.h"
 
+#include <algorithm>
+
 #include "ParserException.h"
 #include "ParserUtil.h"
 #include "main/util/DataUtil.h"
@@ -62,6 +64,7 @@ namespace javac::ast
         {
             noticeError(error);
         }
+
         compilationUnit.range = SourceRange{SourceLocation{}, tokens().back().range.end};
         if (errorCallback)
         {
@@ -70,10 +73,10 @@ namespace javac::ast
                 (*errorCallback)(error);
             }
         }
-        ParserResult result;
-        result.compilationUnit = smove(compilationUnit);
-        result.errors = smove(errors);
-        return result;
+        ParserResult returnValue;
+        returnValue.compilationUnit = smove(compilationUnit);
+        returnValue.errors = smove(errors);
+        return returnValue;
     }
 
     void Parser::parseOrdinary()
@@ -97,7 +100,7 @@ namespace javac::ast
             }
         }
 
-        parseImports();
+        compilationUnit.importDecls = parseImports();
 
         // A compact source file has a member outside any explicit type body.
         const bool compact = !compilationUnit.packageDecl && langLevelMeet(LangLevel::TwentyFive) && lookAhead([this]
@@ -119,6 +122,8 @@ namespace javac::ast
         });
 
         bool hasMethod = false;
+        bool hasPublicType = false;
+        const auto sourceName = filePath.stem().u16string();
         while (!isAtEnd())
         {
             if (checkKeyword(IMPORT))
@@ -141,6 +146,26 @@ namespace javac::ast
                     : parseTypeDecl(smove(modifiers), jcutils::ClassDeclContext::TopLevel);
                 hasMethod |= dynamic_cast<const MethodDecl*>(decl.get()) != nullptr;
                 decl->range = rangeFrom(start);
+                if (const auto* type = dynamic_cast<const TypeDecl*>(decl.get());
+                    !compact && type && std::ranges::any_of(type->modifiers, [](const ModifierFlag& modifier)
+                    {
+                        return modifier.flagType == FlagType::Public;
+                    }))
+                {
+                    if (hasPublicType && !extensionEnabled(JavacExtension::AllowMultiplePublicClasses))
+                    {
+                        noticeError(ParsingError(ParserExceptionType::InvalidTypeDeclaration,
+                            "Only one public top-level type is allowed per source file", decl->range));
+                    }
+                    if (type->name != sourceName && !extensionEnabled(JavacExtension::AllowPublicClassNameMismatch))
+                    {
+                        const auto name = Path(fs::path(type->name)).string();
+                        noticeError(ParsingError(ParserExceptionType::InvalidTypeDeclaration,
+                            "Public top-level type '%s' must be declared in '%s.java'", decl->range,
+                            {}, {}, {name, name}));
+                    }
+                    hasPublicType = true;
+                }
                 compilationUnit.decls.push_back(smove(decl));
             }
             catch (const ParsingError& error)
@@ -168,7 +193,7 @@ namespace javac::ast
             throw ParsingError(ParserExceptionType::InvalidTypeDeclaration,
                 ParserErrorFormat::ModuleRequiresJava9, peek());
         }
-        parseImports();
+        compilationUnit.importDecls = parseImports();
 
         const auto start = tokenPointer;
         ModuleDecl decl;
@@ -200,8 +225,9 @@ namespace javac::ast
         }
     }
 
-    void Parser::parseImports(bool misplaced)
+    std::vector<ImportDecl> Parser::parseImports(bool misplaced)
     {
+        std::vector<ImportDecl> decls = {};
         while (checkKeyword(IMPORT))
         {
             const auto start = tokenPointer;
@@ -214,7 +240,7 @@ namespace javac::ast
                 }
                 else
                 {
-                    compilationUnit.importDecls.push_back(smove(decl));
+                    decls.push_back(smove(decl));
                 }
             }
             catch (const ParsingError& error)
@@ -223,6 +249,7 @@ namespace javac::ast
                 recover(start, RecoveryContext::Header, &error);
             }
         }
+        return decls;
     }
 
     ModuleDirective Parser::parseModuleDirective()
