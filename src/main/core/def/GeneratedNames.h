@@ -12,7 +12,6 @@ namespace javac::generated
     inline constexpr char16_t ARRAY[] = u"cppjavac-array";
     inline constexpr char16_t ASSERTIONS_DISABLED[] = u"cppjavac-assertionsDisabled";
     inline constexpr char16_t BRIDGE_ARG_PREFIX[] = u"cppjavac-bridge-arg";
-    inline constexpr char16_t BUFFER[] = u"cppjavac-buffer";
     inline constexpr char16_t CAPTURE_PREFIX[] = u"cppjavac-capture";
     inline constexpr char16_t ENUM_BRIDGE[] = u"cppjavac-enum-bridge";
     inline constexpr char16_t ENUM_COPY[] = u"cppjavac-enum-copy";
@@ -36,13 +35,6 @@ namespace javac::generated
     inline constexpr char16_t RECEIVER[] = u"cppjavac-receiver";
     inline constexpr char16_t RESOURCE[] = u"cppjavac-resource";
     inline constexpr char16_t SECONDARY_EXCEPTION[] = u"cppjavac-secondary";
-    inline constexpr char16_t STRING_CONCAT_CLASS[] = u"cppjavac-stringConcat";
-    inline constexpr char16_t STRING_CONCAT_ELEMENT[] = u"cppjavac-str";
-    inline constexpr char16_t STRING_CONCAT_ELEMENT_LENGTH[] = u"cppjavac-len";
-    inline constexpr char16_t STRING_CONCAT_INDEX[] = u"cppjavac-i";
-    inline constexpr char16_t STRING_CONCAT_INPUT[] = u"cppjavac-strs";
-    inline constexpr char16_t STRING_CONCAT_METHOD[] = u"cppjavac-concatStringA";
-    inline constexpr char16_t STRING_CONCAT_PACKAGE[] = u"cppjavac";
     inline constexpr char16_t SWITCH_BRANCH[] = u"cppjavac-switch-branch";
     inline constexpr char16_t SWITCH_TEXT[] = u"cppjavac-switch-text";
     inline constexpr char16_t THROWN_EXCEPTION[] = u"cppjavac-thrown";

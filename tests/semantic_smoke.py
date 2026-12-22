@@ -2482,6 +2482,31 @@ def main():
                 failures.append((name, output, expected or "10,12,8,10,10\n14,14,3,4,44"))
             print(f"{'FAIL' if failed else 'PASS'} {name}")
 
+    with tempfile.TemporaryDirectory() as directory:
+        name = "default-parameters-inline-bytecode"
+        root = Path(directory)
+        source = root / "Test.java"
+        source.write_text("""public class Test {
+            static int calls;
+            static int next() { return ++calls; }
+            static int constant(int x = 7) { return x; }
+            static int runtime(int x = next() + 10) { return x; }
+            static int dependent(int x, int y = x + 1) { return y; }
+            public static void main(String[] args) {
+                System.out.println(constant() + "," + runtime() + "," + runtime(4) + "," + calls + "," + dependent(8));
+            }
+        }""", encoding="utf-8")
+        actual = run(compiler, "--compile", "-ex:default-parameters", "-o", root, source, env=env)
+        checked = run(javac.with_stem("java"), "-Xverify:all", "-cp", root, "Test", env=env)
+        dump = run(javac.with_stem("javap"), "-c", "-p", root / "Test.class")
+        failed = (actual.returncode != 0 or checked.returncode != 0 or checked.stdout.strip() != "7,11,4,1,9"
+                  or dump.returncode != 0 or "cppjavac-default-" in dump.stdout
+                  or "Method constant:(I)I" not in dump.stdout or "Method runtime:(I)I" not in dump.stdout)
+        if failed:
+            failures.append((name, actual.stdout + actual.stderr + checked.stdout + checked.stderr + dump.stdout,
+                             "7,11,4,1,9 and direct calls to the original methods"))
+        print(f"{'FAIL' if failed else 'PASS'} {name}")
+
     goto_cases = (
         ("goto-uninitialized-local", 'goto LABEL; String hhh = "HHH"; LABEL: System.out.println(hhh);',
          "variable 'hhh' might not have been initialized"),
@@ -2624,7 +2649,7 @@ class Test {
             r"'lowering.Test.loop.cppjavac-length'",
             r"'lowering.Test\$cppjavac-local\d+-Local'",
             r"'lowering.Test\$cppjavac-anonymous\d+'",
-            r"'cppjavac.cppjavac-stringConcat.cppjavac-concatStringA'",
+            r"'java.lang.StringBuilder.append'",
         ]
         missing = [pattern for pattern in required if not re.search(pattern, tree)]
         forbidden = ("TypeNamePart", "EnhancedForStatement", "LambdaExpr")
@@ -2632,8 +2657,8 @@ class Test {
             missing.append("one .sast per compilation unit")
         if "CompilationUnit @" in actual.stdout:
             missing.append("no symbolic AST on stdout")
-        if not (output / "cppjavac-stringConcat.sast").is_file():
-            missing.append("stable string concatenation helper filename")
+        if list(output.glob("*stringConcat*")):
+            missing.append("no generated string concatenation helper")
         source_view = output / "Test.sast.java"
         rendered = source_view.read_text(encoding="utf-8") if source_view.is_file() else ""
         if "return 22;" not in rendered or "cppjavac$lambda" not in rendered or '"中文🌱\\n"' not in rendered:
@@ -2653,7 +2678,7 @@ class Test {
         else:
             ran_view = run(javac.with_stem("java"), "-cp", rebuild, "lowering.Test")
             if ran_view.returncode or ran_view.stdout.splitlines() != ["x=null", "true"]:
-                missing.append("the Java source view preserves String.valueOf(Object) for char[] concatenation")
+                missing.append("the Java source view preserves append(Object) for char[] concatenation")
                 runtime_diagnostics = ran_view.stdout + ran_view.stderr
         suppressed = Path(directory) / "suppressed"
         no_output = run(compiler, "--inspect", "--no-output", "-o", suppressed, path, env=env)
@@ -3046,7 +3071,7 @@ import java.lang.annotation.*;
 
     for name, output, reference in failures:
         print(f"\n{name}\ncppjavac:\n{output}\nreference:\n{reference}")
-    total = (len(CASES) + 9 + len(extension_cases) + len(public_type_cases)
+    total = (len(CASES) + 10 + len(extension_cases) + len(public_type_cases)
              + len(default_parameter_cases) + len(goto_cases)
              + len(recovery_actions) + len(access_cases) + len(module_cases)
              + len(service_cases) + len(path_cases) + len(jar_cases))

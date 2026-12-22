@@ -13,30 +13,205 @@ namespace javac
             explicit DefaultParamLowering(semantic::SemanticResult& semantics)
                 : TypedLoweringWalker(semantics) {}
 
-            void rewriteCalls() { rewriting = true; }
+            enum class Phase { Collect, Inline, Bridges, Rewrite };
+            Phase phase = Phase::Collect;
+            bool hasDefaults() const { return !methods.empty(); }
+            bool needsBridges() const { return !neededBridges.empty(); }
 
         private:
-            bool rewriting = false;
+            SymbolId currentType = SymbolId::Invalid;
+            std::unordered_map<SymbolId, ast::MethodDecl*> methods;
+            std::unordered_map<SymbolId, std::size_t> neededBridges;
             std::unordered_map<SymbolId, std::map<std::size_t, SymbolId>> bridges;
 
             void declaration(ast::Decl& node) override
             {
+                const auto oldType = currentType;
+                auto* type = dynamic_cast<ast::TypeDecl*>(&node);
+                if (type)
+                    currentType = semantics.requireDeclarationId(*type);
+                if (phase == Phase::Collect)
+                    if (auto* method = dynamic_cast<ast::MethodDecl*>(&node);
+                        method && !method->parameters.empty() && method->parameters.back()->defaultValue)
+                        methods.emplace(semantics.requireDeclarationId(*method), method);
                 LoweringWalker::declaration(node);
-                if (!rewriting)
-                    if (auto* type = dynamic_cast<ast::TypeDecl*>(&node))
-                        addBridges(type->members);
+                if (phase == Phase::Bridges && type)
+                    addBridges(type->members);
+                currentType = oldType;
+            }
+
+            static uptr<ast::Expr> constantLiteral(const ConstantValue& constant)
+            {
+                return std::visit([]<class Value>(const Value& value) -> uptr<ast::Expr>
+                {
+                    using Literal = std::conditional_t<std::is_same_v<Value, ustr>, ast::StringExpr,
+                        std::conditional_t<std::is_same_v<Value, jboolean>, ast::BooleanExpr,
+                        std::conditional_t<std::is_same_v<Value, jchar>, ast::CharExpr,
+                        std::conditional_t<std::is_same_v<Value, jbyte>, ast::ByteExpr,
+                        std::conditional_t<std::is_same_v<Value, jshort>, ast::ShortExpr,
+                        std::conditional_t<std::is_same_v<Value, jint>, ast::IntExpr,
+                        std::conditional_t<std::is_same_v<Value, jlong>, ast::LongExpr,
+                        std::conditional_t<std::is_same_v<Value, jfloat>, ast::FloatExpr, ast::DoubleExpr>>>>>>>>;
+                    auto literal = makeUniq<Literal>();
+                    literal->value = value;
+                    return literal;
+                }, constant);
+            }
+
+            struct InlineBinding
+            {
+                const ast::Expr* clone;
+                semantic::ExpressionInfo expression;
+                opt<semantic::InvocationInfo> invocation;
+                SymbolId reference = SymbolId::Invalid;
+            };
+
+            using ConstantArguments = std::unordered_map<SymbolId, const ast::Expr*>;
+
+            // Builds detached nodes first. A rejected expression must not leave stale semantic keys.
+            uptr<ast::Expr> cloneDefault(const ast::Expr& expression, std::vector<InlineBinding>& bindings,
+                const ConstantArguments& arguments)
+            {
+                const auto* info = semantics.findExpression(expression);
+                if (!info)
+                    return nullptr;
+                uptr<ast::Expr> clone;
+                opt<semantic::InvocationInfo> invocation;
+                SymbolId reference = SymbolId::Invalid;
+
+                if (info->constantValue)
+                    clone = constantLiteral(*info->constantValue);
+                else if (dynamic_cast<const ast::NullExpr*>(&expression))
+                    clone = makeUniq<ast::NullExpr>();
+                else if (const auto* paren = dynamic_cast<const ast::ParenExpr*>(&expression))
+                    return cloneDefault(*paren->expression, bindings, arguments);
+                else if (dynamic_cast<const ast::NameExpr*>(&expression))
+                {
+                    const auto symbol = semantics.findReferenceId(expression);
+                    if (symbol)
+                        if (const auto argument = arguments.find(*symbol); argument != arguments.end())
+                            return cloneDefault(*argument->second, bindings, arguments);
+                }
+                else if (const auto* arithmetic = dynamic_cast<const ast::ArithmeticExpr*>(&expression))
+                {
+                    auto copy = makeUniq<ast::ArithmeticExpr>();
+                    copy->op = arithmetic->op;
+                    copy->left = cloneDefault(*arithmetic->left, bindings, arguments);
+                    copy->right = cloneDefault(*arithmetic->right, bindings, arguments);
+                    if (!copy->left || !copy->right)
+                        return nullptr;
+                    clone = smove(copy);
+                }
+                else if (const auto* call = dynamic_cast<const ast::CallExpr*>(&expression))
+                {
+                    const auto* callBinding = semantics.findInvocation(*call);
+                    if (!callBinding || callBinding->usesDefaultArguments || !call->typeArguments.empty())
+                        return nullptr;
+                    const auto* target = std::get_if<SymbolId>(&callBinding->target);
+                    if (!target)
+                        return nullptr;
+                    const auto& method = semantics.requireSymbol(*target);
+                    const auto& owner = semantics.requireSymbol(method.owner);
+                    if (std::ranges::find(method.modifiers, FlagType::Static) == method.modifiers.end())
+                        return nullptr;
+                    // Calls needing the declaring class's access rules stay in its evaluator.
+                    if (method.owner != currentType
+                        && (!std::holds_alternative<semantic::ClassFileDeclaration>(owner.origin)
+                            || !semantics.requireTypeSymbol(method.owner).canonicalName.starts_with(u"java.lang.")
+                            || std::ranges::find(owner.modifiers, FlagType::Public) == owner.modifiers.end()
+                            || std::ranges::find(method.modifiers, FlagType::Public) == method.modifiers.end()))
+                        return nullptr;
+                    if (const auto* member = dynamic_cast<const ast::MemberAccessExpr*>(call->callee.get()))
+                    {
+                        const auto ownerId = semantics.findReferenceId(*member->receiver);
+                        if (!ownerId || !semantics.findTypeSymbol(*ownerId))
+                            return nullptr; // A value qualifier can also have side effects.
+                    }
+                    else if (!dynamic_cast<const ast::NameExpr*>(call->callee.get()))
+                        return nullptr;
+
+                    auto copy = makeUniq<ast::CallExpr>();
+                    for (const auto& argument : call->arguments)
+                    {
+                        auto value = cloneDefault(*argument, bindings, arguments);
+                        if (!value)
+                            return nullptr;
+                        copy->arguments.push_back(smove(value));
+                    }
+                    auto callee = makeUniq<ast::NameExpr>();
+                    callee->name = method.name;
+                    bindings.push_back({callee.get(), {}, std::nullopt, *target});
+                    copy->callee = smove(callee);
+                    invocation = *callBinding;
+                    reference = *target;
+                    clone = smove(copy);
+                }
+                if (!clone)
+                    return nullptr;
+                clone->range = expression.range;
+                bindings.push_back({clone.get(), *info, smove(invocation), reference});
+                return clone;
+            }
+
+            bool inlineDefaults(SymbolId target, const semantic::ExecutableSignature& signature,
+                std::vector<uptr<ast::Expr>>& args)
+            {
+                const auto& method = *methods.at(target);
+                const auto& parameters = semantics.requireExecutable(target).parameters;
+                ConstantArguments arguments;
+                for (std::size_t i = 0; i < args.size(); ++i)
+                {
+                    const auto* info = semantics.findExpression(*args[i]);
+                    if (info && info->type == signature.parameterTypes[i]
+                        && (info->constantValue || dynamic_cast<const ast::NullExpr*>(args[i].get())))
+                        arguments.emplace(parameters[i], args[i].get());
+                }
+                std::vector<uptr<ast::Expr>> added;
+                std::vector<InlineBinding> bindings;
+                for (auto i = args.size(); i < method.parameters.size(); ++i)
+                {
+                    auto value = cloneDefault(*method.parameters[i]->defaultValue, bindings, arguments);
+                    if (!value)
+                        return false;
+                    added.push_back(smove(value));
+                }
+                for (auto& binding : bindings)
+                {
+                    if (binding.expression.type != TypeId::Invalid)
+                        semantics.expressions.emplace(binding.clone, smove(binding.expression));
+                    if (binding.invocation)
+                        semantics.invocations.emplace(binding.clone, smove(*binding.invocation));
+                    if (binding.reference != SymbolId::Invalid)
+                        semantics.references.emplace(binding.clone, binding.reference);
+                }
+                for (auto& value : added)
+                    args.push_back(smove(value));
+                return true;
             }
 
             void arguments(const ast::ASTNode& node, std::vector<uptr<ast::Expr>>& args) override
             {
                 LoweringWalker::arguments(node, args);
-                if (!rewriting)
-                    return;
-                auto found = semantics.invocations.find(&node);
+                const auto found = semantics.invocations.find(&node);
                 if (found == semantics.invocations.end() || !found->second.usesDefaultArguments)
                     return;
                 auto& invocation = found->second;
-                const auto bridge = bridges.at(std::get<SymbolId>(invocation.target)).at(args.size());
+                const auto target = std::get<SymbolId>(invocation.target);
+                if (phase == Phase::Inline)
+                {
+                    if (inlineDefaults(target, invocation.signature, args))
+                        invocation.usesDefaultArguments = false;
+                    else
+                    {
+                        const auto needed = neededBridges.try_emplace(target, args.size()).first;
+                        needed->second = std::min(needed->second, args.size());
+                    }
+                    return;
+                }
+                if (phase != Phase::Rewrite)
+                    return;
+
+                const auto bridge = bridges.at(target).at(args.size());
                 invocation.target = bridge;
                 invocation.signature.parameterTypes.resize(args.size());
                 invocation.usesDefaultArguments = false;
@@ -60,12 +235,15 @@ namespace javac
                         continue;
 
                     const auto id = semantics.requireDeclarationId(*method);
+                    const auto needed = neededBridges.find(id);
+                    if (needed == neededBridges.end())
+                        continue;
                     const auto owner = semantics.requireSymbol(id).owner;
                     const auto executable = semantics.requireExecutable(id);
                     const bool isStatic = std::ranges::find(semantics.requireSymbol(id).modifiers, FlagType::Static)
                         != semantics.requireSymbol(id).modifiers.end();
                     SymbolId next = id;
-                    for (auto i = method->parameters.size(); i > 0 && method->parameters[i - 1]->defaultValue;)
+                    for (auto i = method->parameters.size(); i > needed->second;)
                     {
                         --i;
                         next = addBridge(members, *method, id, owner, executable, isStatic, i, next);
@@ -170,10 +348,16 @@ namespace javac
     void ASTTransformer::lowerDefaultParameters()
     {
         DefaultParamLowering lowering(semantics);
-        for (auto& [path, result] : parserResults)
-            lowering.walk(result.compilationUnit);
-        lowering.rewriteCalls();
-        for (auto& [path, result] : parserResults)
-            lowering.walk(result.compilationUnit);
+        for (const auto phase : {DefaultParamLowering::Phase::Collect, DefaultParamLowering::Phase::Inline,
+            DefaultParamLowering::Phase::Bridges, DefaultParamLowering::Phase::Rewrite})
+        {
+            if (phase == DefaultParamLowering::Phase::Inline && !lowering.hasDefaults())
+                return;
+            if (phase == DefaultParamLowering::Phase::Bridges && !lowering.needsBridges())
+                return;
+            lowering.phase = phase;
+            for (auto& [path, result] : parserResults)
+                lowering.walk(result.compilationUnit);
+        }
     }
 }

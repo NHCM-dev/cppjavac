@@ -12,8 +12,6 @@
 
 namespace javac
 {
-    ast::CompilationUnit generateStrConcatClass();
-
     struct LoweringResult
     {
         std::map<Path, ast::ParserResult> parserResults;

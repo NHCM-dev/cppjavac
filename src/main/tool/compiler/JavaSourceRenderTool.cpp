@@ -791,7 +791,8 @@ namespace javac
                 return normal();
             const auto* method = node.invocation->target;
             const auto* declaringClass = method ? symbol(method->owner) : nullptr;
-            if (!declaringClass || declaringClass->qualifiedName != JAVA_LANG_STRING || method->name != u"valueOf")
+            if (!declaringClass || !((declaringClass->qualifiedName == JAVA_LANG_STRING && method->name == u"valueOf")
+                || (declaringClass->qualifiedName == u"java.lang.StringBuilder" && method->name == u"append")))
                 return normal();
 
             const auto formal = node.invocation->signature.parameterTypes.front();
@@ -802,7 +803,7 @@ namespace javac
             if (argument->type == formal || !parameterClass || parameterClass->qualifiedName != JAVA_LANG_OBJECT)
                 return normal();
 
-            // Java overload resolution could otherwise select valueOf(char[]) when re-reading this call.
+            // Preserve the selected Object overload when javac re-reads the source view.
             return '(' + type(formal) + ") " + expression(argument.get(), depth, true);
         }
 

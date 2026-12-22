@@ -216,7 +216,6 @@ namespace javac::semantic
         TypeTable types;
         ScopeTable scopes;
         std::unordered_map<SourceUnitId, SourceUnit> sourceUnits;
-        std::map<Path, ast::ParserResult> generatedUnits;
         std::vector<MethodBridge> methodBridges;
         std::unordered_map<SymbolId, EnclosingClass> enclosingClasses;
         // Method-reference emission uses the original target signature to adapt these bridges.
@@ -224,7 +223,7 @@ namespace javac::semantic
 
         // Private accesses retain their lvalue AST so an update can share one receiver.
         std::unordered_map<const ast::Expr*, FieldAccessors> privateFieldAccesses;
-        std::unordered_map<SymbolId, SymbolId> stringConcatMethods; // Module to generated helper method.
+        std::unordered_map<SymbolId, SymbolId> stringBuilders; // Runtime StringBuilder resolved for each module using concatenation.
 
         std::unordered_map<ustr, SymbolId> packages;
         // Class canonical name to its declaration symbol.

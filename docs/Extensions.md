@@ -48,7 +48,7 @@ public static void message(String arg = "Hi!") {
 Extensions: `AllowGoto`  
 CLI arguments: `-ex:goto`  
 
-Java keep goto as a reserved keyword and there is no usage of it. By enabling `AllowGoto` extension in cppjavac, source code will be able to use goto <label> to jump to any label defined in the method scope.  
+Java keep goto as a reserved keyword and there is no usage of it. By enabling `AllowGoto` extension in cppjavac, source code will be able to use goto <label> to jump to any label defined in the method scope. goto statement cannot jump to codes where it referenced unreachable member or uninitialized member, compiler will evaluate the statements that getting skipped.  
 
 Before:
 ```java

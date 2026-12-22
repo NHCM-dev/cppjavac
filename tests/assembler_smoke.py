@@ -109,6 +109,7 @@ CASES = {
     "primitive_cast": "return (int) (n * 2.75);",
     "primitive_widening": "return (double) (long) n + 0.5;",
     "string_concat": 'return "n=" + n + ", ok=" + (n > 0);',
+    "char_array_concat": 'return ("value=" + new char[]{\'a\'}).startsWith("value=[C@");',
     "array_clone": "long[] a = {n}; long[] b = a.clone(); b[0]++; return a[0] * 10 + b[0];",
     "varargs_primitive": "return sum(n, n + 1, n + 2);",
     "overloaded_call": 'return overload(n) + overload("v");',
@@ -225,6 +226,10 @@ def main():
             if want != got:
                 raise AssertionError(f"Result {line}: expected {want!r}, got {got!r}")
         dump = run(javac.with_stem("javap"), "-c", "-p", actual / "AssemblerCases.class")
+        if ("java/lang/StringBuilder.append:(I)Ljava/lang/StringBuilder;" not in dump
+                or "java/lang/StringBuilder.append:(Ljava/lang/Object;)Ljava/lang/StringBuilder;" not in dump
+                or any(actual.rglob("*stringConcat*.class"))):
+            raise AssertionError("Expected StringBuilder overloads and no generated concat class")
         for name, wanted in OPCODES.items():
             got = method_opcodes(dump, name)
             if got != wanted:

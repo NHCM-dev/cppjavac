@@ -4,7 +4,6 @@
 
 #include "SemanticAnalyzer.h"
 #include "main/core/def/GeneratedNames.h"
-#include "main/ast/transformer/ASTTransformer.h"
 
 #include <functional>
 #include <stdexcept>
@@ -770,48 +769,19 @@ namespace javac::semantic
         }
     }
 
-    void SemanticAnalyzer::prepareStringConcatClasses()
+    void SemanticAnalyzer::prepareStringBuilders()
     {
         for (const auto& [module, origin] : stringConcatUnits)
         {
-            auto helper = generateStrConcatClass();
-            auto& type = dynamic_cast<ast::ClassDecl&>(*helper.decls.front());
-            // A named module owns its helper in an existing package of that module.
-            if (const auto* moduleSymbol = result.findModule(module); moduleSymbol && !querySymbol(module).name.empty())
+            const auto builder = resolveTypeSymbol(u"java.lang.StringBuilder", origin);
+            if (builder == SymbolId::Invalid)
             {
-                const auto& package = result.requirePackage(querySourceUnit(origin).package);
-                helper.packageDecl->name = package.qualifiedName;
+                noticeError(SemanticErrorKind::UnresolvedName, origin, std::nullopt, {}, {},
+                    std::nullopt, u"java.lang.StringBuilder");
+                continue;
             }
-            const ustr prefix = helper.packageDecl->name.empty() ? u"" : helper.packageDecl->name + u'.';
-            Path file(type.name + u".java");
-            while (sourceTypesByBinaryName.contains(prefix + type.name) || parserResults.contains(file)
-                || result.generatedUnits.contains(file))
-            {
-                type.name += u'$';
-                file = Path(type.name + u".java");
-            }
-
-            auto& parsed = result.generatedUnits.try_emplace(file).first->second;
-            parsed.compilationUnit = smove(helper);
-            const auto unitId = addSourceUnit(SourceUnit{.file = file, .tree = &parsed.compilationUnit, .module = module});
-            readPackages(unitId);
-            auto& unit = querySourceUnit(unitId);
-            unit.scope = addScope(ScopeRecord{
-                .kind = ScopeKind::CompilationUnit, .parent = result.requirePackage(unit.package).memberScope
-            });
-            result.introducedScopes.emplace(unit.tree, unit.scope);
-            readTopLevelTypes(unitId);
-            readTypeHeaders(unitId);
-            readFields(unitId);
-            readMethods(unitId);
-            analyzeBodies(unitId);
-            checkDefiniteAssignment(unitId);
-
-            const auto& method = *type.members.front();
-            result.stringConcatMethods.emplace(module, result.requireDeclarationId(method));
-            const auto string = resolveTypeSymbol(JAVA_LANG_STRING, unitId);
-            if (string != SymbolId::Invalid)
-                loadExternalMembers(string);
+            ensureConstructors(builder);
+            result.stringBuilders.emplace(module, builder);
         }
     }
 
@@ -924,7 +894,7 @@ namespace javac::semantic
                 if (object != SymbolId::Invalid)
                     ensureConstructors(object);
             }
-            prepareStringConcatClasses();
+            prepareStringBuilders();
         }
         checkTypeAnnotations();
         checkWrittenTypeArguments();
