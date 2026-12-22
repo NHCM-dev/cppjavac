@@ -425,19 +425,12 @@ namespace javac::bc
             return processContinueStatement(*jump);
         if (const auto* jump = dynamic_cast<const symbolic::GotoStatement*>(&statement))
         {
-            for (auto block = gotoBlocks.rbegin(); block != gotoBlocks.rend(); ++block)
-                if (const auto target = block->find(jump->label); target != block->end())
-                    return routeExit({.target = target->second});
-            throw std::logic_error("Goto target must be a label in the current or an enclosing block");
+            if (const auto target = gotoTargets.find(jump->destination); target != gotoTargets.end())
+                return routeExit({.target = target->second});
+            throw std::logic_error("Goto target has no bytecode label in the active region");
         }
         if (const auto* labeled = dynamic_cast<const symbolic::LabeledStatement*>(&statement))
-        {
-            const auto end = makeLabel();
-            breakTargets.emplace(labeled->id, JumpTarget{end, cleanups.size()});
-            processStatement(*labeled->statement);
-            breakTargets.erase(labeled->id);
-            return bindLabel(end);
-        }
+            return processLabeledStatement(*labeled);
         if (dynamic_cast<const symbolic::EmptyStatement*>(&statement))
         {
             return emit(Opcode::NOP);

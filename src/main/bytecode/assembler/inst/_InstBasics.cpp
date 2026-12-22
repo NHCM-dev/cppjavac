@@ -546,6 +546,8 @@ namespace javac::bc
         if (!reachable)
             throw std::logic_error("Jump emitted from unreachable bytecode");
         auto& label = labels.at(target.index);
+        if (label.pc && !label.incomingDepth)
+            throw std::logic_error("Backward jump enters a block without an emitted entry frame");
         mergeLabel(label, stackDepth);
         jumpFixups.push_back({position(), target, true, position() + 1});
         emit(Opcode::GOTO_W, 0, 0, uint8_t{0}, uint8_t{0}, uint8_t{0}, uint8_t{0});

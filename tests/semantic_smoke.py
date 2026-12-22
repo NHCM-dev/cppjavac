@@ -2487,15 +2487,37 @@ def main():
          "variable 'hhh' might not have been initialized"),
         ("goto-assigned-after-label", 'goto LABEL; String hhh = "skipped"; LABEL: hhh = "ok"; '
          'System.out.println(hhh); default();', None),
-        ("goto-missing-label", "goto LABEL;", "requires a later label in the same block"),
-        ("goto-backward-label", "LABEL: ; goto LABEL;", "requires a later label in the same block"),
+        ("goto-missing-label", "goto LABEL;", "requires a unique label"),
+        ("goto-backward-label", 'int n = 0; LABEL: ++n; if (n < 3) goto LABEL; '
+         'if (n == 3) System.out.println("ok"); default();', None),
+        ("goto-outer-finally", 'try { goto LABEL; } finally { System.out.println("ok"); } LABEL: default();', None),
+        ("goto-conditional-uninitialized", 'int n; if (args.length == 0) goto LABEL; n = 1; '
+         'LABEL: System.out.println(n);', "might not have been initialized"),
+        ("goto-repeated-final", "final int n; LABEL: n = 1; goto LABEL;", "might already have been assigned"),
+        ("goto-into-nested-block", 'goto LABEL; { System.out.println("skipped"); '
+         '{ LABEL: System.out.println("ok"); } } default();', None),
+        ("goto-between-siblings", '{ goto LABEL; } System.out.println("skipped"); { String value = "skipped"; '
+         'LABEL: value = "ok"; System.out.println(value); } default();', None),
+        ("goto-backward-without-fallthrough", 'String value = "ok"; goto FIRST; '
+         '{ BACK: System.out.println(value); goto END; } FIRST: goto BACK; END: default();', None),
+        ("goto-backward-across-siblings", 'int n = 0; { BACK: n++; } '
+         '{ if (n < 2) goto BACK; } if (n == 2) System.out.println("ok"); default();', None),
+        ("goto-into-nested-uninitialized", 'goto LABEL; { String value = "skipped"; '
+         'LABEL: System.out.println(value); }', "might not have been initialized"),
+        ("goto-cannot-carry-out-of-scope-local", '{ String value = "old"; goto OUT; '
+         'BACK: System.out.println(value); return; } OUT: goto BACK;', "might not have been initialized"),
+        ("goto-into-try", "goto LABEL; try { LABEL: ; } finally { }", "requires a unique label"),
+        ("goto-into-synchronized", "goto LABEL; synchronized (args) { LABEL: ; }", "requires a unique label"),
     )
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         source = root / "Test.java"
         for name, body, expected in goto_cases:
-            source.write_text("class Test { public static void main(String[] args) { "
-                              + body + ' } static void default(int value = 12) { System.out.println(value); } }',
+            source.write_text('class Test { public static void main(String[] args) { '
+                              'if (!new Constructed().value.equals("ok")) throw new AssertionError(); '
+                              + body + ' } static void default(int value = 12) { System.out.println(value); }'
+                              + ' static class Constructed { String value; Constructed() { goto FIRST; '
+                                '{ BACK: value = "ok"; goto END; } FIRST: goto BACK; END: ; } } }',
                               encoding="utf-8")
             actual = run(compiler, "--compile", "-ex:goto,keyword-identifiers,default-parameters",
                          "-o", root, source, env=env)

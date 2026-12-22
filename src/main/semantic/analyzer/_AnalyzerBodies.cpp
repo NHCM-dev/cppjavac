@@ -21,6 +21,8 @@ namespace javac::semantic
         {
             return false;
         }
+        if (dynamic_cast<const ast::GotoStatement*>(&statement))
+            return false;
         if (const auto* block = dynamic_cast<const ast::BlockStatement*>(&statement))
         {
             if (block->statements.empty())
@@ -752,43 +754,85 @@ namespace javac::semantic
         {
             const ScopeId blockScope = nestedScope(ScopeKind::Block);
             bool reachable = true;
-            opt<ustr_view> forwardLabel;
+            bool skipping = false;
             for (const uptr<ast::Statement>& child : block->statements)
             {
-                if (const auto* label = dynamic_cast<const ast::LabeledStatement*>(child.get());
-                    label && forwardLabel == label->label)
+                if (!reachable && !result.gotoTargets.empty())
                 {
-                    forwardLabel.reset();
-                    reachable = true;
+                    ast::visitPlainLabels(*child, [&](const ast::LabeledStatement& label)
+                    {
+                        if (std::ranges::any_of(result.gotoTargets, [&label](const auto& entry)
+                        {
+                            return entry.second.target == &label;
+                        }))
+                        {
+                            skipping = false;
+                            reachable = true;
+                        }
+                    });
                 }
-                if (!reachable && !forwardLabel)
+                if (!reachable && !skipping)
                 {
                     noticeError(SemanticErrorKind::UnreachableStatement, sourceUnitId, child->range);
                     break;
                 }
                 analyzeStatement(child.get(), sourceUnitId, blockScope);
-                if (const auto* jump = dynamic_cast<const ast::GotoStatement*>(child.get()); jump && !forwardLabel)
-                    forwardLabel = jump->label;
                 reachable = completesNormally(*child).value_or(true);
+                if (dynamic_cast<const ast::GotoStatement*>(child.get()))
+                    skipping = true;
+                if (!reachable && !skipping && child->range)
+                {
+                    const auto insideChild = [&](const ast::Statement& node)
+                    {
+                        return node.range && node.range->begin.offsetInFile >= child->range->begin.offsetInFile
+                            && node.range->begin.offsetInFile < child->range->end.offsetInFile;
+                    };
+                    skipping = std::ranges::any_of(result.gotoTargets, [&](const auto& edge)
+                    {
+                        if (!insideChild(*edge.first) || insideChild(*edge.second.target))
+                            return false;
+                        for (auto scope = edge.second.sourceScope; scope != ScopeId::Invalid; scope = queryScope(scope).parent)
+                        {
+                            if (scope == blockScope)
+                                return true;
+                            const auto kind = queryScope(scope).kind;
+                            if (kind == ScopeKind::Executable || kind == ScopeKind::Initializer
+                                || kind == ScopeKind::Lambda || kind == ScopeKind::Type)
+                                break;
+                        }
+                        return false;
+                    });
+                }
             }
         } else if (const auto* jump = dynamic_cast<const ast::GotoStatement*>(input))
         {
-            const auto* block = dynamic_cast<const ast::BlockStatement*>(queryScope(scopeId).jumpTarget);
-            if (block)
+            for (auto scope = scopeId; scope != ScopeId::Invalid; scope = queryScope(scope).parent)
             {
-                const auto& statements = block->statements;
-                const auto source = std::ranges::find_if(statements, [input](const auto& child)
+                const auto& record = queryScope(scope);
+                if (record.kind == ScopeKind::Executable || record.kind == ScopeKind::Initializer
+                    || record.kind == ScopeKind::Lambda || record.kind == ScopeKind::Type)
+                    break;
+                const auto* block = dynamic_cast<const ast::BlockStatement*>(record.jumpTarget);
+                if (record.kind != ScopeKind::Block || !block)
+                    continue;
+                const ast::LabeledStatement* target = nullptr;
+                bool ambiguous = false;
+                ast::visitPlainLabels(*block, [&](const ast::LabeledStatement& label)
                 {
-                    return child.get() == input;
+                    if (label.label == jump->label)
+                    {
+                        ambiguous |= target != nullptr;
+                        target = &label;
+                    }
                 });
-                const auto matchesLabel = [&](const auto& child)
+                if (!target)
+                    continue;
+                if (!ambiguous)
                 {
-                    const auto* label = dynamic_cast<const ast::LabeledStatement*>(child.get());
-                    return label && label->label == jump->label;
-                };
-                if (source != statements.end() && std::ranges::count_if(statements, matchesLabel) == 1
-                    && std::any_of(std::next(source), statements.end(), matchesLabel))
+                    result.gotoTargets.insert_or_assign(jump, GotoBinding{target, scopeId});
                     return;
+                }
+                break;
             }
             noticeError(SemanticErrorKind::InvalidGoto, sourceUnitId, input->range, {}, {}, std::nullopt, jump->label);
         } else if (const auto* decl = dynamic_cast<const ast::DeclStatement*>(input))

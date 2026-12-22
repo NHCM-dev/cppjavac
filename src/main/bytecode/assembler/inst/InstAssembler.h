@@ -78,6 +78,12 @@ namespace javac::bc
             LabelId label;
             std::size_t cleanupDepth;
         };
+        struct GotoRegion
+        {
+            std::vector<symbolic::NodeId> targets;
+            std::vector<FrameValue> locals;
+            std::vector<FrameValue> stack;
+        };
         struct YieldTarget
         {
             JumpTarget destination;
@@ -98,7 +104,7 @@ namespace javac::bc
         std::unordered_map<symbolic::NodeId, JumpTarget> breakTargets;
         std::unordered_map<symbolic::NodeId, JumpTarget> continueTargets;
         std::unordered_map<symbolic::NodeId, YieldTarget> yieldTargets;
-        std::vector<std::unordered_map<ustr, JumpTarget>> gotoBlocks;
+        std::unordered_map<symbolic::NodeId, JumpTarget> gotoTargets;
         std::vector<Cleanup> cleanups;
         std::vector<LabelId> handlerLabels;
         bool reachable = true;
@@ -222,6 +228,11 @@ namespace javac::bc
         void processBreakStatement(const symbolic::BreakStatement& statement);
         void processContinueStatement(const symbolic::ContinueStatement& statement);
         void processStatement(const symbolic::Statement& statement);
+        void registerGotoTargets(const symbolic::Statement& statement, GotoRegion& region);
+        void processPlainStatement(const symbolic::Statement& statement, const GotoRegion& region,
+            bool recordBlockLine = true);
+        void processLabeledStatement(const symbolic::LabeledStatement& statement, const GotoRegion* region = nullptr);
+        void bindGotoLabel(const symbolic::LabeledStatement& statement, const GotoRegion& region);
 
         void pushOrProcessExpr(const symbolic::Expr& expression);
         void emitExpression(const symbolic::Expr& expression);

@@ -877,6 +877,12 @@ namespace javac
         {
             tree.label = node.label;
             tree.statement = bindOptional(node.statement);
+            tree.gotoTarget = std::ranges::any_of(semantics.gotoTargets, [&node](const auto& entry)
+            {
+                return entry.second.target == &node;
+            });
+            if (const auto frame = semantics.gotoEntryLocals.find(&node); frame != semantics.gotoEntryLocals.end())
+                tree.gotoEntryLocals = frame->second;
         }
 
         void TreeBinder::bindFields(BreakStatement& tree, const ast::BreakStatement& node)
@@ -893,7 +899,7 @@ namespace javac
 
         void TreeBinder::bindFields(GotoStatement& tree, const ast::GotoStatement& node)
         {
-            tree.destination = labeledTarget(node, false);
+            tree.destination = id(semantics.gotoTargets.at(&node).target);
             tree.label = node.label;
         }
 

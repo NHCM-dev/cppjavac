@@ -55,6 +55,12 @@ namespace javac::semantic
         TypeId arrayType = TypeId::Invalid; // E.g. the target of int[]::new.
     };
 
+    struct GotoBinding
+    {
+        const ast::LabeledStatement* target;
+        ScopeId sourceScope;
+    };
+
     struct InvocationInfo
     {
         std::variant<SymbolId, ArrayConstructorTarget> target = SymbolId::Invalid;
@@ -231,6 +237,8 @@ namespace javac::semantic
         std::unordered_map<const ast::TypeNode*, TypeId> writtenTypes;
         std::unordered_map<const ast::Expr*, ExpressionInfo> expressions;
         std::unordered_map<const ast::ASTNode*, InvocationInfo> invocations; // Includes explicit constructor calls.
+        std::unordered_map<const ast::GotoStatement*, GotoBinding> gotoTargets;
+        std::unordered_map<const ast::LabeledStatement*, std::vector<SymbolId>> gotoEntryLocals;
 
         std::unordered_map<const ast::EnhancedForStatement*, EnhancedForInvocations> enhancedForInvocations;
         std::unordered_map<const ast::Expr*, FunctionalTarget> functionalTargets;

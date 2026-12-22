@@ -20,7 +20,7 @@ enum class JavacExtension : std::uint8_t
     AllowNumericStartIdentifiers,
 
     AllowDefaultParameters,             // Evaluate omitted trailing arguments in the declaring method's scope.
-    AllowGoto,                          // Restrict jumps to the same block and enforce definite assignment.
+    AllowGoto,                          // Jump between labels without bypassing structured entry or definite assignment.
 
     // Names and imports.
     AllowPublicClassNameMismatch,       // Use the declared name for the class file.

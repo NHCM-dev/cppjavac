@@ -382,6 +382,8 @@ namespace javac::symbolic
     {
         ustr label;
         uptr<Statement> statement;
+        bool gotoTarget = false;
+        opt<std::vector<SymbolId>> gotoEntryLocals;
     };
 
     struct BreakStatement final : JumpStatement

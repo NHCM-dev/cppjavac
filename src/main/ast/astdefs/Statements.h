@@ -103,6 +103,23 @@ namespace javac::ast
         uptr<Statement> statement; // Statement associated with the label.
     };
 
+    // Labels reached through blocks and labels alone require no structured entry setup.
+    template<class Visitor>
+    void visitPlainLabels(const Statement& statement, const Visitor& visit)
+    {
+        if (const auto* block = dynamic_cast<const BlockStatement*>(&statement))
+        {
+            for (const auto& child : block->statements)
+                visitPlainLabels(*child, visit);
+        }
+        else if (const auto* label = dynamic_cast<const LabeledStatement*>(&statement))
+        {
+            visit(*label);
+            if (label->statement)
+                visitPlainLabels(*label->statement, visit);
+        }
+    }
+
     // break; or break label;
     struct BreakStatement : Statement
     {

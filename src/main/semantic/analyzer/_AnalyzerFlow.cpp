@@ -10,6 +10,7 @@ namespace javac::semantic
         bool hypothetical = false;
         std::unordered_set<SymbolId> assigned;
         std::unordered_set<SymbolId> possiblyAssigned;
+        bool operator==(const AssignmentState&) const = default;
 
         bool hasFlow() const
         {
@@ -61,6 +62,7 @@ namespace javac::semantic
         ustr_view label;
         bool unlabeledBreak = false;
         bool loop = false;
+        const ast::LabeledStatement* gotoLabel = nullptr;
         AssignmentState breaks{.reachable = false};
         AssignmentState continues{.reachable = false};
         std::unordered_set<SymbolId> loopDeclarations;
@@ -460,35 +462,98 @@ namespace javac::semantic
             }
         }
 
-        void statement(const ast::Statement* input, AssignmentState& state, ustr_view label = {})
+        // A jump carries local values only across scopes where those locals are visible.
+        void retainVisibleLocals(AssignmentState& state, ScopeId scope, const ast::Statement& site) const
         {
-            if (!input || !state.hasFlow())
+            if (!state.hasFlow())
+                return;
+            std::unordered_set<SymbolId> visible;
+            for (; scope != ScopeId::Invalid; scope = result.scopes.at(scope).parent)
+                for (const auto& [name, entries] : result.scopes.at(scope).variables)
+                    for (const auto& entry : entries)
+                        if (!site.range || !entry.visibleFrom
+                            || entry.visibleFrom->offsetInFile <= site.range->begin.offsetInFile)
+                            visible.insert(entry.symbol);
+
+            const auto hidden = [&](SymbolId id)
             {
+                const auto* variable = std::get_if<VariableSymbol>(&result.symbols.at(id).data);
+                return variable && variable->kind == VariableKind::Local && !visible.contains(id);
+            };
+            std::erase_if(state.assigned, hidden);
+            std::erase_if(state.possiblyAssigned, hidden);
+        }
+
+        void gotoRegion(const ast::Statement& root, AssignmentState& state, ustr_view label)
+        {
+            std::map<const ast::LabeledStatement*, JumpTarget> labels;
+            ast::visitPlainLabels(root, [&](const ast::LabeledStatement& node)
+            {
+                if (result.introducedScopes.contains(&node) && std::ranges::any_of(result.gotoTargets, [&node](const auto& entry)
+                {
+                    return entry.second.target == &node;
+                }))
+                    labels.emplace(&node, JumpTarget{.gotoLabel = &node});
+            });
+            if (labels.empty())
+            {
+                statement(&root, state, label, true);
                 return;
             }
-            if (const auto* block = dynamic_cast<const ast::BlockStatement*>(input))
+
+            const auto entry = state;
+            const auto outerTargets = targets.size();
+            for (auto& [node, target] : labels)
+                targets.push_back(&target);
+            bool changed;
+            do
             {
-                opt<ustr_view> forwardLabel;
-                AssignmentState jumpState;
-                for (const auto& child : block->statements)
+                std::vector<AssignmentState> previous;
+                for (const auto& [node, target] : labels)
+                    previous.push_back(target.breaks);
+                state = entry;
+                statement(&root, state, label, true);
+                changed = !std::ranges::equal(labels, previous, {}, [](const auto& label) -> const AssignmentState&
                 {
-                    if (forwardLabel)
+                    return label.second.breaks;
+                });
+            } while (changed);
+            targets.resize(outerTargets);
+        }
+
+        void statement(const ast::Statement* input, AssignmentState& state, ustr_view label = {},
+            bool inGotoRegion = false)
+        {
+            if (!input)
+                return;
+            const auto* block = dynamic_cast<const ast::BlockStatement*>(input);
+            const auto* labeled = dynamic_cast<const ast::LabeledStatement*>(input);
+            const bool plain = block || labeled;
+            if (!state.hasFlow() && (!plain || !inGotoRegion || result.gotoTargets.empty()))
+                return;
+            if (plain && !inGotoRegion && !result.gotoTargets.empty())
+                return gotoRegion(*input, state, label);
+
+            if (block)
+            {
+                for (const auto& child : block->statements)
+                    statement(child.get(), state, {}, true);
+            } else if (const auto* go = dynamic_cast<const ast::GotoStatement*>(input))
+            {
+                if (const auto destination = result.gotoTargets.find(go); destination != result.gotoTargets.end())
+                {
+                    for (auto* target : std::views::reverse(targets))
                     {
-                        const auto* label = dynamic_cast<const ast::LabeledStatement*>(child.get());
-                        if (!label || label->label != *forwardLabel)
-                            continue;
-                        state = smove(jumpState);
-                        forwardLabel.reset();
+                        if (target->gotoLabel == destination->second.target)
+                        {
+                            retainVisibleLocals(state, destination->second.sourceScope, *go);
+                            retainVisibleLocals(state, result.introducedScopes.at(target->gotoLabel), *target->gotoLabel);
+                            target->breaks = merge(smove(target->breaks), state);
+                            break;
+                        }
                     }
-                    if (const auto* jump = dynamic_cast<const ast::GotoStatement*>(child.get()); jump && state.hasFlow())
-                    {
-                        forwardLabel = jump->label;
-                        jumpState = smove(state);
-                        state.completeAbruptly();
-                        continue;
-                    }
-                    statement(child.get(), state);
                 }
+                state.completeAbruptly();
             } else if (const auto* declaration = dynamic_cast<const ast::DeclStatement*>(input))
             {
                 if (const auto* variable = dynamic_cast<const ast::VariableDecl*>(declaration->declaration.get()))
@@ -596,11 +661,27 @@ namespace javac::semantic
                     state.possiblyAssigned.insert(backEdge.possiblyAssigned.begin(), backEdge.possiblyAssigned.end());
                 }
                 state = merge(smove(state), target.breaks);
-            } else if (const auto* labeled = dynamic_cast<const ast::LabeledStatement*>(input))
+            } else if (labeled)
             {
+                for (auto* entry : std::views::reverse(targets))
+                {
+                    if (entry->gotoLabel != labeled)
+                        continue;
+                    state = merge(smove(state), entry->breaks);
+                    retainVisibleLocals(state, result.introducedScopes.at(labeled), *labeled);
+                    if (state.reachable)
+                    {
+                        auto& locals = result.gotoEntryLocals[labeled];
+                        locals.assign(state.assigned.begin(), state.assigned.end());
+                        std::ranges::sort(locals);
+                    }
+                    break;
+                }
+                if (!state.hasFlow() && result.gotoTargets.empty())
+                    return;
                 JumpTarget target{.label = labeled->label};
                 targets.push_back(&target);
-                statement(labeled->statement.get(), state, labeled->label);
+                statement(labeled->statement.get(), state, labeled->label, true);
                 targets.pop_back();
                 state = merge(smove(state), target.breaks);
             } else if (const auto* brk = dynamic_cast<const ast::BreakStatement*>(input))

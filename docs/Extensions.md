@@ -55,12 +55,18 @@ Before:
 goto LABEL; // Illegal
 String noneUsedStr = "";
 LABEL:
+{
+    // code
+}
 ```
 After:
 ```java
 goto LABEL; // Legit
 String noneUsedStr = "";
-LABEL;
+LABEL:
+{
+    // code
+}
 ```
 ## Public top-level class declaration
 Extensions: `AllowPublicClassNameMismatch`, `AllowMultiplePublicClasses`  

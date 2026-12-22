@@ -313,7 +313,7 @@ namespace javac::semantic
             case InvalidJump:
                 return formatDiagnostic("{} has no matching target", {subject});
             case InvalidGoto:
-                return formatDiagnostic("goto {} requires a later label in the same block", {subject});
+                return formatDiagnostic("goto {} requires a unique label reachable without entering a protected or structured statement", {subject});
             case InvalidCast:
                 return formatDiagnostic("cannot cast {} to {}", {type(0), type(1)});
             case InvalidInstantiation:
