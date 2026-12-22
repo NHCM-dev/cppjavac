@@ -51,6 +51,7 @@ enum class JavacExtension : std::uint8_t
     AllowCompileTimeEvaluation,         // Evaluate a bounded subset of pure constant expressions.
 
     // Methods and types.
+    AllowReturnTypeOverloading,         // Allow methods overloading diffs from return type not input arguments
     AllowNamedArguments,                // Resolve against known parameter names and preserve source evaluation order.
     AllowOperatorOverloading,           // Resolve supported operators to explicitly declared methods.
     AllowExtensionMethods,              // Resolve scoped extension calls to static methods with a receiver parameter.

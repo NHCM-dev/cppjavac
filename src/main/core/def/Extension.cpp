@@ -40,6 +40,7 @@ namespace javac
             // {AllowSpreadArguments, "spread-arguments"},
             // {AllowUnsignedIntegers, "unsigned-integers"},
             // {AllowCompileTimeEvaluation, "compile-time-evaluation"},
+            // {AllowReturnTypeOverloading, "return-type-overloading"},
             // {AllowNamedArguments, "named-arguments"},
             // {AllowOperatorOverloading, "operator-overloading"},
             // {AllowExtensionMethods, "extension-methods"},
