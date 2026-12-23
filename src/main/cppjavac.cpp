@@ -9,6 +9,28 @@
 #include "util/DataUtil.h"
 #include "util/PrintUtil.h"
 
+namespace
+{
+    template<typename Info, typename Option>
+    void printOptions(std::span<const Info> options, const std::set<Option>& defaults, Option Info::*id)
+    {
+        for (const auto& option : options)
+        {
+            if (defaults.contains(option.*id))
+            {
+                jcutils::print("(ON) " + std::string(option.name));
+            }
+        }
+        for (const auto& option : options)
+        {
+            if (!defaults.contains(option.*id))
+            {
+                jcutils::print(option.name);
+            }
+        }
+    }
+}
+
 #ifdef _WIN32
 int wmain(int argc, wchar_t** argv)
 #else
@@ -46,22 +68,14 @@ int main(int argc, char** argv)
     if (jcutils::contains(javac::args, "--list-extensions"))
     {
         jcutils::printInfoBy("List of currently supported compiler extensions");
-        for (const auto& info : javac::listExtensions())
-        {
-            jcutils::print(std::string(info.name)
-                + (javac::DefaultExtension.contains(info.extension) ? " (enabled by default)" : ""));
-        }
+        printOptions(javac::listExtensions(), javac::DefaultExtension, &javac::ExtensionInfo::extension);
         return 0;
     }
 
     if (jcutils::contains(javac::args, "--list-optimizations"))
     {
         jcutils::printInfoBy("List of currently supported compiler optimizations");
-        for (const auto& info : javac::listOptimizations())
-        {
-            jcutils::print(std::string(info.name)
-                + (javac::DefaultOptimization.contains(info.optimization) ? " (enabled by default)" : ""));
-        }
+        printOptions(javac::listOptimizations(), javac::DefaultOptimization, &javac::OptimizationInfo::optimization);
         return 0;
     }
 
