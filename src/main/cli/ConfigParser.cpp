@@ -105,6 +105,16 @@ namespace javac
 
             const bool hasNextArg = i + 1 < args.size() && !args[i + 1].starts_with('-');
             const std::string* nextArg = hasNextArg ? &args[i + 1] : nullptr;
+            if (arg == "--no-extensions")
+            {
+                extensions.clear();
+                continue;
+            }
+            if (arg == "--no-optimizations")
+            {
+                optimizations.clear();
+                continue;
+            }
             if (arg.starts_with("-ex:") || arg.starts_with("--extension:"))
             {
                 extensions.merge(parseExtensions(std::string_view(arg).substr(arg.find(':') + 1)));

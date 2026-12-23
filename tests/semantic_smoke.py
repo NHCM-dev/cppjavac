@@ -2394,7 +2394,7 @@ def main():
             source.write_text(java, encoding="utf-8")
             out = root / extension
             enabled = run(compiler, "--compile", f"-ex:{extension}", "-o", out, source, env=env)
-            disabled = run(compiler, "--compile", "--no-output", source, env=env)
+            disabled = run(compiler, "--compile", "--no-extensions", "--no-output", source, env=env)
             failed = enabled.returncode != 0 or not (out / "Test.class").is_file() or disabled.returncode == 0
             if failed:
                 failures.append((name, enabled.stdout + enabled.stderr, disabled.stdout + disabled.stderr))
@@ -2421,7 +2421,7 @@ def main():
             source.write_text(java, encoding="utf-8")
             out = root / name
             flags = [f"-ex:{extensions}"] if extensions else []
-            actual = run(compiler, "--compile", *flags, "-o", out, source, env=env)
+            actual = run(compiler, "--compile", "--no-extensions", *flags, "-o", out, source, env=env)
             output = actual.stdout + actual.stderr
             emitted = {path.relative_to(out).with_suffix("").as_posix() for path in out.rglob("*.class")}
             failed = ((actual.returncode != 0) != (expected is not None)
@@ -2474,7 +2474,7 @@ def main():
                 failed = (actual.returncode != 0 or checked.returncode != 0
                           or checked.stdout.splitlines() != ["10,12,8,10,10", "14,14,3,4,44"])
                 output += checked.stdout + checked.stderr
-                disabled = run(compiler, "--compile", "--no-output", source, env=env)
+                disabled = run(compiler, "--compile", "--no-extensions", "--no-output", source, env=env)
                 failed |= disabled.returncode == 0
             else:
                 failed = actual.returncode == 0 or expected not in output

@@ -29,6 +29,10 @@ namespace javac::ast
 
     bool Parser::checkVariableDecl()
     {
+        if (startsNewExpression())
+        {
+            return false;
+        }
         if (checkIdentifier() && peek(1).symbol >= SymbolType::Assign
             && peek(1).symbol <= SymbolType::UnsignedRightShiftAssign)
         {

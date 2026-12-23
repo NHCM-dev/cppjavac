@@ -230,7 +230,8 @@ def check_implicit_arrays(compiler, javac, env, root):
     }""", encoding="utf-8")
     for optimization in ([], ["-opt:array-inline"]):
         output = root / ("arrays-optimized" if optimization else "arrays")
-        run(compiler, "--compile", "-ex:implicit-new-array", *optimization, "-o", output, source, env=env)
+        run(compiler, "--compile", "-ex:implicit-new-array", "--no-optimizations", *optimization,
+            "-o", output, source, env=env)
         actual = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "ImplicitArrays")
         if actual.splitlines() != ["true", "true", "3:String:y"]:
             raise AssertionError(f"Unexpected implicit-array results with {optimization}: {actual!r}")
@@ -247,7 +248,7 @@ def check_implicit_arrays(compiler, javac, env, root):
         ('int[] a; a = {"x"};', ["-ex:implicit-new-array"], "cannot be converted"),
     ):
         source.write_text(f"class ImplicitArrays {{ void test() {{ {code} }} }}", encoding="utf-8")
-        rejected = subprocess.run([compiler, "--compile", *flags, "--no-output", source], env=env,
+        rejected = subprocess.run([compiler, "--compile", "--no-extensions", *flags, "--no-output", source], env=env,
                                   capture_output=True, encoding="utf-8", errors="replace", timeout=60)
         if not rejected.returncode or expected not in rejected.stderr:
             raise AssertionError(f"Expected {expected!r} for {code!r}: {rejected.stderr}")

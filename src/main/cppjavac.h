@@ -59,6 +59,9 @@ Options:
     -opt, --optimization:{<name[,name...]>:all}
                                    Enable compiler optimizations
 
+    --no-extensions                Clear enabled extensions
+    --no-optimizations             Clear enabled optimizations
+
     -s, --source-path <paths>      Add source paths
     -o, --output-path <path>       Set the output directory
     -cp, --class-path, --classpath <paths>
