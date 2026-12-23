@@ -151,6 +151,20 @@ namespace javac::semantic
         std::vector<InferenceConstraint>& constraints, DeferredPolyConstraints& deferred)
     {
         expression = ast::unparenthesizedExpr(expression);
+        if (const auto* initializer = dynamic_cast<const ast::ArrayInitializerExpr*>(expression))
+        {
+            if (const auto* array = std::get_if<ArrayType>(&queryType(formal)))
+            {
+                const auto component = array->component;
+                for (const auto& element : initializer->elements)
+                {
+                    const auto value = probeExpression(element.get(), unit, scope);
+                    collectInferenceConstraints(method, component, value.type, InferenceRelation::LowerBound, constraints);
+                    collectPolyConstraints(method, element.get(), component, unit, scope, bindings, constraints, deferred);
+                }
+            }
+            return;
+        }
         if (const ast::ConditionalExpr* conditional = dynamic_cast<const ast::ConditionalExpr*>(expression))
         {
             const std::size_t before = constraints.size();
@@ -490,6 +504,22 @@ namespace javac::semantic
         SourceUnitId sourceUnitId, ScopeId scopeId, TypeId expected, bool loose, bool applicabilityOnly)
     {
         input = ast::unparenthesizedExpr(input);
+        if (const auto* initializer = dynamic_cast<const ast::ArrayInitializerExpr*>(input))
+        {
+            if (expected == TypeId::Invalid)
+                return {};
+            const auto* array = std::get_if<ArrayType>(&queryType(expected));
+            if (!array || !isReifiable(expected))
+                return {};
+            const auto component = array->component;
+            for (const auto& element : initializer->elements)
+            {
+                const auto value = probeExpression(element.get(), sourceUnitId, scopeId, component, true, applicabilityOnly);
+                if (value.type == TypeId::Invalid || !canAssign(*element, value.type, component, sourceUnitId, scopeId))
+                    return {};
+            }
+            return {.type = expected};
+        }
         if (const ast::NewExpr* creation = dynamic_cast<const ast::NewExpr*>(input);
             creation && usesDiamond(*creation))
         {

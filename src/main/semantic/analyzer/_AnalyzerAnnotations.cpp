@@ -9,13 +9,8 @@ namespace javac::semantic
 {
     namespace
     {
-        struct AnnotationMetadata
-        {
-            opt<std::vector<ustr>> targets;
-            bool repeatable = false;
-            AnnotationRetention retention = AnnotationRetention::Class;
-            ustr containerDescriptor;
-        };
+        using analyzer_detail::AnnotationMetadata;
+        using analyzer_detail::Remaining;
 
         AnnotationRetention sourceRetention(const ast::Annotation& annotation)
         {
@@ -36,11 +31,6 @@ namespace javac::semantic
 
         void skipElementValue(HexReader& input)
         {
-            struct Remaining
-            {
-                unsigned count;
-                bool named = false;
-            };
             std::vector<Remaining> stack{{1}};
             while (!stack.empty())
             {

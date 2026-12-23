@@ -2,24 +2,16 @@
 // Created by NHCM on 2026/11/22.
 //
 
-#include "FileIoTool.h"
+#include "FileIoToolDetail.h"
 
-#include <fstream>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <span>
 #include <stdexcept>
-#include <unordered_map>
-#include <miniz.h>
 
 namespace
 {
-    struct ArchiveInput
-    {
-        std::ifstream stream;
-        std::streamoff start;
-    };
+    using file_io_detail::ArchiveInput;
 
     std::size_t readArchive(void* opaque, mz_uint64 offset, void* buffer, std::size_t count)
     {
@@ -98,41 +90,31 @@ std::vector<std::byte> FileIOTool::readBytes(const Path& path)
     return result;
 }
 
-struct ZipArchive::State
+ZipArchive::State::State(const Path& path, std::size_t offset) : path(path), offset(offset)
 {
-    Path path;
-    std::size_t offset;
-    mz_zip_archive zip{};
-    std::unique_ptr<mz_zip_archive, decltype(&mz_zip_reader_end)> reader{nullptr, mz_zip_reader_end};
-    std::vector<std::string> names;
-    std::unordered_map<std::string_view, mz_uint> indices;
+    ArchiveInput input{};
+    openArchive(path, offset, input, zip);
+    reader.reset(&zip);
+    zip.m_pIO_opaque = nullptr;
 
-    State(const Path& path, std::size_t offset) : path(path), offset(offset)
+    const mz_uint count = mz_zip_reader_get_num_files(&zip);
+    names.reserve(count);
+    indices.reserve(count);
+    for (mz_uint i = 0; i < count; ++i)
     {
-        ArchiveInput input{};
-        openArchive(path, offset, input, zip);
-        reader.reset(&zip);
-        zip.m_pIO_opaque = nullptr;
-
-        const mz_uint count = mz_zip_reader_get_num_files(&zip);
-        names.reserve(count);
-        indices.reserve(count);
-        for (mz_uint i = 0; i < count; ++i)
+        const mz_uint size = mz_zip_reader_get_filename(&zip, i, nullptr, 0);
+        if (size > 1)
         {
-            const mz_uint size = mz_zip_reader_get_filename(&zip, i, nullptr, 0);
-            if (size > 1)
+            std::string name(size, '\0');
+            if (mz_zip_reader_get_filename(&zip, i, name.data(), size) == size)
             {
-                std::string name(size, '\0');
-                if (mz_zip_reader_get_filename(&zip, i, name.data(), size) == size)
-                {
-                    name.pop_back();
-                    names.push_back(smove(name));
-                    indices.try_emplace(names.back(), i);
-                }
+                name.pop_back();
+                names.push_back(smove(name));
+                indices.try_emplace(names.back(), i);
             }
         }
     }
-};
+}
 
 ZipArchive::ZipArchive(const Path& path, std::size_t offset) : state(makeUniq<State>(path, offset)) {}
 

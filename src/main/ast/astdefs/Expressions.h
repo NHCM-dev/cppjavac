@@ -245,6 +245,7 @@ namespace javac::ast
     struct ArrayInitializerExpr : Expr
     {
         std::vector<uptr<Expr>> elements; // Element expressions; nested initializers are allowed.
+        bool implicitCreation = false;
     };
 
     // One new-array dimension: [sizeExpr] or [].

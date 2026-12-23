@@ -78,11 +78,7 @@ namespace javac
         std::string simpleName(const NamedDeclaration& node) { return outputName(node.symbol, node.name); }
         std::string simpleName(const Reference& node) { return outputName(node.reference, node.name); }
 
-        struct EnumBody
-        {
-            std::unordered_map<SymbolId, const NewExpr*> constants;
-            std::unordered_set<SymbolId> subclasses;
-        };
+        using source_render_detail::EnumBody;
 
         class Renderer
         {

@@ -4,25 +4,9 @@
 
 namespace javac::semantic
 {
-    struct AssignmentState
-    {
-        bool reachable = true;
-        bool hypothetical = false;
-        std::unordered_set<SymbolId> assigned;
-        std::unordered_set<SymbolId> possiblyAssigned;
-        bool operator==(const AssignmentState&) const = default;
-
-        bool hasFlow() const
-        {
-            return reachable || hypothetical;
-        }
-
-        void completeAbruptly()
-        {
-            reachable = false;
-            hypothetical = false;
-        }
-    };
+    using analyzer_detail::AssignmentState;
+    using analyzer_detail::Branches;
+    using analyzer_detail::JumpTarget;
 
     static AssignmentState merge(AssignmentState left, const AssignmentState& right)
     {
@@ -50,24 +34,6 @@ namespace javac::semantic
         left.possiblyAssigned.insert(right.possiblyAssigned.begin(), right.possiblyAssigned.end());
         return left;
     }
-
-    struct Branches
-    {
-        AssignmentState whenTrue;
-        AssignmentState whenFalse;
-    };
-
-    struct JumpTarget
-    {
-        ustr_view label;
-        bool unlabeledBreak = false;
-        bool loop = false;
-        const ast::LabeledStatement* gotoLabel = nullptr;
-        AssignmentState breaks{.reachable = false};
-        AssignmentState continues{.reachable = false};
-        std::unordered_set<SymbolId> loopDeclarations;
-        std::unordered_map<SymbolId, const ast::Expr*> loopWrites;
-    };
 
     class AssignmentFlow
     {

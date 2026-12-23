@@ -8,11 +8,7 @@
 
 namespace javac::lex
 {
-    struct SymbolSpelling
-    {
-        SymbolType type;
-        std::string_view spelling;
-    };
+    using lexer_detail::SymbolSpelling;
 
     static constexpr SymbolSpelling symbolSpellings[] = {
         {SymbolType::LParen, "("},

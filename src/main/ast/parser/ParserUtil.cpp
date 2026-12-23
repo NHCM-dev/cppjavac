@@ -22,6 +22,18 @@
 
 namespace jcutils
 {
+#ifdef __APPLE__
+    parser_detail::NumericLocale::NumericLocale() : value(newlocale(LC_NUMERIC_MASK, "C", nullptr)) {}
+
+    parser_detail::NumericLocale::~NumericLocale()
+    {
+        if (value)
+        {
+            freelocale(value);
+        }
+    }
+#endif
+
     static bool hasLongSuffix(ustr_view str)
     {
         return str.ends_with(u'l') || str.ends_with(u'L');
@@ -126,19 +138,7 @@ namespace jcutils
 
 #ifdef __APPLE__
         // Apple libc++ may lack floating-point from_chars. Parse with the C locale.
-        struct NumericLocale
-        {
-            locale_t value = newlocale(LC_NUMERIC_MASK, "C", nullptr);
-
-            ~NumericLocale()
-            {
-                if (value)
-                {
-                    freelocale(value);
-                }
-            }
-        };
-        static const NumericLocale locale;
+        static const parser_detail::NumericLocale locale;
         if (!locale.value)
         {
             return std::unexpected(NumberLiteralError::Invalid);

@@ -988,6 +988,7 @@ namespace javac::semantic
             const ast::Expr* expression = ast::unparenthesizedExpr(argument.get());
             const ast::NewExpr* creation = dynamic_cast<const ast::NewExpr*>(expression);
             const bool deferred = dynamic_cast<const ast::CallExpr*>(expression)
+                || dynamic_cast<const ast::ArrayInitializerExpr*>(expression)
                 || dynamic_cast<const ast::ConditionalExpr*>(expression) || (creation && usesDiamond(*creation));
             deferredArguments.push_back(deferred ? expression : nullptr);
             if (deferred || polyArgument(expression))
@@ -1047,20 +1048,7 @@ namespace javac::semantic
             openReceiver = addType(smove(open));
         }
 
-        struct ApplicableMethod
-        {
-            SymbolId symbol;
-            std::vector<TypeId> parameters;
-            std::vector<TypeId> effectiveParameters;
-            TypeId returnType;
-            TypeId receiverType;
-            std::vector<TypeId> thrownTypes;
-            bool defaultedTypeArguments;
-            TypeId openReturn;
-            std::vector<SymbolId> variables;
-            std::vector<InferenceConstraint> bounds;
-            std::vector<bool> projectedArguments;
-        };
+        using analyzer_detail::ApplicableMethod;
         const auto inferCandidate = [&](SymbolId candidate, InvocationPhase phase, TypeId targetReturn,
                                         bool applicability) -> opt<ApplicableMethod>
         {

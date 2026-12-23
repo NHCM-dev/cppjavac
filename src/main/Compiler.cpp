@@ -228,7 +228,7 @@ namespace javac
         try
         {
             ASTTransformer transformer(smove(compileRtData->parserResults), smove(compileRtData->semanticResult),
-                compilerConfig.targetLangLevel);
+                compilerConfig.targetLangLevel, compilerConfig.optimizations);
             auto lowered = transformer.lower();
             stage = "binding";
             if (verbose())

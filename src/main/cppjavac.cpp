@@ -53,6 +53,16 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    if (jcutils::contains(javac::args, "--list-optimizations"))
+    {
+        jcutils::printInfoBy("List of currently supported compiler optimizations");
+        for (const auto& info : javac::listOptimizations())
+        {
+            jcutils::print(info.name);
+        }
+        return 0;
+    }
+
     javac::JavacConfig* parsedConfig = nullptr;
     try
     {

@@ -96,13 +96,7 @@ namespace javac
         protected:
             using Arguments = std::vector<uptr<ast::Expr>>;
 
-            struct Function
-            {
-                SymbolId implementation = SymbolId::Invalid;
-                Arguments captured;
-                uptr<ast::Expr> instance;
-                bool needsInstance = false;
-            };
+            using Function = transformer_detail::Function;
 
             SymbolId owner = SymbolId::Invalid;
             bool staticContext = false;

@@ -204,6 +204,55 @@ def method_opcodes(disassembly, name):
     return " ".join(instructions)
 
 
+def check_implicit_arrays(compiler, javac, env, root):
+    source = root / "ImplicitArrays.java"
+    source.write_text("""public class ImplicitArrays {
+        static int[] initial = {1, 2};
+        static int count;
+        static int[] flat() { return {3, 4}; }
+        static Object[] mixed() { return {"keep", new int[][]{{5}, null}}; }
+        static String choose(Object[] values) { return "Object"; }
+        static String choose(String[] values) { return "String"; }
+        static <T> T first(T[] values) { return values[0]; }
+        static int sum(int... values) { return values[0] + values[1]; }
+        public static void main(String[] args) {
+            int[] a = flat(), b = flat();
+            a[0] = 90;
+            Object[] x = mixed(), y = mixed();
+            ((int[][]) x[1])[0][0] = 90;
+            int[] assigned;
+            assigned = {++count, ++count};
+            System.out.println(a != b && b[0] == 3 && initial[0] == 1);
+            System.out.println(x != y && x[1] != y[1] && ((int[][]) y[1])[0][0] == 5
+                && ((int[][]) y[1])[1] == null && y[0].equals("keep"));
+            System.out.println(sum({assigned[0], assigned[1]}) + ":" + choose({"x"}) + ":" + first({"y"}));
+        }
+    }""", encoding="utf-8")
+    for optimization in ([], ["-opt:array-inline"]):
+        output = root / ("arrays-optimized" if optimization else "arrays")
+        run(compiler, "--compile", "-ex:implicit-new-array", *optimization, "-o", output, source, env=env)
+        actual = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "ImplicitArrays")
+        if actual.splitlines() != ["true", "true", "3:String:y"]:
+            raise AssertionError(f"Unexpected implicit-array results with {optimization}: {actual!r}")
+        dump = run(javac.with_stem("javap"), "-c", "-p", output / "ImplicitArrays.class")
+        if optimization:
+            if "private static final int[] cppjavac-array-" not in dump or ".clone:()Ljava/lang/Object;" not in dump:
+                raise AssertionError("Expected private array templates and defensive copies")
+        elif "cppjavac-array-" in dump or ".clone:()Ljava/lang/Object;" in dump:
+            raise AssertionError("Array templates were generated without enabling the optimization")
+
+    for code, flags, expected in (
+        ("int[] a; a = {1, 2};", ["-opt:array-inline"], "Expected an expression"),
+        ("int a; a = {1, 2};", ["-ex:implicit-new-array"], "array initializer cannot initialize"),
+        ('int[] a; a = {"x"};', ["-ex:implicit-new-array"], "cannot be converted"),
+    ):
+        source.write_text(f"class ImplicitArrays {{ void test() {{ {code} }} }}", encoding="utf-8")
+        rejected = subprocess.run([compiler, "--compile", *flags, "--no-output", source], env=env,
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        if not rejected.returncode or expected not in rejected.stderr:
+            raise AssertionError(f"Expected {expected!r} for {code!r}: {rejected.stderr}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
@@ -243,6 +292,7 @@ def main():
         actual_rows = sorted(re.findall(local_rows, actual_debug, re.M))
         if len(expected_rows) != 3 or actual_rows != expected_rows:
             raise AssertionError(f"Final local debug ranges: expected {expected_rows}, got {actual_rows}")
+        check_implicit_arrays(compiler, javac, env, root)
     print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")
 
 

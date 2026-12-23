@@ -3,6 +3,22 @@
 
 #include "../../semantic/semanticdefs/SymbolicAST.h"
 
+namespace javac::symbolic_render_detail
+{
+    struct Child
+    {
+        std::string label;
+        const symbolic::Node* node;
+    };
+
+    struct NodeDetails
+    {
+        std::string_view name = "Unknown";
+        std::vector<Child> children;
+        std::string properties;
+    };
+}
+
 class SymbolicASTRenderTool
 {
 public:

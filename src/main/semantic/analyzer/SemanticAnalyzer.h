@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 #include <span>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "main/ast/astdefs/Declarations.h"
@@ -115,6 +116,76 @@ namespace javac::semantic
         std::vector<std::pair<const ast::Expr*, ScopeId>> sites;
         bool reassigned = false;
     };
+
+    namespace analyzer_detail
+    {
+        struct AnnotationMetadata
+        {
+            opt<std::vector<ustr>> targets;
+            bool repeatable = false;
+            AnnotationRetention retention = AnnotationRetention::Class;
+            ustr containerDescriptor;
+        };
+
+        struct Remaining
+        {
+            unsigned count;
+            bool named = false;
+        };
+
+        struct ApplicableMethod
+        {
+            SymbolId symbol;
+            std::vector<TypeId> parameters;
+            std::vector<TypeId> effectiveParameters;
+            TypeId returnType;
+            TypeId receiverType;
+            std::vector<TypeId> thrownTypes;
+            bool defaultedTypeArguments;
+            TypeId openReturn;
+            std::vector<SymbolId> variables;
+            std::vector<InferenceConstraint> bounds;
+            std::vector<bool> projectedArguments;
+        };
+
+        struct AssignmentState
+        {
+            bool reachable = true;
+            bool hypothetical = false;
+            std::unordered_set<SymbolId> assigned;
+            std::unordered_set<SymbolId> possiblyAssigned;
+            bool operator==(const AssignmentState&) const = default;
+
+            bool hasFlow() const
+            {
+                return reachable || hypothetical;
+            }
+
+            void completeAbruptly()
+            {
+                reachable = false;
+                hypothetical = false;
+            }
+        };
+
+        struct Branches
+        {
+            AssignmentState whenTrue;
+            AssignmentState whenFalse;
+        };
+
+        struct JumpTarget
+        {
+            ustr_view label;
+            bool unlabeledBreak = false;
+            bool loop = false;
+            const ast::LabeledStatement* gotoLabel = nullptr;
+            AssignmentState breaks{.reachable = false};
+            AssignmentState continues{.reachable = false};
+            std::unordered_set<SymbolId> loopDeclarations;
+            std::unordered_map<SymbolId, const ast::Expr*> loopWrites;
+        };
+    }
 
     class SemanticAnalyzer
     {

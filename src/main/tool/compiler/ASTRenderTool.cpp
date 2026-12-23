@@ -17,23 +17,7 @@ namespace
     using namespace javac;
     using namespace javac::ast;
 
-    struct AstTree
-    {
-        std::string label;
-        std::vector<AstTree> children;
-
-        template<typename T>
-        void add(std::string_view role, const T& value);
-
-        template<typename T>
-        void add(std::string_view role, const uptr<T>& value);
-
-        template<typename T>
-        void add(std::string_view role, const opt<T>& value);
-
-        template<typename T>
-        void add(std::string_view role, const std::vector<T>& values, bool showEmpty = false);
-    };
+    using ast_render_detail::AstTree;
 
     AstTree makeTree(std::string label)
     {
@@ -1200,6 +1184,11 @@ namespace
         }
         return makeTree("Pattern");
     }
+}
+
+namespace javac::ast_render_detail
+{
+    using namespace ast;
 
     template<typename T>
     void AstTree::add(std::string_view role, const T& value)

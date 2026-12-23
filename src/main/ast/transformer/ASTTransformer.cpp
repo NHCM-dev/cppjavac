@@ -33,8 +33,10 @@ namespace javac
     ASTTransformer::ASTTransformer(
             std::map<Path, ast::ParserResult> parserResults,
             semantic::SemanticResult semanticResult,
-            LangLevel targetLevel)
-    : parserResults(smove(parserResults)), semantics(smove(semanticResult)), targetLevel(targetLevel)
+            LangLevel targetLevel,
+            std::set<JavacOptimization> optimizations)
+    : parserResults(smove(parserResults)), semantics(smove(semanticResult)), targetLevel(targetLevel),
+      optimizations(smove(optimizations))
     {
 
     }
@@ -384,6 +386,10 @@ namespace javac
             insertImplicitConstructor(parserResult);
             insertImplicitSuper(parserResult);
             lowerEnums(parserResult);
+            if (optimizations.contains(JavacOptimization::ArrayInline))
+            {
+                inlineArrays(parserResult);
+            }
             insertImplicitVarInit(parserResult);
         }
         lowerDefaultParameters();

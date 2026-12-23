@@ -8,6 +8,7 @@
 #include "DataDef.h"
 #include "def/Extension.h"
 #include "def/JavaDef.h"
+#include "def/Optimization.h"
 #include "def/TextEncoding.h"
 
 namespace javac
@@ -45,6 +46,7 @@ namespace javac
         bool nowarn; // Disable warning
         bool noOutput;
         std::set<JavacExtension> extensions;
+        std::set<JavacOptimization> optimizations;
 
         JavacConfig(
             JavacAction action,
@@ -59,7 +61,8 @@ namespace javac
             bool nowarn,
             bool noOutput,
             std::set<JavacExtension> extensions = {},
-            std::vector<Path> modulePaths = {}
+            std::vector<Path> modulePaths = {},
+            std::set<JavacOptimization> optimizations = {}
         )
         : action(action),
           srcPaths(smove(srcPaths)),
@@ -73,7 +76,8 @@ namespace javac
           verbose(verbose),
           nowarn(nowarn),
           noOutput(noOutput),
-          extensions(smove(extensions))
+          extensions(smove(extensions)),
+          optimizations(smove(optimizations))
         {
         }
 

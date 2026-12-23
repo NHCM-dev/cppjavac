@@ -13,6 +13,16 @@
 
 namespace javac::bc
 {
+    namespace assembler_detail
+    {
+        struct ArrayInstructions
+        {
+            Opcode load;
+            Opcode store;
+            uint8_t primitiveCode; // NEWARRAY atype. Zero denotes a reference component.
+        };
+    }
+
     class InstAssembler
     {
         friend class BCAssembler;

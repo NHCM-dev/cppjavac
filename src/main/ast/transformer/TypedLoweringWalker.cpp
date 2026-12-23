@@ -113,6 +113,24 @@ namespace javac
         return result;
     }
 
+    uptr<ast::Expr> TypedLoweringWalker::constantLiteral(const ConstantValue& constant)
+    {
+        return std::visit([]<class Value>(const Value& value) -> uptr<ast::Expr>
+        {
+            using Literal = std::conditional_t<std::is_same_v<Value, ustr>, ast::StringExpr,
+                std::conditional_t<std::is_same_v<Value, jboolean>, ast::BooleanExpr,
+                std::conditional_t<std::is_same_v<Value, jchar>, ast::CharExpr,
+                std::conditional_t<std::is_same_v<Value, jbyte>, ast::ByteExpr,
+                std::conditional_t<std::is_same_v<Value, jshort>, ast::ShortExpr,
+                std::conditional_t<std::is_same_v<Value, jint>, ast::IntExpr,
+                std::conditional_t<std::is_same_v<Value, jlong>, ast::LongExpr,
+                std::conditional_t<std::is_same_v<Value, jfloat>, ast::FloatExpr, ast::DoubleExpr>>>>>>>>;
+            auto literal = makeUniq<Literal>();
+            literal->value = value;
+            return literal;
+        }, constant);
+    }
+
     void TypedLoweringWalker::discardAnnotations(const std::vector<ast::Annotation>& annotations)
     {
         for (const auto& annotation : annotations)
@@ -186,6 +204,15 @@ namespace javac
         {
             for (const auto& element : initializer->elements)
                 discardConstant(element.get());
+        } else if (const auto* array = dynamic_cast<const ast::NewArrayExpr*>(value))
+        {
+            discardType(array->elementType);
+            for (const auto& dimension : array->dimensions)
+            {
+                discardAnnotations(dimension.annotations);
+                discardConstant(dimension.sizeExpr.get());
+            }
+            discardConstant(array->initializer.get());
         }
         semantics.expressions.erase(value);
         semantics.references.erase(value);

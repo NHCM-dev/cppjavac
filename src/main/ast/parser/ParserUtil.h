@@ -11,8 +11,25 @@
 #include "../astdefs/ASTDef.h"
 #include "main/core/def/JavaDef.h"
 
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
+
 namespace jcutils
 {
+#ifdef __APPLE__
+    namespace parser_detail
+    {
+        struct NumericLocale
+        {
+            locale_t value;
+
+            NumericLocale();
+            ~NumericLocale();
+        };
+    }
+#endif
+
     enum class NumberLiteralError
     {
         Invalid,

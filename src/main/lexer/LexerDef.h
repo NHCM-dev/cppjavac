@@ -117,6 +117,15 @@ namespace javac::lex
         Arrow,                     // ->
     };
 
+    namespace lexer_detail
+    {
+        struct SymbolSpelling
+        {
+            SymbolType type;
+            std::string_view spelling;
+        };
+    }
+
     [[nodiscard]] std::string_view symbolSpelling(SymbolType symbol);
 
     // The entire spelling must match one symbol.

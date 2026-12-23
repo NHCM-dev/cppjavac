@@ -32,11 +32,7 @@ namespace jcutils
             return {offset, line, offset - start + 1};
         }
 
-        struct DisplayLine
-        {
-            ustr text;
-            std::vector<std::size_t> columns{0};
-        };
+        using diagnostic_detail::DisplayLine;
 
         DisplayLine expandLine(ustr_view line)
         {

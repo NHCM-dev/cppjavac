@@ -19,6 +19,20 @@
 
 namespace javac::ast
 {
+    namespace parser_detail
+    {
+        struct RestoreCastLambda
+        {
+            bool& flag;
+            bool previous;
+
+            ~RestoreCastLambda()
+            {
+                flag = previous;
+            }
+        };
+    }
+
     struct ParserResult
     {
         CompilationUnit compilationUnit;

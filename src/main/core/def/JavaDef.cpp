@@ -381,20 +381,8 @@ namespace javac
         return hasValidAsciiIdentifierCharacters(name, allowNumericStart);
     }
 
-    enum class IdentifierCharacter
-    {
-        Invalid,
-        Start,
-        Part,
-        Digit
-    };
-
-    struct IdentifierRange
-    {
-        char32_t first;
-        char32_t last;
-        IdentifierCharacter kind;
-    };
+    using java_def_detail::IdentifierCharacter;
+    using java_def_detail::IdentifierRange;
 
     static IdentifierCharacter getIdentifierCharacter(char32_t codePoint)
     {

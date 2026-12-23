@@ -7,12 +7,22 @@
 
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "main/core/DataDef.h"
 #include "main/core/def/UnicodeString.h"
 
 namespace jcutils
 {
+    namespace diagnostic_detail
+    {
+        struct DisplayLine
+        {
+            ustr text;
+            std::vector<std::size_t> columns{0};
+        };
+    }
+
     enum class DiagnosticSeverity
     {
         Error,

@@ -433,14 +433,19 @@ namespace javac::semantic
         {
             return analyzeMethodReference(*reference, target, sourceUnitId, scopeId);
         }
-        if (const auto* array = dynamic_cast<const ast::ArrayInitializerExpr*>(input);
-            array && target != TypeId::Invalid)
+        if (const auto* array = dynamic_cast<const ast::ArrayInitializerExpr*>(input))
         {
-            if (const ArrayType* type = std::get_if<ArrayType>(&queryType(target)))
+            if (target == TypeId::Invalid)
             {
+                noticeError(SemanticErrorKind::InvalidInitializer, sourceUnitId, input->range);
+                return TypeId::Invalid;
+            }
+            if (const ArrayType* type = std::get_if<ArrayType>(&queryType(target)); type && isReifiable(target))
+            {
+                const auto component = type->component;
                 for (const uptr<ast::Expr>& element : array->elements)
                 {
-                    analyzeInitializer(element.get(), type->component, sourceUnitId, scopeId);
+                    analyzeInitializer(element.get(), component, sourceUnitId, scopeId);
                 }
                 result.expressions[input].type = target;
                 return target;
@@ -1409,6 +1414,8 @@ namespace javac::semantic
     TypeId SemanticAnalyzer::resolveExpressionType(const ast::Expr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
                                                    TypeId expected, bool assignmentTarget)
     {
+        if (dynamic_cast<const ast::ArrayInitializerExpr*>(&input))
+            return analyzeInitializer(&input, expected, sourceUnitId, scopeId);
         const auto operandType = [&](TypeId id) -> opt<PrimitiveType>
         {
             const TypeRecord& record = queryType(id);

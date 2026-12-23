@@ -45,18 +45,7 @@ namespace
         }, constant);
     }
 
-    struct Child
-    {
-        std::string label;
-        const Node* node;
-    };
-
-    struct NodeDetails
-    {
-        std::string_view name = "Unknown";
-        std::vector<Child> children;
-        std::string properties;
-    };
+    using symbolic_render_detail::NodeDetails;
 
     template<class T>
     void describeValue(NodeDetails& details, std::string_view label, const T& value)

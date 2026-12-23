@@ -888,7 +888,10 @@ namespace javac::semantic
         reportErrors();
         if (result.errors.empty())
         {
-            if (!result.functionalTargets.empty())
+            if (!result.functionalTargets.empty() || std::ranges::any_of(result.expressions, [](const auto& entry)
+            {
+                return dynamic_cast<const ast::ArrayInitializerExpr*>(entry.first) != nullptr;
+            }))
             {
                 const auto object = resolveTypeSymbol(JAVA_LANG_OBJECT, SourceUnitId::Invalid);
                 if (object != SymbolId::Invalid)

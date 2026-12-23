@@ -31,6 +31,7 @@ namespace javac
             // {AllowTryExpressions, "try-expressions"},
             // {AllowTryWithResourcesExpressions, "try-with-resources-expressions"},
             // {AllowUncheckedThrows, "unchecked-throws"},
+            {AllowImplicitNewArray, "implicit-new-array"},
             // {AllowExpressionBodiedMethods, "expression-bodied-methods"},
             // {AllowNullCoalescing, "null-coalescing"},
             // {AllowNullCoalescingAssignment, "null-coalescing-assignment"},

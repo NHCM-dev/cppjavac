@@ -13,12 +13,7 @@ namespace javac::bc
 {
     namespace
     {
-        struct ArrayInstructions
-        {
-            Opcode load;
-            Opcode store;
-            uint8_t primitiveCode; // NEWARRAY atype. Zero denotes a reference component.
-        };
+        using assembler_detail::ArrayInstructions;
 
         ArrayInstructions arrayInstructions(const semantic::TypeRecord& component)
         {

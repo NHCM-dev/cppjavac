@@ -40,6 +40,7 @@ enum class JavacExtension : std::uint8_t
     AllowUncheckedThrows,               // Skip checked-exception validation for an explicitly marked declaration.
 
     // Expressions and literals.
+    AllowImplicitNewArray,              // Initialize array with only brace list and without assigning type
     AllowExpressionBodiedMethods,       // Lower a single expression to a return or expression statement.
     AllowNullCoalescing,                // Evaluate the left operand once and the fallback only when null.
     AllowNullCoalescingAssignment,      // Evaluate the assignment target once and write only when its value is null.

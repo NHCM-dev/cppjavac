@@ -38,7 +38,8 @@ namespace javac
             throw std::invalid_argument("No arguments given");
         }
         if (jcutils::contains(args, "-h") || jcutils::contains(args, "--help")
-            || jcutils::contains(args, "--version") || jcutils::contains(args, "--list-extensions"))
+            || jcutils::contains(args, "--version") || jcutils::contains(args, "--list-extensions")
+            || jcutils::contains(args, "--list-optimizations"))
         {
             return nullptr;
         }
@@ -62,6 +63,7 @@ namespace javac
         bool nowarn = false;
         bool noOutput = false;
         std::set<JavacExtension> extensions;
+        std::set<JavacOptimization> optimizations;
 
         for (std::size_t i = 0; i < args.size(); ++i)
         {
@@ -106,6 +108,11 @@ namespace javac
             if (arg.starts_with("-ex:") || arg.starts_with("--extension:"))
             {
                 extensions.merge(parseExtensions(std::string_view(arg).substr(arg.find(':') + 1)));
+                continue;
+            }
+            if (arg.starts_with("-opt:") || arg.starts_with("--optimization:"))
+            {
+                optimizations.merge(parseOptimizations(std::string_view(arg).substr(arg.find(':') + 1)));
                 continue;
             }
             if (argIs("-s", "--source-path"))
@@ -280,7 +287,8 @@ namespace javac
         }
 
         return new JavacConfig(*action, srcPaths, outputDir, classPaths, encoding, debugs,
-            sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, smove(extensions), smove(modulePaths));
+            sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, smove(extensions), smove(modulePaths),
+            smove(optimizations));
     }
 
     std::set<DebugInfo> ConfigParser::parseDebugInfo(std::string_view value)

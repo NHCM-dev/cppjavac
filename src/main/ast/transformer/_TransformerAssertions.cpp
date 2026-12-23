@@ -16,13 +16,7 @@ namespace javac
     protected:
         using SymbolId = semantic::SymbolId;
 
-        struct Owner
-        {
-            SymbolId type;
-            SymbolId topLevel;
-            SymbolId disabled = SymbolId::Invalid;
-            uptr<ast::FieldDecl> field;
-        };
+        using Owner = transformer_detail::Owner;
 
         Owner* owner = nullptr;
 

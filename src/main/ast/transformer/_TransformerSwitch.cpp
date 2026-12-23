@@ -16,11 +16,7 @@ namespace javac
         using ScopeId = semantic::ScopeId;
         using SymbolId = semantic::SymbolId;
 
-        struct Match
-        {
-            ustr value;
-            jint branch;
-        };
+        using Match = transformer_detail::Match;
 
         void rewriteStatement(uptr<ast::Statement>& node) override;
         void lowerTextSwitch(uptr<ast::Statement>& node, ast::SwitchStatement& selection, bool enumeration);

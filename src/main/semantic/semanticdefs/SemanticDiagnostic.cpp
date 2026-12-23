@@ -323,7 +323,8 @@ namespace javac::semantic
             case InvalidEnclosingQualifier:
                 return formatDiagnostic("{} cannot be instantiated with an enclosing instance", {type(0)});
             case InvalidInitializer:
-                return formatDiagnostic("array initializer cannot initialize a variable of type {}", {type(0)});
+                return involvedTypes.empty() ? "array initializer requires an array target type"
+                    : formatDiagnostic("array initializer cannot initialize a value of type {}", {type(0)});
             case InitializerCannotComplete:
                 return "initializer must be able to complete normally";
             case UnreachableStatement:

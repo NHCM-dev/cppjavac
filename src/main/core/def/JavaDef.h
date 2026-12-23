@@ -19,6 +19,24 @@
 
 namespace javac
 {
+    namespace java_def_detail
+    {
+        enum class IdentifierCharacter
+        {
+            Invalid,
+            Start,
+            Part,
+            Digit
+        };
+
+        struct IdentifierRange
+        {
+            char32_t first;
+            char32_t last;
+            IdentifierCharacter kind;
+        };
+    }
+
     using jbyte    = std::int8_t;
     using jshort   = std::int16_t;
     using jchar    = char16_t;

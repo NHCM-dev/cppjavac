@@ -588,7 +588,13 @@ namespace javac::ast
     {
         const auto start = tokenPointer;
         uptr<Expr> value;
-        if (startsNewExpression())
+        if (checkSymbol(SymbolType::LBrace) && extensionEnabled(JavacExtension::AllowImplicitNewArray))
+        {
+            auto array = parseArrayInitializerExpr();
+            array->implicitCreation = true;
+            value = smove(array);
+        }
+        else if (startsNewExpression())
         {
             const bool classCreation = lookAhead([this]
             {
@@ -813,16 +819,7 @@ namespace javac::ast
     uptr<Expr> Parser::parseConditionalOperand(bool allowLambda)
     {
         // An arrow after a case value or guard ends the switch label.
-        struct RestoreCastLambda
-        {
-            bool& flag;
-            bool previous;
-
-            ~RestoreCastLambda()
-            {
-                flag = previous;
-            }
-        } restore{allowCastLambda, std::exchange(allowCastLambda, allowLambda)};
+        parser_detail::RestoreCastLambda restore{allowCastLambda, std::exchange(allowCastLambda, allowLambda)};
 
         uptr<Expr> condition = parseBinaryExpr();
         if (checkSymbol(SymbolType::Question))

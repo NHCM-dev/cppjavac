@@ -209,25 +209,9 @@ namespace javac
             void lower(std::map<Path, ast::ParserResult>& results);
 
         private:
-            struct Capture
-            {
-                SymbolId variable;
-                SymbolId field = SymbolId::Invalid;
-            };
-
-            struct Class
-            {
-                ast::ClassDecl* node;
-                SymbolId outer;
-                SymbolId outerField = SymbolId::Invalid;
-                std::vector<Capture> captures;
-            };
-
-            struct Constructor
-            {
-                SymbolId outer = SymbolId::Invalid;
-                std::vector<SymbolId> captures;
-            };
+            using Capture = transformer_detail::Capture;
+            using Class = transformer_detail::Class;
+            using Constructor = transformer_detail::Constructor;
 
             std::map<SymbolId, Class> classes;
             std::map<SymbolId, Constructor> constructors;

@@ -57,7 +57,8 @@ Options:
 
     -ex, --extension:{<name[,name...]>:all}
                                    Enable compiler extensions
-
+    -opt, --optimization:{<name[,name...]>:all}
+                                   Enable compiler optimizations (off by default)
 
     -s, --source-path <paths>      Add source paths
     -o, --output-path <path>       Set the output directory
@@ -77,6 +78,7 @@ Options:
     -v, --verbose                  Print debug information while compiling
 
     --list-extensions              List available compiler extensions
+    --list-optimizations           List available compiler optimizations
     --no-output                    Disable writing results to files as output
 
     --source <language level>      Set the source language level

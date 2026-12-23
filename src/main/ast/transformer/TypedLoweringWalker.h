@@ -33,6 +33,7 @@ namespace javac
         uptr<ast::VariableDecl> moveVariableDecl(ast::VariableDecl& source);
         uptr<ast::NameExpr> local(semantic::SymbolId symbol);
         uptr<ast::CallExpr> call(semantic::InvocationInfo invocation, uptr<ast::Expr> receiver, TypeId resultType);
+        static uptr<ast::Expr> constantLiteral(const ConstantValue& constant);
 
         void discardConstant(const ast::Expr* value);
         void discardType(const ast::TypeNode& type);
