@@ -23,6 +23,11 @@ Run the semantic regression suite with Python 3 and a JDK that supports
 python tests/semantic_smoke.py <cppjavac-executable> <jdk-javac-executable> --jobs 4
 ```
 
+Use `javac --compile --release 8 Example.java` or `--release 9` to select
+the source language, class-file target, and platform APIs together. Use a
+JDK whose `lib/ct.sym` includes the requested release, or a JDK of that
+release. `--release` cannot be combined with `--source` or `--target`.
+
 ## Build
 
 Requirements:

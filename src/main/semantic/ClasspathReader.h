@@ -35,17 +35,22 @@ namespace javac::semantic
         opt<Path> runtime;
         opt<RuntimeImage> runtimeImage;
         std::map<Path, ustr> imageModules;
+        opt<Path> signatureArchive;
+        std::map<Path, std::map<std::string, std::string, std::less<>>> platformSignatures;
         std::map<std::pair<Path, ustr>, uptr<LocatedClassFile>> classFiles;
         std::set<std::pair<Path, ustr>> missingClasses;
 
         static opt<Path> runtimeArchive(const Path& home);
         static opt<Path> findRuntimeArchive();
+        bool loadPlatformSignatures(const Path& archive);
+        opt<ByteArray> readPlatformSignature(const Path& container, const std::string& name);
         void appendClasspath(const Path& path);
         ZipArchive& archiveReader(const Path& archive);
         bool isMultiRelease(const Path& archive);
     public:
 
-        ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths = {}, unsigned release = 8);
+        ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths = {},
+                        unsigned release = 8, bool useReleasePlatform = false);
         [[nodiscard]] const std::map<ustr, Path>& automaticModulePaths() const { return automaticModules; }
         std::vector<ustr> runtimeModuleNames() const;
         opt<Path> addRuntimeModule(ustr_view name);

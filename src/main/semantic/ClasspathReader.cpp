@@ -85,11 +85,107 @@ namespace javac::semantic
         return std::nullopt;
     }
 
+    bool ClasspathReader::loadPlatformSignatures(const Path& archive)
+    {
+        if (!fs::is_regular_file(archive.fsPath()))
+        {
+            return false;
+        }
+        const auto& entries = archiveReader(archive).entries();
+        const char version = static_cast<char>('0' + release);
+        const auto selected = [version](std::string_view entry)
+        {
+            return entry.substr(0, entry.find('/')).find(version) != std::string_view::npos;
+        };
+        // Early JDKs stored pre-module signatures directly under the release section.
+        const bool flatLayout = release == 8 && std::ranges::any_of(entries, [&](const std::string& entry)
+        {
+            return selected(entry) && entry.substr(entry.find('/') + 1) == "java/lang/Object.sig";
+        });
+        const Path base = release == 8 ? archive : archive / Path("java.base");
+        for (const std::string& entry : entries)
+        {
+            if (!entry.ends_with(".sig") || !selected(entry))
+            {
+                continue;
+            }
+            const auto sectionEnd = entry.find('/');
+            if (sectionEnd == std::string::npos)
+            {
+                continue;
+            }
+            std::string_view name(entry);
+            name.remove_prefix(sectionEnd + 1);
+            Path container = archive;
+            if (!flatLayout)
+            {
+                const auto moduleEnd = name.find('/');
+                if (moduleEnd == std::string_view::npos)
+                {
+                    continue;
+                }
+                if (release >= 9)
+                {
+                    container = archive / Path(name.substr(0, moduleEnd));
+                }
+                name.remove_prefix(moduleEnd + 1);
+            }
+            platformSignatures[container].try_emplace(std::string(name), entry);
+        }
+        const auto found = platformSignatures.find(base);
+        if (found == platformSignatures.end() || !found->second.contains("java/lang/Object.sig")
+            || (release >= 9 && !found->second.contains("module-info.sig")))
+        {
+            platformSignatures.clear();
+            return false;
+        }
+        signatureArchive = archive;
+        if (release == 8)
+        {
+            classpaths.insert(classpaths.begin(), archive);
+        }
+        return true;
+    }
+
+    opt<ByteArray> ClasspathReader::readPlatformSignature(const Path& container, const std::string& name)
+    {
+        const auto& signatures = platformSignatures.at(container);
+        if (const auto entry = signatures.find(name); entry != signatures.end())
+        {
+            return archiveReader(*signatureArchive).readEntry(entry->second);
+        }
+        return std::nullopt;
+    }
+
     ClasspathReader::ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths,
-                                     unsigned release)
+                                     unsigned release, bool useReleasePlatform)
     : classpaths(classpaths), release(release), runtime(findRuntimeArchive())
     {
-        if (runtime)
+        if (useReleasePlatform)
+        {
+            if (!runtime)
+            {
+                throw std::runtime_error("Could not locate a JDK for --release " + std::to_string(release));
+            }
+            Path home = runtime->parent_path().parent_path();
+            if (home.filename() == "jre")
+            {
+                home = home.parent_path();
+            }
+            if (!loadPlatformSignatures(home / Path("lib/ct.sym")))
+            {
+                const Path metadata = home / Path("release");
+                const std::regex version("(^|\n)JAVA_VERSION=\""
+                    + std::string(release == 8 ? "(1\\.)?" : "") + std::to_string(release) + "([.\x22+-])");
+                if (!fs::is_regular_file(metadata.fsPath())
+                    || !std::regex_search(FileIOTool::readUtf8(metadata), version))
+                {
+                    throw std::runtime_error("JDK at " + home.string() + " has no platform signatures for --release "
+                        + std::to_string(release));
+                }
+            }
+        }
+        if (runtime && !signatureArchive)
         {
             if (runtime->filename() == "modules")
             {
@@ -183,6 +279,21 @@ namespace javac::semantic
 
     std::vector<ustr> ClasspathReader::runtimeModuleNames() const
     {
+        if (signatureArchive)
+        {
+            std::vector<ustr> names;
+            if (release >= 9)
+            {
+                for (const auto& [path, signatures] : platformSignatures)
+                {
+                    if (signatures.contains("module-info.sig"))
+                    {
+                        names.push_back(path.filename().u16string());
+                    }
+                }
+            }
+            return names;
+        }
         if (runtimeImage)
             return runtimeImage->moduleNames();
 
@@ -204,6 +315,17 @@ namespace javac::semantic
         if (!runtime || name.find_first_of(u"/\\:") != ustr_view::npos)
         {
             return std::nullopt;
+        }
+        if (signatureArchive)
+        {
+            const Path archive = *signatureArchive / Path(fs::path(name));
+            const auto found = platformSignatures.find(archive);
+            if (found == platformSignatures.end() || !found->second.contains("module-info.sig"))
+            {
+                return std::nullopt;
+            }
+            appendClasspath(archive);
+            return archive;
         }
         if (runtimeImage)
         {
@@ -319,6 +441,14 @@ namespace javac::semantic
 
     opt<bc::ClassFile> ClasspathReader::readModule(const Path& archive)
     {
+        if (platformSignatures.contains(archive))
+        {
+            if (const auto bytes = readPlatformSignature(archive, "module-info.sig"))
+            {
+                return bc::ClassFileReader(*bytes).read();
+            }
+            return std::nullopt;
+        }
         if (const auto image = imageModules.find(archive); image != imageModules.end())
         {
             if (const auto bytes = runtimeImage->readClass(image->second, "module-info.class"))
@@ -379,7 +509,17 @@ namespace javac::semantic
                 packages.emplace(name.substr(0, slash));
             }
         };
-        if (fs::is_directory(archive.fsPath()))
+        if (const auto platform = platformSignatures.find(archive); platform != platformSignatures.end())
+        {
+            for (const auto& [name, entry] : platform->second)
+            {
+                if (const auto slash = name.rfind('/'); slash != std::string::npos)
+                {
+                    packages.emplace(EncodingTool::utf8ToUtf16(name.substr(0, slash)));
+                }
+            }
+        }
+        else if (fs::is_directory(archive.fsPath()))
         {
             for (const fs::directory_entry& entry : fs::recursive_directory_iterator(archive.fsPath()))
             {
@@ -453,6 +593,18 @@ namespace javac::semantic
         {
             if (!preferred.empty() && path != preferred)
             {
+                continue;
+            }
+            if (const auto platform = platformSignatures.find(path); platform != platformSignatures.end())
+            {
+                const std::string name = entryName.substr(0, entryName.size() - 6) + ".sig";
+                if (const auto entry = platform->second.find(name); entry != platform->second.end())
+                {
+                    if (const auto bytes = archiveReader(*signatureArchive).readEntry(entry->second))
+                    {
+                        return read(*signatureArchive, path, *bytes, entry->second);
+                    }
+                }
                 continue;
             }
             if (const auto image = imageModules.find(path); image != imageModules.end())

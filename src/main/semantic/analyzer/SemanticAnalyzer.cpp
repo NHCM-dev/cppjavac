@@ -13,9 +13,11 @@ namespace javac::semantic
 {
     SemanticAnalyzer::SemanticAnalyzer(
         const std::map<Path, ast::ParserResult>& parserResults,
-        const std::vector<Path>& classPaths, const std::vector<Path>& modulePaths, LangLevel sourceLevel
+        const std::vector<Path>& classPaths, const std::vector<Path>& modulePaths, LangLevel sourceLevel,
+        bool useReleasePlatform
     )
-    : parserResults(parserResults), classpathReader(classPaths, modulePaths, static_cast<unsigned>(sourceLevel)),
+    : parserResults(parserResults),
+      classpathReader(classPaths, modulePaths, static_cast<unsigned>(sourceLevel), useReleasePlatform),
       sourceLevel(sourceLevel)
     {
     }

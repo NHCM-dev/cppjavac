@@ -9,6 +9,24 @@
 
 namespace javac
 {
+    static LangLevel parseLanguageLevel(const std::string& value)
+    {
+        int level;
+        try
+        {
+            level = jcutils::parseInt(value);
+        }
+        catch (const std::invalid_argument&)
+        {
+            throw std::invalid_argument("Cannot parse \"" + value + "\" as integer language level");
+        }
+        if (const auto supported = parseLangLevel(level))
+        {
+            return *supported;
+        }
+        throw std::invalid_argument("Language level \"" + value + "\" is not supported");
+    }
+
     static void appendPaths(std::vector<Path>& destination, std::string_view paths)
     {
         #ifdef _WIN32
@@ -48,6 +66,7 @@ namespace javac
         bool genDebugGiven = false;
         bool sourceLangGiven = false;
         bool targetLangGiven = false;
+        bool releaseGiven = false;
         bool encodingGiven = false;
 
         opt<JavacAction> action;
@@ -202,6 +221,22 @@ namespace javac
                 continue;
             }
 
+            if (argIs("--release"))
+            {
+                if (releaseGiven)
+                {
+                    throw std::invalid_argument("Duplicate --release option");
+                }
+                if (!hasNextArg)
+                {
+                    throw std::invalid_argument("No language level given for --release");
+                }
+                sourceLangLevel = targetLangLevel = parseLanguageLevel(*nextArg);
+                releaseGiven = true;
+                ++i;
+                continue;
+            }
+
             if (argIs("--source"))
             {
                 if (sourceLangGiven)
@@ -212,20 +247,7 @@ namespace javac
                 {
                     throw std::invalid_argument("No source language level given");
                 }
-                int langLevel;
-                try
-                {
-                    langLevel = jcutils::parseInt(*nextArg);
-                } catch (const std::invalid_argument& e)
-                {
-                    throw std::invalid_argument("Cannot parse \"" + *nextArg + "\" as integer language level");
-                }
-                opt<LangLevel> parsedLangLevel = parseLangLevel(langLevel);
-                if (!parsedLangLevel)
-                {
-                    throw std::invalid_argument("Language level \"" + *nextArg + "\" is not supported");
-                }
-                sourceLangLevel = parsedLangLevel.value();
+                sourceLangLevel = parseLanguageLevel(*nextArg);
                 sourceLangGiven = true;
                 i++;
                 continue;
@@ -241,20 +263,7 @@ namespace javac
                 {
                     throw std::invalid_argument("No target language level given");
                 }
-                int langLevel;
-                try
-                {
-                    langLevel = jcutils::parseInt(*nextArg);
-                } catch (const std::invalid_argument& e)
-                {
-                    throw std::invalid_argument("Cannot parse \"" + *nextArg + "\" as integer language level");
-                }
-                opt<LangLevel> parsedLangLevel = parseLangLevel(langLevel);
-                if (!parsedLangLevel)
-                {
-                    throw std::invalid_argument("Language level \"" + *nextArg + "\" is not supported");
-                }
-                targetLangLevel = parsedLangLevel.value();
+                targetLangLevel = parseLanguageLevel(*nextArg);
                 targetLangGiven = true;
                 i++;
                 continue;
@@ -291,6 +300,10 @@ namespace javac
             srcPaths.push_back(parsePath);
         }
 
+        if (releaseGiven && (sourceLangGiven || targetLangGiven))
+        {
+            throw std::invalid_argument("--release cannot be combined with --source or --target");
+        }
         if (!action)
         {
             throw std::invalid_argument("Action is missing");
@@ -298,7 +311,7 @@ namespace javac
 
         return new JavacConfig(*action, srcPaths, outputDir, classPaths, encoding, debugs,
             sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, smove(extensions), smove(modulePaths),
-            smove(optimizations));
+            smove(optimizations), releaseGiven);
     }
 
     std::set<DebugInfo> ConfigParser::parseDebugInfo(std::string_view value)

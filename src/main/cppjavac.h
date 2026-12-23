@@ -84,6 +84,7 @@ Options:
     --no-output                    Disable writing results to files as output
 
     --source <language level>      Set the source language level
+    --release <8|9>                Set source, target, and JDK API level
     --target <language level>      Set the target class file level
     --encoding <encode>            Set the source file encoding
     --nowarn                       Suppress compiler warnings

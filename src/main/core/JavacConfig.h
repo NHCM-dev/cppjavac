@@ -41,6 +41,7 @@ namespace javac
 
         LangLevel sourceLangLevel; // Input source file language level capability
         LangLevel targetLangLevel; // Output class file language level capability
+        bool useReleasePlatform;
 
         bool verbose; // Print debug information during compile or no
         bool nowarn; // Disable warning
@@ -62,7 +63,8 @@ namespace javac
             bool noOutput,
             std::set<JavacExtension> extensions = DefaultExtension,
             std::vector<Path> modulePaths = {},
-            std::set<JavacOptimization> optimizations = DefaultOptimization
+            std::set<JavacOptimization> optimizations = DefaultOptimization,
+            bool useReleasePlatform = false
         )
         : action(action),
           srcPaths(smove(srcPaths)),
@@ -73,6 +75,7 @@ namespace javac
           debugs(smove(debugs)),
           sourceLangLevel(sourceLangLevel),
           targetLangLevel(targetLangLevel),
+          useReleasePlatform(useReleasePlatform),
           verbose(verbose),
           nowarn(nowarn),
           noOutput(noOutput),

@@ -2317,6 +2317,44 @@ def run(executable, *args, env=None):
     )
 
 
+def check_release(compiler, javac, env):
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = root / "ReleaseApi.java"
+        for name, level, expression, major in (
+            ("release-8-rejects-list-of", "8", "java.util.List.of(1)", None),
+            ("release-8-accepts-arrays-as-list", "8", "java.util.Arrays.asList(1)", 52),
+            ("release-9-accepts-list-of", "9", "java.util.List.of(1)", 53),
+        ):
+            source.write_text(
+                f"class ReleaseApi {{ static Object values() {{ return {expression}; }} }}", encoding="utf-8")
+            output_dir = root / name
+            actual = run(compiler, "--compile", "--release", level, "-o", output_dir, source, env=env)
+            reference_dir = root / f"{name}-reference"
+            reference = run(javac, "-Xlint:-options", "--release", level, "-d", reference_dir, source)
+            class_file = output_dir / "ReleaseApi.class"
+            output = actual.stdout + actual.stderr
+            if major is None:
+                passed = (actual.returncode != 0 and reference.returncode != 0
+                          and not class_file.exists() and "no applicable overload" in output)
+            else:
+                passed = (actual.returncode == reference.returncode == 0 and class_file.is_file()
+                          and int.from_bytes(class_file.read_bytes()[6:8], "big") == major)
+            yield name, None if passed else (name, output, reference.stdout + reference.stderr)
+
+        descriptor = root / "module-info.java"
+        descriptor.write_text("module release.test { requires java.sql; }", encoding="utf-8")
+        source.write_text("package example; class ReleaseApi { java.sql.Connection value; }", encoding="utf-8")
+        output_dir = root / "release-module"
+        actual = run(compiler, "--compile", "--release", "9", "-o", output_dir, descriptor, source, env=env)
+        reference = run(javac, "--release", "9", "-d", root / "module-reference", descriptor, source)
+        passed = (actual.returncode == reference.returncode == 0
+                  and (output_dir / "module-info.class").is_file()
+                  and (output_dir / "example" / "ReleaseApi.class").is_file())
+        name = "release-9-resolves-platform-module"
+        yield name, None if passed else (name, actual.stdout + actual.stderr, reference.stdout + reference.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
@@ -2347,6 +2385,12 @@ def main():
         return name, None
 
     failures = []
+    release_cases = list(check_release(compiler, javac, env))
+    for name, failure in release_cases:
+        if failure:
+            failures.append(failure)
+        print(f"{'FAIL' if failure else 'PASS'} {name}")
+
     with ThreadPoolExecutor(max_workers=options.jobs) as executor:
         for name, failure in executor.map(check, CASES):
             if failure:
@@ -3071,7 +3115,7 @@ import java.lang.annotation.*;
 
     for name, output, reference in failures:
         print(f"\n{name}\ncppjavac:\n{output}\nreference:\n{reference}")
-    total = (len(CASES) + 10 + len(extension_cases) + len(public_type_cases)
+    total = (len(CASES) + 10 + len(release_cases) + len(extension_cases) + len(public_type_cases)
              + len(default_parameter_cases) + len(goto_cases)
              + len(recovery_actions) + len(access_cases) + len(module_cases)
              + len(service_cases) + len(path_cases) + len(jar_cases))

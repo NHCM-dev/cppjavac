@@ -208,7 +208,7 @@ namespace javac
                 compileRtData->parserResults,
                 compilerConfig.classPaths,
                 compilerConfig.modulePaths,
-                compilerConfig.sourceLangLevel);
+                compilerConfig.sourceLangLevel, compilerConfig.useReleasePlatform);
             compileRtData->semanticResult = analyzer.analyze(&errorCallback);
         }
         catch (const std::exception& error)
