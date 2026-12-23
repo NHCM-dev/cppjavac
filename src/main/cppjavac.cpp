@@ -48,7 +48,8 @@ int main(int argc, char** argv)
         jcutils::printInfoBy("List of currently supported compiler extensions");
         for (const auto& info : javac::listExtensions())
         {
-            jcutils::print(info.name);
+            jcutils::print(std::string(info.name)
+                + (javac::DefaultExtension.contains(info.extension) ? " (enabled by default)" : ""));
         }
         return 0;
     }
@@ -58,7 +59,8 @@ int main(int argc, char** argv)
         jcutils::printInfoBy("List of currently supported compiler optimizations");
         for (const auto& info : javac::listOptimizations())
         {
-            jcutils::print(info.name);
+            jcutils::print(std::string(info.name)
+                + (javac::DefaultOptimization.contains(info.optimization) ? " (enabled by default)" : ""));
         }
         return 0;
     }

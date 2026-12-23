@@ -68,6 +68,8 @@ enum class JavacExtension : std::uint8_t
 
 namespace javac
 {
+    extern const std::set<JavacExtension> DefaultExtension;
+
     struct ExtensionInfo
     {
         JavacExtension extension;

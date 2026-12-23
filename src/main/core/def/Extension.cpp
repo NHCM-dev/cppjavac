@@ -9,6 +9,17 @@
 
 namespace javac
 {
+    // Add extensions here to enable them by default.
+    const std::set<JavacExtension> DefaultExtension = {
+        JavacExtension::AllowKeywordIdentifiers,
+        JavacExtension::AllowNumericStartIdentifiers,
+        JavacExtension::AllowImplicitNewArray,
+        JavacExtension::AllowDefaultParameters,
+        JavacExtension::AllowGoto,
+        JavacExtension::AllowPublicClassNameMismatch,
+        JavacExtension::AllowMultiplePublicClasses,
+    };
+
     std::span<const ExtensionInfo> listExtensions()
     {
         using enum JavacExtension;

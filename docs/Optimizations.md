@@ -5,9 +5,9 @@ The definitions is at [Optimization.h](../src/main/core/def/Optimization.h).
 To list all the optimizations available for the compiler, use `javac --list-optimizations`. To enable any optimization, use `javac -opt:<optimization>`.
 
 ## Constant array inline
-
-Optimization `ArrayInline`\
-CLI arguments `-opt:array-inline`, `--optimization:array-inline`\
+Default: **ON**  
+Optimization: `ArrayInline`  
+CLI arguments: `-opt:array-inline`
 
 This optimization will inline array initializations with only constant value into static final fields into the class where the array is referenced. The original initialization expression will be replaced by a `clone()` method call of the inlined array field.  
 

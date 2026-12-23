@@ -3,6 +3,7 @@ This document records some compiler extension defined by cppjavac, and the usage
 The definition is at [Extension.h](src/main/core/def/Extension.h).  
 To list all the extensions available for the compiler, use `javac --list-extensions`. To enable any extension, use `javac -ex:<extension>`.
 ## Illegal identifiers
+Default: **ON**  
 Extensions: `AllowKeywordIdentifiers`, `AllowNumericStartIdentifiers`  
 CLI arguments: `-ex:keyword-identifiers`, `-ex:numeric-start-identifiers`  
 
@@ -21,6 +22,7 @@ byte 1b = 0xAA;             // Legit
 private void new();         // Legit
 ```
 ## Method default parameters
+Default: **ON**  
 Extensions: `AllowDefaultParameters`  
 CLI arguments: `-ex:default-parameters`  
 
@@ -46,6 +48,7 @@ public static void message(String arg = "Hi!") {
 }
 ```
 ## Goto
+Default: **ON**  
 Extensions: `AllowGoto`  
 CLI arguments: `-ex:goto`  
 
@@ -70,6 +73,7 @@ LABEL:
 }
 ```
 ## Public top-level class declaration
+Default: **ON**  
 Extensions: `AllowPublicClassNameMismatch`, `AllowMultiplePublicClasses`  
 CLI arguments: `-ex:public-class-name-mismatch`, `-ex:multiple-public-classes`  
 
@@ -96,4 +100,21 @@ ClassC.java
 
 public ClassC {}
 public ClassD {} // Legit
+```
+## Implicit new array
+Default: **ON**  
+Extensions: `AllowImplicitNewArray`  
+CLI arguments: `-ex:implicit-new-array`
+
+Initialize array without writing `new` keyword and assigning type, so with only basrced list. Compiler will determine the type of the initialized array based on assigning variable or method calling parameter type. Eventually the initialization is equals to `new XXX[]{}`.  
+
+Before:
+```java
+int values = {1, 2, 3}; // Legit
+values = {1, 2, 3};     // Illegal
+```
+After:
+```java
+int values = {1, 2, 3}; // Legit
+values = {1, 2, 3};     // Legit
 ```

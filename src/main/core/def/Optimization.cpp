@@ -5,6 +5,11 @@
 
 namespace javac
 {
+    // Add optimizations here to enable them by default.
+    const std::set<JavacOptimization> DefaultOptimization = {
+        JavacOptimization::ArrayInline,
+    };
+
     std::span<const OptimizationInfo> listOptimizations()
     {
         using enum JavacOptimization;

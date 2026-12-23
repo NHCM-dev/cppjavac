@@ -60,9 +60,9 @@ namespace javac
             bool verbose,
             bool nowarn,
             bool noOutput,
-            std::set<JavacExtension> extensions = {},
+            std::set<JavacExtension> extensions = DefaultExtension,
             std::vector<Path> modulePaths = {},
-            std::set<JavacOptimization> optimizations = {}
+            std::set<JavacOptimization> optimizations = DefaultOptimization
         )
         : action(action),
           srcPaths(smove(srcPaths)),

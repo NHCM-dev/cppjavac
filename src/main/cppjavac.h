@@ -58,7 +58,7 @@ Options:
     -ex, --extension:{<name[,name...]>:all}
                                    Enable compiler extensions
     -opt, --optimization:{<name[,name...]>:all}
-                                   Enable compiler optimizations (off by default)
+                                   Enable compiler optimizations
 
     -s, --source-path <paths>      Add source paths
     -o, --output-path <path>       Set the output directory

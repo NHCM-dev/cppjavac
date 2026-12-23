@@ -15,6 +15,8 @@ enum class JavacOptimization : std::uint8_t
 
 namespace javac
 {
+    extern const std::set<JavacOptimization> DefaultOptimization;
+
     struct OptimizationInfo
     {
         JavacOptimization optimization;

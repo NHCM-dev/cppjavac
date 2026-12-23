@@ -62,8 +62,8 @@ namespace javac
         bool verbose = false;
         bool nowarn = false;
         bool noOutput = false;
-        std::set<JavacExtension> extensions;
-        std::set<JavacOptimization> optimizations;
+        auto extensions = DefaultExtension;
+        auto optimizations = DefaultOptimization;
 
         for (std::size_t i = 0; i < args.size(); ++i)
         {
