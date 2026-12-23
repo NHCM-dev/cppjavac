@@ -30,7 +30,6 @@ cppjavac for Java 8
 Version 0.7
 Build b0.13
 Date 2026-12-22
-
 )";
 
     inline std::string helpDoc =
