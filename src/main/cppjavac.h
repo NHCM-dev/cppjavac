@@ -34,71 +34,71 @@ Date 2026-12-24
 
     inline std::string helpDoc =
 R"(
-  cppjavac
+cppjavac
 
-  Usage: javac [action] [options...] [source files...]
+Usage: javac [action] [options...] [source files...]
 
-  Actions:
+Actions:
 
-      -c, --compile                       Compile source files into class files.
-                                          If no action is given, --compile will be the default action
-      -i, --inspect                       Check and lower sources, saving .sast and .sast.java files
+    -c, --compile                       Compile source files into class files.
+                                        If no action is given, --compile will be the default action
+    -i, --inspect                       Check and lower sources, saving .sast and .sast.java files
 
-  (Deprecated actions)
-      --lex                               Test lexer functionality and write tokens result
-      --parse                             Test parser functionality and write out Abstract Syntax Tree result
-      --class-file                        Read .class files and write .classdump listings
+(Deprecated actions)
+    --lex                               Test lexer functionality and write tokens result
+    --parse                             Test parser functionality and write out Abstract Syntax Tree result
+    --class-file                        Read .class files and write .classdump listings
 
-  Options:
+Options:
 
-      @<arg file>                         Read compiler arguments from a UTF-8 file.
-                                          Nested argument files are not expanded.
+    @<arg file>                         Read compiler arguments from a UTF-8 file.
+                                        Nested argument files are not expanded.
 
-      -ex, --extension:{<name[,name...]>:all}
-                                          Enable compiler extensions
-      -opt, --optimization:{<name[,name...]>:all}
-                                          Enable compiler optimizations
-      --no-extensions                     Clear enabled extensions
-      --no-optimizations                  Clear enabled optimizations
+    -ex, --extension:{<name[,name...]>:all}
+                                        Enable compiler extensions
+    -opt, --optimization:{<name[,name...]>:all}
+                                        Enable compiler optimizations
+    --no-extensions                     Clear enabled extensions
+    --no-optimizations                  Clear enabled optimizations
 
-      -s <path>                           Set the generated source output directory.
-      -sourcepath, --source-path <path>
-                                          Add source paths
-      -o, -d, --output-path, --directory <path>
-                                          Set the output directory
+    -s <path>                           Set the generated source output directory.
+    -sourcepath, --source-path <path>
+                                        Add source paths
+    -o, -d, --output-path, --directory <path>
+                                        Set the output directory
 
-      -cp, -classpath, --class-path, --classpath <path...>
-                                          Add classpath entries
-      -p, --module-path <path...>         Add module path entries
+    -cp, -classpath, --class-path, --classpath <path...>
+                                        Add classpath entries
+    -p, --module-path <path...>         Add module path entries
 
-                                          Separate path entries with ; on Windows or : on Linux and macOS.
-                                          Quote the list when required by the shell. These three options
-                                          may also be repeated.
+                                        Separate path entries with ; on Windows or : on Linux and macOS.
+                                        Quote the list when required by the shell. These three options
+                                        may also be repeated.
 
-      -h <path>                           Assign where to generate .h include files for native methods
-                                          implementation
+    -h <path>                           Assign where to generate .h include files for native methods
+                                        implementation
 
-      -g, --generate-debug:{lines,vars,source:none}
-                                          Generate debug information
+    -g, --generate-debug:{lines,vars,source:none}
+                                        Generate debug information
 
-      --list-extensions                   List available compiler extensions
-      --list-optimizations                List available compiler optimizations
+    --list-extensions                   List available compiler extensions
+    --list-optimizations                List available compiler optimizations
 
-      -source, --source <level>           Set the source language level
-      -target, --target <level>           Set the target class file level
-      --release <8|9>                     Set source, target, and JDK API level
+    -source, --source <level>           Set the source language level
+    -target, --target <level>           Set the target class file level
+    --release <8|9>                     Set source, target, and JDK API level
 
-      -encoding, --encoding <name>        Set the source file encoding
+    -encoding, --encoding <name>        Set the source file encoding
 
-      -noout, --no-output                 Disable writing results to files as output
-      -nowarn, --nowarn,                  Suppress compiler warnings
-      -version, --version                 Print the compiler version
-      -help, -?, --help                   Print this help message
-      -v, -verbose, --verbose             Print debug information while compiling
+    -noout, --no-output                 Disable writing results to files as output
+    -nowarn, --nowarn,                  Suppress compiler warnings
+    -version, --version                 Print the compiler version
+    -help, -?, --help                   Print this help message
+    -v, -verbose, --verbose             Print debug information while compiling
 
-  Arguments:
+Arguments:
 
-      [source files]                      Source files or directories to compile or inspect
+    [source files]                      Source files or directories to compile or inspect
 
 )";
 }
