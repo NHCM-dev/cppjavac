@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include "main/util/DataUtil.h"
+#include "main/util/MathUtil.h"
 #include <cctype>
 #include <charconv>
 #include <stdexcept>
@@ -158,9 +159,16 @@ namespace javac::semantic
     }
 
     ClasspathReader::ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths,
-                                     unsigned release, bool useReleasePlatform)
-    : classpaths(classpaths), release(release), runtime(findRuntimeArchive())
+                                     unsigned release, bool useReleasePlatform,
+                                     std::function<void(std::string_view)> logVerbose)
+    : logVerbose(smove(logVerbose)), classpaths(classpaths), release(release), runtime(findRuntimeArchive())
     {
+        const auto startedAt = this->logVerbose ? jcutils::getMSTime() : 0;
+        if (this->logVerbose)
+        {
+            for (const Path& path : classpaths)
+                this->logVerbose("Classpath entry \"" + path.string() + "\"");
+        }
         if (useReleasePlatform)
         {
             if (!runtime)
@@ -197,6 +205,11 @@ namespace javac::semantic
             {
                 this->classpaths.push_back(*runtime);
             }
+        }
+        if (this->logVerbose)
+        {
+            if (const auto& platform = signatureArchive ? signatureArchive : runtime)
+                this->logVerbose("JDK platform \"" + platform->string() + "\"");
         }
         const auto discover = [&](const Path& candidate)
         {
@@ -243,6 +256,8 @@ namespace javac::semantic
         };
         for (const Path& path : modulePaths)
         {
+            if (this->logVerbose)
+                this->logVerbose("Scanning module path \"" + path.string() + "\"");
             if (fs::is_regular_file(path.fsPath()) || fs::is_regular_file((path / Path("module-info.class")).fsPath()))
             {
                 discover(path);
@@ -261,17 +276,25 @@ namespace javac::semantic
                 }
             }
         }
+        if (this->logVerbose)
+            this->logVerbose("Initialized classpath and module path (" + std::to_string(moduleArchives.size())
+                + " external module(s)) in " + std::to_string(jcutils::getMSTime() - startedAt) + " ms");
     }
 
     opt<Path> ClasspathReader::addModule(ustr_view name)
     {
         if (const opt<Path> system = addRuntimeModule(name))
         {
+            if (logVerbose)
+                logVerbose("Loading system module " + EncodingTool::utf16ToUtf8(name) + " from \"" + system->string() + "\"");
             return system;
         }
         if (const auto archive = moduleArchives.find(ustr(name)); archive != moduleArchives.end())
         {
             appendClasspath(archive->second);
+            if (logVerbose)
+                logVerbose("Loading module " + EncodingTool::utf16ToUtf8(name)
+                    + " from \"" + archive->second.string() + "\"");
             return archive->second;
         }
         return std::nullopt;
@@ -357,7 +380,12 @@ namespace javac::semantic
 
     ZipArchive& ClasspathReader::archiveReader(const Path& archive)
     {
-        return archives.try_emplace(archive, archive, archive.extension() == ".jmod" ? 4 : 0).first->second;
+        const auto startedAt = logVerbose ? jcutils::getMSTime() : 0;
+        const auto [entry, inserted] = archives.try_emplace(archive, archive, archive.extension() == ".jmod" ? 4 : 0);
+        if (logVerbose && inserted)
+            logVerbose("Opened archive \"" + archive.string() + "\" in "
+                + std::to_string(jcutils::getMSTime() - startedAt) + " ms");
+        return entry->second;
     }
 
     std::string ClasspathReader::manifestAttribute(const Path& archive, std::string_view name)
@@ -441,18 +469,27 @@ namespace javac::semantic
 
     opt<bc::ClassFile> ClasspathReader::readModule(const Path& archive)
     {
+        const auto startedAt = logVerbose ? jcutils::getMSTime() : 0;
+        const auto read = [&](const auto& input)
+        {
+            auto file = bc::ClassFileReader(input).read();
+            if (logVerbose)
+                logVerbose("Read module descriptor from \"" + archive.string() + "\" in "
+                    + std::to_string(jcutils::getMSTime() - startedAt) + " ms");
+            return file;
+        };
         if (platformSignatures.contains(archive))
         {
             if (const auto bytes = readPlatformSignature(archive, "module-info.sig"))
             {
-                return bc::ClassFileReader(*bytes).read();
+                return read(*bytes);
             }
             return std::nullopt;
         }
         if (const auto image = imageModules.find(archive); image != imageModules.end())
         {
             if (const auto bytes = runtimeImage->readClass(image->second, "module-info.class"))
-                return bc::ClassFileReader(*bytes).read();
+                return read(*bytes);
             return std::nullopt;
         }
         if (fs::is_directory(archive.fsPath()))
@@ -460,7 +497,7 @@ namespace javac::semantic
             const Path descriptor = archive / Path("module-info.class");
             if (fs::is_regular_file(descriptor.fsPath()))
             {
-                return bc::ClassFileReader(descriptor).read();
+                return read(descriptor);
             }
             return std::nullopt;
         }
@@ -473,7 +510,7 @@ namespace javac::semantic
                                          : readJarEntry(archive, "module-info.class");
         if (bytes)
         {
-            return bc::ClassFileReader(*bytes).read();
+            return read(*bytes);
         }
         return std::nullopt;
     }
@@ -571,6 +608,7 @@ namespace javac::semantic
         const Path relativePath(fs::path(ustr(internalName) + u".class"));
         const auto utf8Name = relativePath.generic_u8string();
         const std::string entryName(utf8Name.begin(), utf8Name.end());
+        const auto startedAt = logVerbose ? jcutils::getMSTime() : 0;
 
         const auto read = [&](const Path& path, const Path& container, const auto& input,
                               opt<std::string> archiveEntry = std::nullopt) -> const LocatedClassFile*
@@ -580,6 +618,9 @@ namespace javac::semantic
                 auto file = bc::ClassFileReader(input).read();
                 if (file.getClassName() != internalName)
                     throw std::runtime_error("Class name mismatch for " + entryName + " in " + path.string());
+                if (logVerbose)
+                    logVerbose("Loaded class " + entryName + " from \"" + path.string() + "\" in "
+                        + std::to_string(jcutils::getMSTime() - startedAt) + " ms");
                 auto located = makeUniq<LocatedClassFile>(path, smove(file), container, smove(archiveEntry));
                 return classFiles.try_emplace(key, smove(located)).first->second.get();
             } catch (const bc::bytecode_exception& error)

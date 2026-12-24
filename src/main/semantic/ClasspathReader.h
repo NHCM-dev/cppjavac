@@ -4,6 +4,7 @@
 
 #ifndef CPPJAVAC_CLASSPATHREADER_H
 #define CPPJAVAC_CLASSPATHREADER_H
+#include <functional>
 #include <map>
 #include <set>
 
@@ -25,6 +26,7 @@ namespace javac::semantic
 
     class ClasspathReader
     {
+        std::function<void(std::string_view)> logVerbose;
         std::vector<Path> classpaths;
         std::map<ustr, Path> moduleArchives;
         std::map<Path, std::string> manifests;
@@ -50,7 +52,8 @@ namespace javac::semantic
     public:
 
         ClasspathReader(const std::vector<Path>& classpaths, const std::vector<Path>& modulePaths = {},
-                        unsigned release = 8, bool useReleasePlatform = false);
+                        unsigned release = 8, bool useReleasePlatform = false,
+                        std::function<void(std::string_view)> logVerbose = {});
         [[nodiscard]] const std::map<ustr, Path>& automaticModulePaths() const { return automaticModules; }
         std::vector<ustr> runtimeModuleNames() const;
         opt<Path> addRuntimeModule(ustr_view name);

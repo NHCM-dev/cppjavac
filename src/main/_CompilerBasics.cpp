@@ -4,6 +4,7 @@
 
 #include "Compiler.h"
 #include "util/FileUtil.h"
+#include "util/MathUtil.h"
 #include "util/PrintUtil.h"
 
 namespace javac
@@ -13,17 +14,17 @@ namespace javac
         jcutils::printFatalErrorBy("Compiler terminated." + errsWarnsStr());
     }
 
-    void Compiler::noticeError(const std::string& error, std::string_view owner)
+    void Compiler::noticeError(const std::string& error)
     {
         compileRtData->errors.push_back(error);
-        jcutils::printErrorCustom(error, owner);
+        jcutils::printErrorBy(error);
     }
     void Compiler::noticeWarning(const std::string& warning)
     {
         if (!compilerConfig.nowarn)
         {
             compileRtData->warnings.push_back(warning);
-            jcutils::printWarningCustom(warning);
+            jcutils::printWarningBy(warning);
         }
     }
 
@@ -94,6 +95,18 @@ namespace javac
     Path Compiler::getWritePath(const Path& filePath, const std::string& newExtension)
     {
         return jcutils::changeExtension(getWritePath(filePath), newExtension);
+    }
+
+    void Compiler::logVerbose(std::string_view message) const
+    {
+        if (verbose())
+            jcutils::printCustom(message, VERBOSE);
+    }
+
+    void Compiler::logVerboseDuration(std::string_view message, uint64_t startedAt) const
+    {
+        if (verbose())
+            logVerbose(std::string(message) + " in " + std::to_string(jcutils::getMSTime() - startedAt) + " ms");
     }
 
     bool Compiler::verbose() const

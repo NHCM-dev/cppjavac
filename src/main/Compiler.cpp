@@ -41,15 +41,16 @@ namespace javac
         }
         if (compilerConfig.noOutput)
         {
+            logVerbose("Skipping bytecode and JNI header generation because --no-output is enabled");
             return true;
         }
 
         try
         {
-            if (verbose())
-            {
-                jcutils::printDebugCustom("Assembling bytecode");
-            }
+            const auto assemblyStart = jcutils::getMSTime();
+            logVerbose("Assembling bytecode for target Java "
+                + std::to_string(static_cast<unsigned>(compilerConfig.targetLangLevel)));
+
             const auto reportError = [this](const Path& file, const std::exception& error)
             {
                 noticeError(file.string() + ": " + error.what());
@@ -69,18 +70,24 @@ namespace javac
                     reportError(path, error);
                 }
             }
+            logVerboseDuration("Queued " + std::to_string(compileRtData->filesToWrite.size()) + " class file(s)",
+                assemblyStart);
             if (compileRtData->errors.empty() && !compilerConfig.includePath.empty())
             {
                 try
                 {
+                    const auto headerStart = jcutils::getMSTime();
+                    logVerbose("Generating JNI headers in \"" + compilerConfig.includePath.string() + "\"");
                     HeaderFilesGenerator generator(compilerConfig.includePath, compileRtData->symbolicAST);
-                    for (const auto& [path, bytes] : generator.generate(assembler))
+                    const auto headers = generator.generate(assembler);
+                    for (const auto& [path, bytes] : headers)
                     {
                         if (!putFileToWrite(path, bytes))
                         {
                             noticeError("Duplicate JNI header output: " + path.string());
                         }
                     }
+                    logVerboseDuration("Generated " + std::to_string(headers.size()) + " JNI header(s)", headerStart);
                 }
                 catch (const std::exception& error)
                 {
@@ -90,7 +97,7 @@ namespace javac
         }
         catch (const std::exception& error)
         {
-            noticeError(error.what(), "bytecode");
+            noticeError(error.what());
             return false;
         }
         return compileRtData->errors.empty();
@@ -98,6 +105,8 @@ namespace javac
 
     bool Compiler::analyzeSources()
     {
+        logVerbose("Processing Java " + std::to_string(static_cast<unsigned>(compilerConfig.sourceLangLevel))
+            + " sources" + (compilerConfig.useReleasePlatform ? " with the selected release platform" : ""));
         lex();
         parse();
         if (!compileRtData->parserResults.empty())
@@ -109,16 +118,14 @@ namespace javac
 
     void Compiler::lex()
     {
+        const auto startedAt = jcutils::getMSTime();
         for (const auto& source : compileRtData->sourceCodes)
         {
             const Path& path = source.first;
             const ustr_view sourceCode = source.second;
             const std::string displayPath = path.string();
 
-            if (verbose())
-            {
-                jcutils::printDebugCustom("Lexing file \"" + displayPath + "\"", LEXER);
-            }
+            logVerbose("Lexing file \"" + displayPath + "\"");
 
             std::function errorCallback = [&](uptr<lex::Token>& token)
             {
@@ -135,21 +142,21 @@ namespace javac
             }
             catch (const std::invalid_argument& error)
             {
-                noticeError(displayPath + ": " + error.what(), LEXER);
+                noticeError(displayPath + ": " + error.what());
             }
         }
+        logVerboseDuration("Tokenized " + std::to_string(compileRtData->tokenStreams.size())
+            + " source file(s)", startedAt);
     }
 
     void Compiler::parse()
     {
+        const auto startedAt = jcutils::getMSTime();
         for (auto& [file, tokenStream] : compileRtData->tokenStreams)
         {
             const std::string displayPath = file.string();
 
-            if (verbose())
-            {
-                jcutils::printDebugCustom("Parsing file \"" + displayPath + "\"", PARSER);
-            }
+            logVerbose("Parsing file \"" + displayPath + "\"");
 
             std::function errorCallback = [&](ast::ParsingError& error)
             {
@@ -161,15 +168,15 @@ namespace javac
             ast::Parser parser = {smove(tokenStream), file, compilerConfig.extensions, compilerConfig.sourceLangLevel};
             compileRtData->parserResults.emplace(file, parser.parse(&errorCallback));
         }
+        logVerboseDuration("Built " + std::to_string(compileRtData->parserResults.size())
+            + " syntax tree(s)", startedAt);
     }
 
     void Compiler::analyze()
     {
-        if (verbose())
-        {
-            jcutils::printDebugCustom("Analyzing " + std::to_string(compileRtData->parserResults.size())
-                + " source file(s)", SEMANTIC);
-        }
+        const auto startedAt = jcutils::getMSTime();
+        logVerbose("Running semantic analysis with " + std::to_string(compilerConfig.classPaths.size())
+            + " classpath and " + std::to_string(compilerConfig.modulePaths.size()) + " module-path entries");
 
         std::function errorCallback = [&](semantic::SemanticError& error, semantic::SemanticResult& result)
         {
@@ -177,7 +184,7 @@ namespace javac
             const auto unit = result.sourceUnits.find(error.unit);
             if (unit == result.sourceUnits.end() || !compileRtData->sourceCodes.contains(unit->second.file))
             {
-                noticeError(message, SEMANTIC);
+                noticeError(message);
                 return;
             }
 
@@ -223,55 +230,58 @@ namespace javac
 
         try
         {
+            std::function<void(std::string_view)> dependencyLog;
+            if (verbose())
+                dependencyLog = [this](std::string_view message) { logVerbose(message); };
             semantic::SemanticAnalyzer analyzer(
                 compileRtData->parserResults,
                 compilerConfig.classPaths,
                 compilerConfig.modulePaths,
-                compilerConfig.sourceLangLevel, compilerConfig.useReleasePlatform);
+                compilerConfig.sourceLangLevel, compilerConfig.useReleasePlatform, smove(dependencyLog));
             compileRtData->semanticResult = analyzer.analyze(&errorCallback);
+            logVerboseDuration("Semantic analysis recorded "
+                + std::to_string(compileRtData->semanticResult.symbols.size()) + " symbol(s)", startedAt);
         }
         catch (const std::exception& error)
         {
-            noticeError(error.what(), SEMANTIC);
+            noticeError(error.what());
         }
     }
 
     bool Compiler::lower()
     {
-        std::string_view stage = "lowering";
-        if (verbose())
-        {
-            jcutils::printDebugCustom("Lowering " + std::to_string(compileRtData->parserResults.size())
-                + " source file(s)", stage);
-        }
+        logVerbose("Lowering " + std::to_string(compileRtData->parserResults.size())
+                + " source file(s)");
+
         try
         {
+            const auto loweringStart = jcutils::getMSTime();
             ASTTransformer transformer(smove(compileRtData->parserResults), smove(compileRtData->semanticResult),
                 compilerConfig.targetLangLevel);
             auto lowered = transformer.lower();
-            stage = "binding";
-            if (verbose())
-                jcutils::printDebugCustom("Binding the lowered AST", stage);
+            logVerboseDuration("Finished lowering", loweringStart);
+            const auto bindingStart = jcutils::getMSTime();
+            logVerbose("Binding the lowered AST");
             compileRtData->symbolicAST = SemanticBinder::bind(lowered);
+            logVerboseDuration("Bound " + std::to_string(compileRtData->symbolicAST.units.size())
+                + " compilation unit(s)", bindingStart);
             return true;
         }
         catch (const std::exception& error)
         {
-            noticeError(error.what(), stage);
+            noticeError(error.what());
             return false;
         }
     }
 
     void Compiler::transformToUtf16()
     {
+        const auto startedAt = jcutils::getMSTime();
         for (const auto& file : compileRtData->filesToCompile)
         {
             const std::string displayPath = file.string();
 
-            if (verbose())
-            {
-                jcutils::printDebugCustom("Decoding source file \"" + displayPath + "\" into UTF16 encoding");
-            }
+            logVerbose("Decoding source file \"" + displayPath + "\" into UTF16 encoding");
 
             ustr source;
             try
@@ -291,7 +301,8 @@ namespace javac
 
             compileRtData->sourceCodes.emplace(file, smove(source));
         }
-
+        logVerboseDuration("Decoded " + std::to_string(compileRtData->sourceCodes.size())
+            + " source file(s)", startedAt);
     }
 
     bool Compiler::writeOutput()
@@ -311,10 +322,9 @@ namespace javac
                     noticeError("Failed to write to file \"" + path2Bytes.first.string() + "\"");
                     break;
                 case 0:
-                    if (verbose())
-                    {
-                        jcutils::printDebugCustom("Successfully saved file \"" + path2Bytes.first.string() + "\"");
-                    }
+                    logVerbose("Wrote \"" + path2Bytes.first.string() + "\" ("
+                        + std::to_string(path2Bytes.second.size()) + " bytes)");
+
                     break;
                 default:
                     error = true;
@@ -327,6 +337,7 @@ namespace javac
 
     void Compiler::preProcess()
     {
+        const auto scanStart = jcutils::getMSTime();
         const bool readsClassFiles = compilerConfig.action == JavacAction::ClassFile;
         const Path inputExtension = readsClassFiles ? ".class" : ".java";
         for (const Path& path : compilerConfig.srcPaths)
@@ -342,17 +353,15 @@ namespace javac
                 }
                 if (is_regular_file(status) && absolutePath.extension() == inputExtension)
                 {
-                    if (compileRtData->filesToCompile.insert(absolutePath).second && verbose())
+                    if (compileRtData->filesToCompile.insert(absolutePath).second)
                     {
-                        jcutils::printDebugCustom("Adding file \"" + absolutePath.string() + "\"");
+                        logVerbose("Adding file \"" + absolutePath.string() + "\"");
                     }
                 }
                 else if (is_directory(status))
                 {
-                    if (verbose())
-                    {
-                        jcutils::printDebugCustom("Scanning directory \"" + absolutePath.string() + "\"");
-                    }
+                    logVerbose("Scanning directory \"" + absolutePath.string() + "\"");
+
                     for (const auto& entry : fs::recursive_directory_iterator(absolutePath))
                     {
                         const Path entryPath = entry.path();
@@ -360,10 +369,7 @@ namespace javac
                             && compileRtData->filesToCompile.insert(entryPath).second)
                         {
                             addParentPath(entryPath, absolutePath);
-                            if (verbose())
-                            {
-                                jcutils::printDebugCustom("Adding file \"" + entryPath.string() + "\"");
-                            }
+                            logVerbose("Adding file \"" + entryPath.string() + "\"");
                         }
                     }
                 }
@@ -375,16 +381,11 @@ namespace javac
         }
         if (compileRtData->filesToCompile.empty())
         {
-            if (compileRtData->errors.empty())
-            {
-                noticeError("Missing files");
-            }
             return;
         }
-        if (verbose())
-        {
-            jcutils::printInfoCustom("Scanned and found " + std::to_string(compileRtData->filesToCompile.size()) + " file(s) to compile", VERBOSE);
-        }
+        logVerboseDuration("Discovered " + std::to_string(compileRtData->filesToCompile.size()) + " input file(s)",
+            scanStart);
+
         if (!readsClassFiles)
         {
             transformToUtf16();
@@ -398,6 +399,7 @@ namespace javac
             jcutils::printWarningBy(errsWarnsStr());
         }
 
+        const auto writeStart = jcutils::getMSTime();
         bool error = false;
         if (!compilerConfig.noOutput)
         {
@@ -412,13 +414,11 @@ namespace javac
         }
         if (compilerConfig.noOutput)
         {
-            jcutils::printNoteCustom("Did not save " + std::to_string(compileRtData->filesToWrite.size()) + " file(s) because --no-output option is enabled");
+            jcutils::printNoteBy("Did not save " + std::to_string(compileRtData->filesToWrite.size()) + " file(s) because --no-output option is enabled");
         } else
         {
-            if (verbose())
-            {
-                jcutils::printInfoCustom("Saved " + std::to_string(compileRtData->filesToWrite.size()) + " file(s)", VERBOSE);
-            }
+            logVerboseDuration("Saved " + std::to_string(compileRtData->filesToWrite.size()) + " output file(s)",
+                writeStart);
         }
         return true;
     }
@@ -434,7 +434,10 @@ namespace javac
             ? !compileRtData->filesToCompile.empty() : !compileRtData->sourceCodes.empty();
         if (!hasInput)
         {
-            printTerminate();
+            if (compileRtData->errors.empty())
+                jcutils::printErrorBy("Missing files");
+            else
+                printTerminate();
             return false;
         }
 
@@ -452,25 +455,25 @@ namespace javac
             }
             case JavacAction::Lexer:
             {
-                jcutils::printNoteCustom("This Lexer token test feature is deprecated, consider using \"--inspect\" instead");
+                jcutils::printNoteBy("This Lexer token test feature is deprecated, consider using \"--inspect\" instead");
                 hasError |= !lexDeprecated();
                 break;
             }
             case JavacAction::Parser:
             {
-                jcutils::printNoteCustom("This Parser Abstract Syntax Tree test feature is deprecated, consider using \"--inspect\" instead");
+                jcutils::printNoteBy("This Parser Abstract Syntax Tree test feature is deprecated, consider using \"--inspect\" instead");
                 hasError |= !parseDeprecated();
                 break;
             }
             case JavacAction::ClassFile:
             {
-                jcutils::printNoteCustom("This Class file dump analyze feature is deprecated, consider using \"--inspect\" instead");
+                jcutils::printNoteBy("This Class file dump analyze feature is deprecated, consider using \"--inspect\" instead");
                 hasError |= !classFileDeprecated();
                 break;
             }
             default:
             {
-                jcutils::printFatalErrorCustom("Unknown compiler starting action, this should not happen");
+                jcutils::printFatalErrorBy("Unknown compiler starting action, this should not happen");
                 return false;
             }
         }

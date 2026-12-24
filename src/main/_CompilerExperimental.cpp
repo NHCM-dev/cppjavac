@@ -17,18 +17,16 @@
 
 namespace javac
 {
-    namespace
-    {
-        constexpr std::string_view CLASS_FILE = "class-file";
-
-    }
-
     bool Compiler::inspect()
     {
         if (!analyzeSources() || !lower())
+        {
             return false;
+        }
         if (compilerConfig.noOutput)
+        {
             return true;
+        }
 
         bool hasError = false;
         const auto& ast = compileRtData->symbolicAST;
@@ -38,14 +36,18 @@ namespace javac
             const Path destination = getWritePath(file, extension);
             if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size())))
             {
-                noticeError("Duplicate symbolic AST output path: " + destination.string(), "binding");
+                noticeError("Duplicate symbolic AST output path: " + destination.string());
                 hasError = true;
             }
         };
         for (const auto& [file, unit] : ast.units)
+        {
             save(file, "sast", SymbolicASTRenderTool::render(file, unit, ast));
+        }
         for (const auto& [file, source] : JavaSourceRenderTool::render(ast))
+        {
             save(file, "sast.java", source);
+        }
         return !hasError;
     }
 
@@ -55,10 +57,7 @@ namespace javac
         for (const auto& path : compileRtData->filesToCompile)
         {
             const auto displayPath = path.string();
-            if (verbose())
-            {
-                jcutils::printDebugCustom("Analyzing class file \"" + displayPath + "\"", CLASS_FILE);
-            }
+            logVerbose("Analyzing class file \"" + displayPath + "\"");
 
             try
             {
@@ -68,19 +67,19 @@ namespace javac
                 const auto destination = getWritePath(path, "classdump");
                 if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size())))
                 {
-                    noticeError("Duplicate class file output path: " + destination.string(), CLASS_FILE);
+                    noticeError("Duplicate class file output path: " + destination.string());
                     hasError = true;
                 }
             }
             catch (const bc::bytecode_exception& error)
             {
                 noticeError(displayPath + ": byte " + std::to_string(error.offset) + ": "
-                    + std::string(bc::classFileErrorMessage(error.type)), CLASS_FILE);
+                    + std::string(bc::classFileErrorMessage(error.type)));
                 hasError = true;
             }
             catch (const std::ios_base::failure& error)
             {
-                noticeError(displayPath + ": " + error.what(), CLASS_FILE);
+                noticeError(displayPath + ": " + error.what());
                 hasError = true;
             }
         }
@@ -96,10 +95,7 @@ namespace javac
             const ustr_view sourceCode = source.second;
             const std::string displayPath = path.string();
 
-            if (verbose())
-            {
-                jcutils::printDebugCustom("Lexing file \"" + displayPath + "\"", LEXER);
-            }
+            logVerbose("Lexing file \"" + displayPath + "\"");
 
             std::function errorCallback = [&](uptr<lex::Token>& token)
             {
@@ -117,7 +113,7 @@ namespace javac
             }
             catch (const std::invalid_argument& error)
             {
-                noticeError(displayPath + ": " + error.what(), LEXER);
+                noticeError(displayPath + ": " + error.what());
                 hasError = true;
                 continue;
             }
@@ -128,7 +124,7 @@ namespace javac
             const Path destination = getWritePath(path, "javal");
             if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size() * sizeof(char16_t))))
             {
-                noticeError("Duplicate lexer output path: " + destination.string(), LEXER);
+                noticeError("Duplicate lexer output path: " + destination.string());
                 hasError = true;
             }
         }
@@ -152,7 +148,7 @@ namespace javac
             const Path destination = getWritePath(file, "ast");
             if (!putFileToWrite(destination, ByteArray(bytes, bytes + output.size())))
             {
-                noticeError("Duplicate AST output path: " + destination.string(), PARSER);
+                noticeError("Duplicate AST output path: " + destination.string());
                 hasError = true;
             }
         }

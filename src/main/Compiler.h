@@ -15,9 +15,6 @@
 
 namespace javac
 {
-    inline constexpr std::string_view LEXER = "lexer";
-    inline constexpr std::string_view PARSER = "parser";
-    inline constexpr std::string_view SEMANTIC = "semantic";
     inline constexpr std::string_view VERBOSE = "verbose";
 
     struct CompileRtData
@@ -57,7 +54,7 @@ namespace javac
     {
         void printTerminate();
 
-        void noticeError(const std::string& error, std::string_view owner = {});
+        void noticeError(const std::string& error);
         void noticeWarning(const std::string& warning);
 
         size_t errsWarnsCount();
@@ -100,6 +97,8 @@ namespace javac
 
         [[nodiscard]]
         bool verbose() const;
+        void logVerbose(std::string_view message) const;
+        void logVerboseDuration(std::string_view message, uint64_t startedAt) const;
     public:
         Compiler();
 

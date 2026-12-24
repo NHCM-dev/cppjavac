@@ -613,7 +613,8 @@ namespace javac::semantic
         SemanticAnalyzer(
             const std::map<Path, ast::ParserResult>& results,
             const std::vector<Path>& classPaths = {}, const std::vector<Path>& modulePaths = {},
-            LangLevel sourceLevel = LangLevel::Eight, bool useReleasePlatform = false
+            LangLevel sourceLevel = LangLevel::Eight, bool useReleasePlatform = false,
+            std::function<void(std::string_view)> logVerbose = {}
             );
 
         SemanticResult analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback);
