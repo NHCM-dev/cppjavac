@@ -27,9 +27,9 @@ namespace javac
     inline std::string version =
 R"(
 cppjavac for Java 8
-Version 0.7
-Build b0.13
-Date 2026-12-22
+Version 0.8
+Build b0.14
+Date 2026-12-24
 )";
 
     inline std::string helpDoc =
@@ -56,9 +56,8 @@ Actions:
 
 Options:
 
-    @<arg file>                    Pass in compiler arguments from text file,
-                                   cannot use @<arg file> in the text file
-                                   passed in as argument
+    @<arg file>                    Read compiler arguments from a UTF-8 file.
+                                   Nested argument files are not expanded.
 
     -ex, --extension:{<name[,name...]>:all}
                                    Enable compiler extensions

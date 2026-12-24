@@ -14,6 +14,8 @@ namespace javac
         static std::set<DebugInfo> parseDebugInfo(std::string_view value);
 
     public:
+        static std::vector<std::string> expandArgumentFiles(const std::vector<std::string>& args);
+
         /**
          * Parse running config for javac
          * @throws std::invalid_argument If any argument is invalid

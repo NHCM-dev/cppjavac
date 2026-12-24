@@ -4,11 +4,96 @@
 
 #include "ConfigParser.h"
 
+#include "main/tool/FileIoTool.h"
 #include "main/util/DataUtil.h"
 #include "main/util/MathUtil.h"
 
 namespace javac
 {
+    static bool argFileSpace(char ch)
+    {
+        return ch == ' ' || ch == '\t' || ch == '\f' || ch == '\r' || ch == '\n';
+    }
+
+    static void appendArgumentFile(const Path& file, std::vector<std::string>& result)
+    {
+        const auto bytes = FileIOTool::readUtf8(file);
+        std::string_view input(bytes);
+        if (input.starts_with("\xef\xbb\xbf"))
+            input.remove_prefix(3);
+
+        while (!input.empty())
+        {
+            if (argFileSpace(input.front()))
+            {
+                input.remove_prefix(1);
+                continue;
+            }
+            if (input.front() == '#')
+            {
+                input = input.substr(std::min(input.find_first_of("\r\n"), input.size()));
+                continue;
+            }
+
+            std::string argument;
+            char quote = 0;
+            while (!input.empty())
+            {
+                char ch = input.front();
+                if ((!quote && argFileSpace(ch)) || ch == '\r' || ch == '\n')
+                    break;
+                input.remove_prefix(1);
+                if (ch == quote && quote)
+                {
+                    quote = 0;
+                    continue;
+                }
+                if (!quote && (ch == '\'' || ch == '"'))
+                {
+                    quote = ch;
+                    continue;
+                }
+                if (quote && ch == '\\' && !input.empty())
+                {
+                    ch = input.front();
+                    input.remove_prefix(1);
+                    if (ch == '\r' || ch == '\n')
+                    {
+                        while (!input.empty() && argFileSpace(input.front()))
+                            input.remove_prefix(1);
+                        continue;
+                    }
+                    switch (ch)
+                    {
+                        case 'n': ch = '\n'; break;
+                        case 'r': ch = '\r'; break;
+                        case 't': ch = '\t'; break;
+                        case 'f': ch = '\f'; break;
+                    }
+                }
+                argument += ch;
+            }
+            if (quote)
+                throw std::invalid_argument("Unterminated quote in argument file \"" + file.string() + "\"");
+            result.push_back(smove(argument));
+        }
+    }
+
+    std::vector<std::string> ConfigParser::expandArgumentFiles(const std::vector<std::string>& args)
+    {
+        std::vector<std::string> result;
+        for (const auto& arg : args)
+        {
+            if (arg.starts_with("@@"))
+                result.push_back(arg.substr(1));
+            else if (arg.size() > 1 && arg.front() == '@')
+                appendArgumentFile(Path(std::string_view(arg).substr(1)), result);
+            else
+                result.push_back(arg);
+        }
+        return result;
+    }
+
     static LangLevel parseLanguageLevel(const std::string& value)
     {
         int level;

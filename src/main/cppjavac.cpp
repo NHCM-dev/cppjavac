@@ -52,6 +52,16 @@ int main(int argc, char** argv)
         #endif
     }
 
+    try
+    {
+        javac::args = javac::ConfigParser::expandArgumentFiles(javac::args);
+    }
+    catch (const std::exception& error)
+    {
+        jcutils::printErrorBy(error.what());
+        return -1;
+    }
+
     if (jcutils::contains(javac::args, "--help"))
     {
         jcutils::print(javac::helpDoc);

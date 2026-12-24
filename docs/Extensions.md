@@ -1,6 +1,6 @@
 # Extensions
 This document records some compiler extension defined by cppjavac, and the usages of them.  
-The definition is at [Extension.h](src/main/core/def/Extension.h).  
+The definition is at [Extension.h](../src/main/core/def/Extension.h).  
 To list all the extensions available for the compiler, use `javac --list-extensions`. To enable any extension, use `javac -ex:<extension>`.
 ## Illegal identifiers
 Default: **ON**  
