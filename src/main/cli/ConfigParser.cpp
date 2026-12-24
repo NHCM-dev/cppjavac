@@ -94,8 +94,10 @@ namespace javac
         return result;
     }
 
-    static LangLevel parseLanguageLevel(const std::string& value)
+    static LangLevel parseLanguageLevel(const std::string& value, bool allowLegacySpelling = false)
     {
+        if (allowLegacySpelling && value == "1.8")
+            return LangLevel::Eight;
         int level;
         try
         {
@@ -140,8 +142,9 @@ namespace javac
         {
             throw std::invalid_argument("No arguments given");
         }
-        if (jcutils::contains(args, "--help")
-            || jcutils::contains(args, "--version") || jcutils::contains(args, "--list-extensions")
+        if (jcutils::contains(args, "--help") || jcutils::contains(args, "-help") || jcutils::contains(args, "-?")
+            || jcutils::contains(args, "--version") || jcutils::contains(args, "-version")
+            || jcutils::contains(args, "--list-extensions")
             || jcutils::contains(args, "--list-optimizations"))
         {
             return nullptr;
@@ -160,6 +163,7 @@ namespace javac
         std::vector<Path> classPaths = {};
         std::vector<Path> modulePaths;
         Path includePath = {};
+        opt<Path> generatedSourcePath;
         TextEncoding encoding = TextEncoding::UTF8;
         std::set debugs = {DebugInfo::Lines, DebugInfo::Vars, DebugInfo::Source};
         LangLevel sourceLangLevel = LangLevel::Eight;
@@ -172,16 +176,26 @@ namespace javac
 
         for (std::size_t i = 0; i < args.size(); ++i)
         {
-            const std::string& arg = args[i];
+            std::string_view arg = args[i];
+            std::string attachedValue;
+            const auto equals = arg.find('=');
+            const bool attached = equals != std::string_view::npos
+                && jcutils::matches(arg.substr(0, equals), "--source-path", "--class-path", "--classpath",
+                    "--module-path", "--release", "--source", "--target", "--encoding");
+            if (attached)
+            {
+                attachedValue = arg.substr(equals + 1);
+                arg = arg.substr(0, equals);
+            }
             const auto argIs = [&arg](auto... spellings) {
                 return jcutils::matches(arg, spellings...);
             };
 
             bool compile = argIs("-c", "--compile");
             bool inspect = argIs("-i", "--inspect");
-            bool lexer = argIs("-l", "--lex");
-            bool parser = argIs("-p", "--parse");
-            bool classFile = argIs("-b", "--class-file");
+            bool lexer = argIs("--lex");
+            bool parser = argIs("--parse");
+            bool classFile = argIs("--class-file");
 
             if (compile || inspect || lexer || parser || classFile)
             {
@@ -208,8 +222,9 @@ namespace javac
                 continue;
             }
 
-            const bool hasNextArg = i + 1 < args.size() && !args[i + 1].starts_with('-');
-            const std::string* nextArg = hasNextArg ? &args[i + 1] : nullptr;
+            const std::string* nextArg = attached ? &attachedValue
+                : (i + 1 < args.size() && !args[i + 1].starts_with('-') ? &args[i + 1] : nullptr);
+            const bool hasNextArg = nextArg != nullptr;
             if (arg == "--no-extensions")
             {
                 extensions.clear();
@@ -230,14 +245,24 @@ namespace javac
                 optimizations.merge(parseOptimizations(std::string_view(arg).substr(arg.find(':') + 1)));
                 continue;
             }
-            if (argIs("-s", "--source-path"))
+            if (argIs("--source-path", "-sourcepath"))
             {
                 if (!hasNextArg)
                 {
                     throw std::invalid_argument("No source path given");
                 }
                 appendPaths(srcPaths, *nextArg);
-                i++;
+                i += !attached;
+                continue;
+            }
+            if (argIs("-s"))
+            {
+                if (!hasNextArg || nextArg->empty())
+                {
+                    throw std::invalid_argument("No generated source output directory given");
+                }
+                generatedSourcePath = Path(*nextArg);
+                ++i;
                 continue;
             }
             if (argIs("-o", "--output-path", "-d", "--directory"))
@@ -252,7 +277,7 @@ namespace javac
                 }
                 outputDir = {*nextArg};
                 outputDirGiven = true;
-                i++;
+                i += !attached;
                 continue;
             }
             if (argIs("-h"))
@@ -262,27 +287,27 @@ namespace javac
                 if (!hasNextArg || nextArg->empty())
                     throw std::invalid_argument("No JNI header output path given");
                 includePath = {*nextArg};
-                ++i;
+                i += !attached;
                 continue;
             }
-            if (argIs("-cp", "--class-path", "--classpath"))
+            if (argIs("-cp", "--class-path", "--classpath", "-classpath"))
             {
                 if (!hasNextArg)
                 {
                     throw std::invalid_argument("No classpath given");
                 }
                 appendPaths(classPaths, *nextArg);
-                i++;
+                i += !attached;
                 continue;
             }
-            if (argIs("--module-path"))
+            if (argIs("-p", "--module-path"))
             {
                 if (!hasNextArg)
                 {
                     throw std::invalid_argument("No module path given");
                 }
                 appendPaths(modulePaths, *nextArg);
-                i++;
+                i += !attached;
                 continue;
             }
             const bool allDebug = argIs("-g", "--generate-debug");
@@ -299,19 +324,19 @@ namespace javac
                 genDebugGiven = true;
                 continue;
             }
-            if (argIs("-v", "--verbose"))
+            if (argIs("-v", "--verbose", "-verbose"))
             {
                 verbose = true;
                 continue;
             }
 
-            if (argIs("--nowarn"))
+            if (argIs("--nowarn", "-nowarn", "-Xlint:none"))
             {
                 nowarn = true;
                 continue;
             }
 
-            if (argIs("--no-output"))
+            if (argIs("-noout", "--no-output"))
             {
                 noOutput = true;
                 continue;
@@ -329,11 +354,11 @@ namespace javac
                 }
                 sourceLangLevel = targetLangLevel = parseLanguageLevel(*nextArg);
                 releaseGiven = true;
-                ++i;
+                i += !attached;
                 continue;
             }
 
-            if (argIs("--source"))
+            if (argIs("--source", "-source"))
             {
                 if (sourceLangGiven)
                 {
@@ -343,13 +368,13 @@ namespace javac
                 {
                     throw std::invalid_argument("No source language level given");
                 }
-                sourceLangLevel = parseLanguageLevel(*nextArg);
+                sourceLangLevel = parseLanguageLevel(*nextArg, true);
                 sourceLangGiven = true;
-                i++;
+                i += !attached;
                 continue;
             }
 
-            if (argIs("--target"))
+            if (argIs("--target", "-target"))
             {
                 if (targetLangGiven)
                 {
@@ -359,13 +384,13 @@ namespace javac
                 {
                     throw std::invalid_argument("No target language level given");
                 }
-                targetLangLevel = parseLanguageLevel(*nextArg);
+                targetLangLevel = parseLanguageLevel(*nextArg, true);
                 targetLangGiven = true;
-                i++;
+                i += !attached;
                 continue;
             }
 
-            if (argIs("--encoding"))
+            if (argIs("--encoding", "-encoding"))
             {
                 if (encodingGiven)
                 {
@@ -383,13 +408,13 @@ namespace javac
 
                 encoding = parsedEncoding.value();
                 encodingGiven = true;
-                i++;
+                i += !attached;
                 continue;
             }
 
             if (arg.starts_with('-'))
             {
-                throw std::invalid_argument("Invalid argument \"" + arg + "\"");
+                throw std::invalid_argument("Invalid argument \"" + args[i] + "\"");
             }
 
             Path parsePath = arg;
@@ -399,6 +424,14 @@ namespace javac
         if (releaseGiven && (sourceLangGiven || targetLangGiven))
         {
             throw std::invalid_argument("--release cannot be combined with --source or --target");
+        }
+        if (generatedSourcePath)
+        {
+            const auto status = fs::status(generatedSourcePath->fsPath());
+            if (fs::exists(status) && !fs::is_directory(status))
+            {
+                throw std::invalid_argument("Not a directory: " + generatedSourcePath->string());
+            }
         }
         if (!action)
         {
