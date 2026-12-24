@@ -65,6 +65,7 @@ Options:
     --no-optimizations             Clear enabled optimizations
 
     -s, --source-path <paths>      Add source paths
+    -d, <directory>                Add directory as source paths
     -o, --output-path <path>       Set the output directory
     -cp, --class-path, --classpath <paths>
                                    Add classpath entries

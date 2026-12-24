@@ -291,6 +291,22 @@ namespace javac
                 continue;
             }
 
+            if (argIs("-d"))
+            {
+                if (!hasNextArg)
+                {
+                    throw std::invalid_argument("No source directory given");
+                }
+                Path parsePath = *nextArg;
+                if (!is_directory(parsePath))
+                {
+                    throw std::invalid_argument("Not directory \"" + parsePath.string() + "\"");
+                }
+                srcPaths.push_back(parsePath);
+                i++;
+                continue;
+            }
+
             if (arg.starts_with('-'))
             {
                 throw std::invalid_argument("Invalid argument \"" + arg + "\"");
