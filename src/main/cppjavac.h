@@ -36,15 +36,17 @@ Date 2026-12-22
 R"(
 cppjavac
 
-Usage: javac <options> [input files]
+Usage: javac [action] [options...] [source files...]
 
-Required options:
+Actions:
 
-    -c, --compile                  Compile source files into class files
+    -c, --compile                  Compile source files into class files.
+                                   If no action is given, --compile will be
+                                   the default action
     -i, --inspect                  Check and lower sources, saving .sast and
                                    .sast.java files
 
-(Deprecated options)
+(Deprecated actions)
     -l, --lex                      Test lexer functionality and write tokens
                                    result
     -p, --parse                    Test parser functionality and write out
@@ -92,7 +94,8 @@ Options:
 
 Arguments:
 
-    [source files]                 Source files to compile or inspect
+    [source files]                 Source files or directories to compile
+                                   or inspect
 
 )";
 }

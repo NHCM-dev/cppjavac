@@ -10,7 +10,6 @@
 
 enum class JavacOptimization : std::uint8_t
 {
-    ArrayInline, // Copy constant arrays from class-level templates.
 };
 
 namespace javac

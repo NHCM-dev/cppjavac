@@ -6,17 +6,11 @@
 namespace javac
 {
     // Add optimizations here to enable them by default.
-    const std::set<JavacOptimization> DefaultOptimization = {
-        JavacOptimization::ArrayInline,
-    };
+    const std::set<JavacOptimization> DefaultOptimization;
 
     std::span<const OptimizationInfo> listOptimizations()
     {
-        using enum JavacOptimization;
-        static constexpr OptimizationInfo optimizations[] = {
-            {ArrayInline, "array-inline"},
-        };
-        return optimizations;
+        return {};
     }
 
     opt<JavacOptimization> parseOptimization(std::string_view name)

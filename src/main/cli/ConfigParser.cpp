@@ -306,7 +306,7 @@ namespace javac
         }
         if (!action)
         {
-            throw std::invalid_argument("Action is missing");
+            action = makeOpt(JavacAction::Compile);
         }
 
         return new JavacConfig(*action, srcPaths, outputDir, classPaths, encoding, debugs,

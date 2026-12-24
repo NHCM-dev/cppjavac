@@ -192,9 +192,9 @@ def run(*args, env=None):
     return result.stdout
 
 
-def method_opcodes(disassembly, name):
+def method_opcodes(disassembly, name, parameters="int"):
     lines = disassembly.splitlines()
-    start = next(i for i, line in enumerate(lines) if re.search(rf"\b{name}\(int\);$", line))
+    start = next(i for i, line in enumerate(lines) if re.search(rf"\b{name}\({re.escape(parameters)}\);$", line))
     instructions = []
     for line in lines[start + 1:]:
         if not line.strip():
@@ -228,22 +228,17 @@ def check_implicit_arrays(compiler, javac, env, root):
             System.out.println(sum({assigned[0], assigned[1]}) + ":" + choose({"x"}) + ":" + first({"y"}));
         }
     }""", encoding="utf-8")
-    for optimization in ([], ["-opt:array-inline"]):
-        output = root / ("arrays-optimized" if optimization else "arrays")
-        run(compiler, "--compile", "-ex:implicit-new-array", "--no-optimizations", *optimization,
-            "-o", output, source, env=env)
-        actual = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "ImplicitArrays")
-        if actual.splitlines() != ["true", "true", "3:String:y"]:
-            raise AssertionError(f"Unexpected implicit-array results with {optimization}: {actual!r}")
-        dump = run(javac.with_stem("javap"), "-c", "-p", output / "ImplicitArrays.class")
-        if optimization:
-            if "private static final int[] cppjavac-array-" not in dump or ".clone:()Ljava/lang/Object;" not in dump:
-                raise AssertionError("Expected private array templates and defensive copies")
-        elif "cppjavac-array-" in dump or ".clone:()Ljava/lang/Object;" in dump:
-            raise AssertionError("Array templates were generated without enabling the optimization")
+    output = root / "arrays"
+    run(compiler, "--compile", "-ex:implicit-new-array", "-o", output, source, env=env)
+    actual = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "ImplicitArrays")
+    if actual.splitlines() != ["true", "true", "3:String:y"]:
+        raise AssertionError(f"Unexpected implicit-array results: {actual!r}")
+    dump = run(javac.with_stem("javap"), "-c", "-p", output / "ImplicitArrays.class")
+    if "newarray" not in method_opcodes(dump, "flat", "") or ".clone:()Ljava/lang/Object;" in dump:
+        raise AssertionError("Expected direct array allocation without a clone call")
 
     for code, flags, expected in (
-        ("int[] a; a = {1, 2};", ["-opt:array-inline"], "Expected an expression"),
+        ("int[] a; a = {1, 2};", [], "Expected an expression"),
         ("int a; a = {1, 2};", ["-ex:implicit-new-array"], "array initializer cannot initialize"),
         ('int[] a; a = {"x"};', ["-ex:implicit-new-array"], "cannot be converted"),
     ):

@@ -9,7 +9,6 @@
 
 #include "main/ast/parser/Parser.h"
 #include "main/bytecode/defs/ClassFileDef.h"
-#include "main/core/def/Optimization.h"
 #include "main/semantic/semanticdefs/SemanticResult.h"
 
 namespace javac
@@ -30,20 +29,6 @@ namespace javac
             semantic::ExpressionInfo expression;
             opt<semantic::InvocationInfo> invocation;
             semantic::SymbolId reference = semantic::SymbolId::Invalid;
-        };
-
-        struct ClassTemplates
-        {
-            semantic::ScopeId scope;
-            std::vector<uptr<ast::Decl>> fields;
-        };
-
-        struct ArrayShape
-        {
-            semantic::TypeId type;
-            const ast::ArrayInitializerExpr* initializer;
-            std::vector<opt<ArrayShape>> nested;
-            bool hasNestedArrays = false;
         };
 
         struct Capture
@@ -93,7 +78,6 @@ namespace javac
         std::map<Path, ast::ParserResult> parserResults;
         semantic::SemanticResult semantics;
         const LangLevel targetLevel;
-        const std::set<JavacOptimization> optimizations;
 
         void materializeLocalClasses();
         void lowerEnclosingInstances();
@@ -115,15 +99,14 @@ namespace javac
         void lowerEnums(ast::ParserResult& parserResult);
 
         void alterVarargs();
-        void inlineArrays(ast::ParserResult& parserResult);
+        void lowerImplicitArrays(ast::ParserResult& parserResult);
         void lowerDefaultParameters();
 
     public:
         ASTTransformer(
             std::map<Path, ast::ParserResult> parserResults,
             semantic::SemanticResult  semanticResult,
-            LangLevel targetLevel = LangLevel::Eight,
-            std::set<JavacOptimization> optimizations = {});
+            LangLevel targetLevel = LangLevel::Eight);
 
         LoweringResult lower();
     };

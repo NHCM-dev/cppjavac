@@ -11,7 +11,6 @@ namespace javac
 {
     class ConfigParser
     {
-    private:
         static std::set<DebugInfo> parseDebugInfo(std::string_view value);
 
     public:
