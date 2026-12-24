@@ -56,6 +56,9 @@ Actions:
 
 Options:
 
+    @<arg file>                    Pass in compiler arguments from text file,
+                                   cannot use @<arg file> in the text file
+                                   passed in as argument
     -ex, --extension:{<name[,name...]>:all}
                                    Enable compiler extensions
     -opt, --optimization:{<name[,name...]>:all}
@@ -65,8 +68,8 @@ Options:
     --no-optimizations             Clear enabled optimizations
 
     -s, --source-path <paths>      Add source paths
-    -d, <directory>                Add directory as source paths
-    -o, --output-path <path>       Set the output directory
+    -o, -d, --output-path <path>, --directory <directory>
+                                   Set the output directory
     -cp, --class-path, --classpath <paths>
                                    Add classpath entries
     --module-path <paths>          Add module path entries

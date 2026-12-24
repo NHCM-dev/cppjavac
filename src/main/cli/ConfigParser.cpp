@@ -154,7 +154,7 @@ namespace javac
                 i++;
                 continue;
             }
-            if (argIs("-o", "--output-path"))
+            if (argIs("-o", "--output-path", "-d", "--directory"))
             {
                 if (outputDirGiven)
                 {
@@ -287,22 +287,6 @@ namespace javac
 
                 encoding = parsedEncoding.value();
                 encodingGiven = true;
-                i++;
-                continue;
-            }
-
-            if (argIs("-d"))
-            {
-                if (!hasNextArg)
-                {
-                    throw std::invalid_argument("No source directory given");
-                }
-                Path parsePath = *nextArg;
-                if (!is_directory(parsePath))
-                {
-                    throw std::invalid_argument("Not directory \"" + parsePath.string() + "\"");
-                }
-                srcPaths.push_back(parsePath);
                 i++;
                 continue;
             }
