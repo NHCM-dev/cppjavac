@@ -1,6 +1,7 @@
 #ifndef CPPJAVAC_JAVASOURCERENDERTOOL_H
 #define CPPJAVAC_JAVASOURCERENDERTOOL_H
 
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -21,6 +22,8 @@ namespace javac
     {
     public:
         [[nodiscard]] static std::map<Path, std::string> render(const symbolic::SymbolicAST& ast);
+        [[nodiscard]] static std::map<const symbolic::MethodDecl*, std::string> renderMethodDeclarations(
+            const symbolic::SymbolicAST& ast, std::span<const symbolic::MethodDecl* const> methods);
     };
 }
 

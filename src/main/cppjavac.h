@@ -59,6 +59,7 @@ Options:
     @<arg file>                    Pass in compiler arguments from text file,
                                    cannot use @<arg file> in the text file
                                    passed in as argument
+
     -ex, --extension:{<name[,name...]>:all}
                                    Enable compiler extensions
     -opt, --optimization:{<name[,name...]>:all}
@@ -67,22 +68,24 @@ Options:
     --no-extensions                Clear enabled extensions
     --no-optimizations             Clear enabled optimizations
 
-    -s, --source-path <paths>      Add source paths
-    -o, -d, --output-path <path>, --directory <directory>
+    -s, --source-path <path>       Add source paths
+    -o, -d, --output-path, --directory <path>
                                    Set the output directory
-    -cp, --class-path, --classpath <paths>
+
+    -cp, --class-path, --classpath <path...>
                                    Add classpath entries
-    --module-path <paths>          Add module path entries
+    --module-path <path...>        Add module path entries
 
                                    Separate path entries with ; on Windows
                                    or : on Linux and macOS. Quote the list
                                    when required by the shell. These three
                                    options may also be repeated.
 
+    -h <path>                      Assign where to generate .h include
+                                   files for native methods implementation
 
     -g, --generate-debug:{lines,vars,source:none}
                                    Generate debug information
-    -h, --help                     Print this help message
     -v, --verbose                  Print debug information while compiling
 
     --list-extensions              List available compiler extensions
@@ -95,6 +98,7 @@ Options:
     --encoding <encode>            Set the source file encoding
     --nowarn                       Suppress compiler warnings
     --version                      Print the compiler version
+    --help                         Print this help message
 
 Arguments:
 

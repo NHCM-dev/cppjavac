@@ -249,6 +249,56 @@ def check_implicit_arrays(compiler, javac, env, root):
             raise AssertionError(f"Expected {expected!r} for {code!r}: {rejected.stderr}")
 
 
+def check_jni_headers(compiler, javac, env, root):
+    source = root / "NativeCases.java"
+    source.write_text("""package jni_test;
+    public class NativeCases {
+        public static native Class<?> probe(String name, IllegalArgumentException error, int[][] matrix);
+        private native int[] read();
+        private native int[] read(int[] values);
+        String read(String value) { return value; }
+        static class Nested {
+            protected native <T extends Throwable> T vérify(T value, String... names);
+        }
+    }
+    class NoNative {}
+    """, encoding="utf-8")
+    actual, reference = root / "jni-actual", root / "jni-reference"
+    reference.mkdir()
+    run(compiler, "--release", "8", "-h", actual, "-d", root / "jni-classes", source, env=env)
+    run(javac, "-Xlint:-options", "--release", "8", "-encoding", "UTF-8",
+        "-h", reference, "-d", root / "jni-reference-classes", source)
+    expected = {
+        "jni_test_NativeCases.h": (
+            " * Class: jni_test.NativeCases",
+            " * Method: public static native java.lang.Class<?> probe(java.lang.String name, "
+            "java.lang.IllegalArgumentException error, int[][] matrix)",
+            " * Signature: (Ljava/lang/String;Ljava/lang/IllegalArgumentException;[[I)Ljava/lang/Class;",
+            " * Method: private native int[] read()",
+            " * Method: private native int[] read(int[] values)",
+        ),
+        "jni_test_NativeCases_Nested.h": (
+            " * Class: jni_test.NativeCases$Nested",
+            " * Method: protected native T vérify(T value, java.lang.String... names)",
+            " * Signature: (Ljava/lang/Throwable;[Ljava/lang/String;)Ljava/lang/Throwable;",
+        ),
+    }
+    if {path.name for path in actual.glob("*.h")} != set(expected):
+        raise AssertionError("Unexpected JNI headers")
+    for name, comments in expected.items():
+        header = (actual / name).read_text(encoding="utf-8")
+        ref_header = (reference / name).read_text(encoding="utf-8")
+        prototypes = lambda text: [" ".join(item.split()) for item in re.findall(r"JNIEXPORT\s+[^;]+;", text)]
+        if any(comment not in header.splitlines() for comment in comments):
+            raise AssertionError(f"Unexpected JNI comments in {name}:\n{header}")
+        if prototypes(header) != prototypes(ref_header):
+            raise AssertionError(f"JNI prototypes differ from javac in {name}:\n{header}")
+    dry_run = root / "jni-no-output"
+    run(compiler, "--no-output", "-h", dry_run, source, env=env)
+    if dry_run.exists():
+        raise AssertionError("--no-output generated JNI headers")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("compiler", type=Path)
@@ -289,6 +339,7 @@ def main():
         if len(expected_rows) != 3 or actual_rows != expected_rows:
             raise AssertionError(f"Final local debug ranges: expected {expected_rows}, got {actual_rows}")
         check_implicit_arrays(compiler, javac, env, root)
+        check_jni_headers(compiler, javac, env, root)
     print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")
 
 

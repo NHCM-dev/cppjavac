@@ -87,13 +87,8 @@ namespace javac::bc
         [[nodiscard]] static const symbolic::Invocation& requireInvocation(const symbolic::Invocable& node);
         [[nodiscard]] bool isVoid(semantic::TypeId type) const;
 
-        static ustr internalClassName(const semantic::TypeSymbol& type);
         [[nodiscard]] opt<semantic::TypeId> eraseTypeVariable(semantic::TypeId type) const;
         [[nodiscard]] ustr getClassName(semantic::TypeId type) const;
-        [[nodiscard]] bool isAssignableClass(ustr_view source, ustr_view target) const;
-        [[nodiscard]] ustr getDescriptor(semantic::TypeId type) const;
-        // Uses the declared formal parameters. Lowering adds any synthetic parameters.
-        [[nodiscard]] ustr getDescriptor(const semantic::ExecutableSymbol& executable) const;
         [[nodiscard]] ustr getSignature(semantic::TypeId type) const;
         [[nodiscard]] ustr getTypeParametersSignature(std::span<const semantic::SymbolId> parameters) const;
         void addExecutableSignature(const semantic::ExecutableSymbol& executable, ClassFileGenerator& generator,
@@ -139,6 +134,12 @@ namespace javac::bc
         void processCompilationUnit(const symbolic::CompilationUnit& compilationUnit, const Path& file,
             const Path& directory);
     public:
+        [[nodiscard]] static ustr internalClassName(const semantic::TypeSymbol& type);
+        [[nodiscard]] bool isAssignableClass(ustr_view source, ustr_view target) const;
+        [[nodiscard]] ustr getDescriptor(semantic::TypeId type) const;
+        // Uses the declared formal parameters. Lowering adds any synthetic parameters.
+        [[nodiscard]] ustr getDescriptor(const semantic::ExecutableSymbol& executable) const;
+
         explicit BCAssembler(const symbolic::SymbolicAST& ast, opt<LangLevel> target = std::nullopt,
             std::set<DebugInfo> debug = {});
 

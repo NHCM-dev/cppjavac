@@ -55,7 +55,7 @@ namespace javac
         {
             throw std::invalid_argument("No arguments given");
         }
-        if (jcutils::contains(args, "-h") || jcutils::contains(args, "--help")
+        if (jcutils::contains(args, "--help")
             || jcutils::contains(args, "--version") || jcutils::contains(args, "--list-extensions")
             || jcutils::contains(args, "--list-optimizations"))
         {
@@ -74,6 +74,7 @@ namespace javac
         Path outputDir = ".";
         std::vector<Path> classPaths = {};
         std::vector<Path> modulePaths;
+        Path includePath = {};
         TextEncoding encoding = TextEncoding::UTF8;
         std::set debugs = {DebugInfo::Lines, DebugInfo::Vars, DebugInfo::Source};
         LangLevel sourceLangLevel = LangLevel::Eight;
@@ -167,6 +168,16 @@ namespace javac
                 outputDir = {*nextArg};
                 outputDirGiven = true;
                 i++;
+                continue;
+            }
+            if (argIs("-h"))
+            {
+                if (!includePath.empty())
+                    throw std::invalid_argument("Duplicate JNI header output path given");
+                if (!hasNextArg || nextArg->empty())
+                    throw std::invalid_argument("No JNI header output path given");
+                includePath = {*nextArg};
+                ++i;
                 continue;
             }
             if (argIs("-cp", "--class-path", "--classpath"))
@@ -309,9 +320,30 @@ namespace javac
             action = makeOpt(JavacAction::Compile);
         }
 
-        return new JavacConfig(*action, srcPaths, outputDir, classPaths, encoding, debugs,
-            sourceLangLevel, targetLangLevel, verbose, nowarn, noOutput, smove(extensions), smove(modulePaths),
-            smove(optimizations), releaseGiven);
+        return new JavacConfig{
+            .action = action.value(),
+
+            .srcPaths = srcPaths,
+            .outputDir = outputDir,
+
+            .classPaths = classPaths,
+            .modulePaths = modulePaths,
+            .includePath = includePath,
+
+            .encoding = encoding,
+            .debugs = debugs,
+
+            .sourceLangLevel = sourceLangLevel,
+            .targetLangLevel = targetLangLevel,
+            .useReleasePlatform = releaseGiven,
+
+            .verbose = verbose,
+            .nowarn = nowarn,
+            .noOutput = noOutput,
+
+            .extensions = extensions,
+            .optimizations = optimizations
+        };
     }
 
     std::set<DebugInfo> ConfigParser::parseDebugInfo(std::string_view value)

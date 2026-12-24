@@ -52,8 +52,7 @@ int main(int argc, char** argv)
         #endif
     }
 
-    if (jcutils::contains(javac::args, "-h")
-        || jcutils::contains(javac::args, "--help"))
+    if (jcutils::contains(javac::args, "--help"))
     {
         jcutils::print(javac::helpDoc);
         return 1;

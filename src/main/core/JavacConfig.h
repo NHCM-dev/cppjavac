@@ -36,6 +36,9 @@ namespace javac
         std::vector<Path> classPaths;
         std::vector<Path> modulePaths;
 
+        // Include files
+        Path includePath;
+
         TextEncoding encoding; // Specify encoding of source files
         std::set<DebugInfo> debugs; // output debug information options
 
@@ -48,41 +51,6 @@ namespace javac
         bool noOutput;
         std::set<JavacExtension> extensions;
         std::set<JavacOptimization> optimizations;
-
-        JavacConfig(
-            JavacAction action,
-            std::vector<Path> srcPaths,
-            Path outputDir,
-            std::vector<Path> classPaths,
-            TextEncoding encoding,
-            std::set<DebugInfo> debugs,
-            LangLevel sourceLangLevel,
-            LangLevel targetLangLevel,
-            bool verbose,
-            bool nowarn,
-            bool noOutput,
-            std::set<JavacExtension> extensions = DefaultExtension,
-            std::vector<Path> modulePaths = {},
-            std::set<JavacOptimization> optimizations = DefaultOptimization,
-            bool useReleasePlatform = false
-        )
-        : action(action),
-          srcPaths(smove(srcPaths)),
-          outputDir(smove(outputDir)),
-          classPaths(smove(classPaths)),
-          modulePaths(smove(modulePaths)),
-          encoding(encoding),
-          debugs(smove(debugs)),
-          sourceLangLevel(sourceLangLevel),
-          targetLangLevel(targetLangLevel),
-          useReleasePlatform(useReleasePlatform),
-          verbose(verbose),
-          nowarn(nowarn),
-          noOutput(noOutput),
-          extensions(smove(extensions)),
-          optimizations(smove(optimizations))
-        {
-        }
 
         [[nodiscard]] bool hasExtension(JavacExtension extension) const
         {

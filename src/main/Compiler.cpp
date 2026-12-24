@@ -16,6 +16,7 @@
 #include "ast/parser/Parser.h"
 #include "bytecode/assembler/BCAssembler.h"
 #include "bytecode/assembler/ClassFileGenerator.h"
+#include "jni/HeaderFilesGenerator.h"
 #include "semantic/analyzer/SemanticAnalyzer.h"
 #include "semantic/binder/SemanticBinder.h"
 #include "tool/EncodingTool.h"
@@ -47,11 +48,11 @@ namespace javac
         {
             if (verbose())
             {
-                jcutils::printDebugCustom("Assembling bytecode", "bytecode");
+                jcutils::printDebugCustom("Assembling bytecode");
             }
             const auto reportError = [this](const Path& file, const std::exception& error)
             {
-                noticeError(file.string() + ": " + error.what(), "bytecode");
+                noticeError(file.string() + ": " + error.what());
             };
             bc::BCAssembler assembler(compileRtData->symbolicAST, std::nullopt, compilerConfig.debugs);
             for (auto& [path, classFile] : assembler.assemble(reportError))
@@ -60,7 +61,7 @@ namespace javac
                 {
                     if (!putFileToWrite(outputPath() / path, bc::ClassFileGenerator(smove(classFile)).generate()))
                     {
-                        noticeError("Duplicate class output: " + path.string(), "bytecode");
+                        noticeError("Duplicate class output: " + path.string());
                     }
                 }
                 catch (const std::exception& error)
@@ -68,13 +69,31 @@ namespace javac
                     reportError(path, error);
                 }
             }
-            return compileRtData->errors.empty();
+            if (compileRtData->errors.empty() && !compilerConfig.includePath.empty())
+            {
+                try
+                {
+                    HeaderFilesGenerator generator(compilerConfig.includePath, compileRtData->symbolicAST);
+                    for (const auto& [path, bytes] : generator.generate(assembler))
+                    {
+                        if (!putFileToWrite(path, bytes))
+                        {
+                            noticeError("Duplicate JNI header output: " + path.string());
+                        }
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    noticeError(error.what());
+                }
+            }
         }
         catch (const std::exception& error)
         {
             noticeError(error.what(), "bytecode");
             return false;
         }
+        return compileRtData->errors.empty();
     }
 
     bool Compiler::analyzeSources()

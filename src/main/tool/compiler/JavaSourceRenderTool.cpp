@@ -85,6 +85,7 @@ namespace javac
         public:
             explicit Renderer(const SymbolicAST& ast);
             std::string unit(const CompilationUnit& unit);
+            std::string methodDeclaration(const MethodDecl& method) const;
 
         private:
             const SymbolicAST& ast;
@@ -494,6 +495,29 @@ namespace javac
                 append(content, list(lifted->second, [&](const TypeDecl* item) { return declaration(*item, depth + 1); }, "\n\n"), "\n\n");
             owner = previous;
             return pad + head + " {\n" + (content.empty() ? "" : content + '\n') + pad + '}';
+        }
+
+        std::string Renderer::methodDeclaration(const MethodDecl& method) const
+        {
+            const auto& executable = std::get<semantic::ExecutableSymbol>(method.symbol->data);
+            const auto keywords = [](const auto& modifiers)
+            {
+                std::string result;
+                for (const auto& modifier : modifiers)
+                    if (modifier->flagType)
+                        result += std::string(render::enumName(*modifier->flagType)) + ' ';
+                return result;
+            };
+            const auto parameters = nodes(method.parameters, [&](const ParameterDecl& parameter)
+            {
+                auto declaredType = type(parameter.type);
+                if (executable.isVarargs && &parameter == method.parameters.back().get())
+                    declaredType.replace(declaredType.size() - 2, 2, "...");
+                return keywords(parameter.modifiers) + declaredType + ' '
+                    + EncodingTool::utf16ToUtf8(parameter.symbol->name);
+            });
+            return keywords(method.modifiers) + type(executable.returnType) + ' '
+                + EncodingTool::utf16ToUtf8(method.symbol->name) + '(' + parameters + ')';
         }
 
         std::string Renderer::callable(const ExecutableDecl& node, unsigned depth)
@@ -1006,6 +1030,16 @@ namespace javac
         std::map<Path, std::string> result;
         for (const auto& [file, unit] : ast.units)
             result.emplace(file, renderer.unit(unit));
+        return result;
+    }
+
+    std::map<const symbolic::MethodDecl*, std::string> JavaSourceRenderTool::renderMethodDeclarations(
+        const symbolic::SymbolicAST& ast, std::span<const symbolic::MethodDecl* const> methods)
+    {
+        Renderer renderer(ast);
+        std::map<const symbolic::MethodDecl*, std::string> result;
+        for (const auto* method : methods)
+            result.emplace(method, renderer.methodDeclaration(*method));
         return result;
     }
 }
