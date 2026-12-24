@@ -39,6 +39,7 @@ namespace jcutils
         std::string_view path, std::string_view location, std::string_view severity, Color severityColor);
 
     std::string colorString(std::string_view str);
+    std::string verboseDurationSuffix(uint64_t elapsedMs);
     void print(std::string_view str = {});
     void print(std::ostream& output, std::string_view str);
     void printBy(std::string_view str = {});

@@ -101,6 +101,13 @@ namespace jcutils
         return formatColor(str, DEFAULT_COLOR);
     }
 
+    std::string verboseDurationSuffix(uint64_t elapsedMs)
+    {
+        if (elapsedMs <= 2)
+            return {};
+        return " in " + std::to_string(elapsedMs) + " ms";
+    }
+
     void print(std::string_view str)
     {
         print(std::cout, str);

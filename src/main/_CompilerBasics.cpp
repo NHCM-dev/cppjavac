@@ -106,7 +106,7 @@ namespace javac
     void Compiler::logVerboseDuration(std::string_view message, uint64_t startedAt) const
     {
         if (verbose())
-            logVerbose(std::string(message) + " in " + std::to_string(jcutils::getMSTime() - startedAt) + " ms");
+            logVerbose(std::string(message) + jcutils::verboseDurationSuffix(jcutils::getMSTime() - startedAt));
     }
 
     bool Compiler::verbose() const

@@ -23,12 +23,12 @@ namespace javac::semantic
             return existing->second;
         }
 
-        const opt<Path> path = classpathReader.addModule(name);
-        if (!path)
+        const auto located = classpathReader.loadModule(name);
+        if (!located)
         {
             return SymbolId::Invalid;
         }
-        const opt<bc::ClassFile> file = classpathReader.readModule(*path);
+        const auto& [path, file] = *located;
         const bool automatic = !file && classpathReader.automaticModulePaths().contains(name);
         const opt<bc::ClassFile::ModuleDescriptor> descriptor = file ? file->getModuleDescriptor() : std::nullopt;
         if (!automatic && (!descriptor || descriptor->name != name))
@@ -38,7 +38,7 @@ namespace javac::semantic
 
         const SymbolId id = getOrAddModule(name);
         resolvedModules.insert(id);
-        moduleArchives.emplace(*path, id);
+        moduleArchives.emplace(path, id);
         ModuleSymbol& module = queryAsModuleSymbol(id);
         const auto registerPackage = [&](ustr_view internal)
         {
@@ -49,7 +49,7 @@ namespace javac::semantic
         if (automatic)
         {
             module.automatic = true;
-            for (const ustr& package : classpathReader.readModulePackages(*path))
+            for (const ustr& package : classpathReader.readModulePackages(path))
             {
                 module.exports.push_back({.package = registerPackage(package)});
             }
@@ -72,7 +72,7 @@ namespace javac::semantic
         }
         if (descriptor->packages.empty())
         {
-            for (const ustr& package : classpathReader.readModulePackages(*path))
+            for (const ustr& package : classpathReader.readModulePackages(path))
             {
                 registerPackage(package);
             }

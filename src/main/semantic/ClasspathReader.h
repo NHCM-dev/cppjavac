@@ -24,6 +24,12 @@ namespace javac::semantic
         opt<std::string> archiveEntry;
     };
 
+    struct LocatedModule
+    {
+        Path path;
+        opt<bc::ClassFile> descriptor;
+    };
+
     class ClasspathReader
     {
         std::function<void(std::string_view)> logVerbose;
@@ -47,6 +53,8 @@ namespace javac::semantic
         bool loadPlatformSignatures(const Path& archive);
         opt<ByteArray> readPlatformSignature(const Path& container, const std::string& name);
         void appendClasspath(const Path& path);
+        opt<Path> addRuntimeModule(ustr_view name);
+        opt<bc::ClassFile> readModule(const Path& archive);
         ZipArchive& archiveReader(const Path& archive);
         bool isMultiRelease(const Path& archive);
     public:
@@ -56,9 +64,7 @@ namespace javac::semantic
                         std::function<void(std::string_view)> logVerbose = {});
         [[nodiscard]] const std::map<ustr, Path>& automaticModulePaths() const { return automaticModules; }
         std::vector<ustr> runtimeModuleNames() const;
-        opt<Path> addRuntimeModule(ustr_view name);
-        opt<Path> addModule(ustr_view name);
-        opt<bc::ClassFile> readModule(const Path& archive);
+        opt<LocatedModule> loadModule(ustr_view name);
         std::vector<ustr> readModulePackages(const Path& archive);
         opt<ByteArray> readJarEntry(const Path& archive, const std::string& entry);
         std::string manifestAttribute(const Path& archive, std::string_view name);
