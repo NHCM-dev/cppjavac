@@ -6,7 +6,8 @@ namespace javac::semantic
 {
     bool SemanticAnalyzer::isUncheckedException(TypeId type, SourceUnitId sourceUnitId)
     {
-        return std::ranges::any_of(std::array{JAVA_LANG_RUNTIME_EXCEPTION, JAVA_LANG_ERROR}, [&](ustr_view name)
+        return allowUncheckedThrows
+            || std::ranges::any_of(std::array{JAVA_LANG_RUNTIME_EXCEPTION, JAVA_LANG_ERROR}, [&](ustr_view name)
         {
             const SymbolId unchecked = resolveTypeSymbol(name, sourceUnitId);
             return unchecked != SymbolId::Invalid

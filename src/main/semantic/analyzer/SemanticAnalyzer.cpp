@@ -14,11 +14,11 @@ namespace javac::semantic
     SemanticAnalyzer::SemanticAnalyzer(
         const std::map<Path, ast::ParserResult>& parserResults,
         const std::vector<Path>& classPaths, const std::vector<Path>& modulePaths, LangLevel sourceLevel,
-        bool useReleasePlatform, std::function<void(std::string_view)> logVerbose
+        bool useReleasePlatform, std::function<void(std::string_view)> logVerbose, bool allowUncheckedThrows
     )
     : parserResults(parserResults),
       classpathReader(classPaths, modulePaths, static_cast<unsigned>(sourceLevel), useReleasePlatform, smove(logVerbose)),
-      sourceLevel(sourceLevel)
+      sourceLevel(sourceLevel), allowUncheckedThrows(allowUncheckedThrows)
     {
     }
 

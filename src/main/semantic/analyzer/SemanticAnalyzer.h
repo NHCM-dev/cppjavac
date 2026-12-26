@@ -192,6 +192,7 @@ namespace javac::semantic
         const std::map<Path, ast::ParserResult>& parserResults;
         ClasspathReader classpathReader;
         LangLevel sourceLevel;
+        bool allowUncheckedThrows;
         std::unordered_multimap<ustr, SymbolId> sourceTypesByBinaryName;
         std::map<SymbolId, SourceUnitId> stringConcatUnits;
         void prepareStringBuilders();
@@ -614,7 +615,7 @@ namespace javac::semantic
             const std::map<Path, ast::ParserResult>& results,
             const std::vector<Path>& classPaths = {}, const std::vector<Path>& modulePaths = {},
             LangLevel sourceLevel = LangLevel::Eight, bool useReleasePlatform = false,
-            std::function<void(std::string_view)> logVerbose = {}
+            std::function<void(std::string_view)> logVerbose = {}, bool allowUncheckedThrows = false
             );
 
         SemanticResult analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback);

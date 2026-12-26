@@ -18,6 +18,7 @@ namespace javac
         JavacExtension::AllowGoto,
         JavacExtension::AllowPublicClassNameMismatch,
         JavacExtension::AllowMultiplePublicClasses,
+        JavacExtension::AllowUncheckedThrows
     };
 
     std::span<const ExtensionInfo> listExtensions()
@@ -31,39 +32,13 @@ namespace javac
             {AllowGoto, "goto"},
             {AllowPublicClassNameMismatch, "public-class-name-mismatch"},
             {AllowMultiplePublicClasses, "multiple-public-classes"},
-            // {AllowImportAliases, "import-aliases"},
             // {AllowVariableShadowing, "variable-shadowing"},
-            // {AllowTrailingCommas, "trailing-commas"},
-            // {AllowRecordDestructuring, "record-destructuring"},
-            // {AllowTupleDestructuring, "tuple-destructuring"},
-            // {AllowGuardStatements, "guard-statements"},
-            // {AllowDeferStatements, "defer-statements"},
-            // {AllowForElse, "for-else"},
-            // {AllowTryExpressions, "try-expressions"},
-            // {AllowTryWithResourcesExpressions, "try-with-resources-expressions"},
-            // {AllowUncheckedThrows, "unchecked-throws"},
+            {AllowUncheckedThrows, "unchecked-throws"},
             {AllowImplicitNewArray, "implicit-new-array"},
-            // {AllowExpressionBodiedMethods, "expression-bodied-methods"},
-            // {AllowNullCoalescing, "null-coalescing"},
-            // {AllowNullCoalescingAssignment, "null-coalescing-assignment"},
-            // {AllowSafeNavigation, "safe-navigation"},
-            // {AllowStringInterpolation, "string-interpolation"},
-            // {AllowCollectionLiterals, "collection-literals"},
-            // {AllowSpreadArguments, "spread-arguments"},
             // {AllowUnsignedIntegers, "unsigned-integers"},
-            // {AllowCompileTimeEvaluation, "compile-time-evaluation"},
-            // {AllowReturnTypeOverloading, "return-type-overloading"},
-            // {AllowNamedArguments, "named-arguments"},
             // {AllowOperatorOverloading, "operator-overloading"},
-            // {AllowExtensionMethods, "extension-methods"},
             // {AllowLocalFunctions, "local-functions"},
-            // {AllowImplicitVariableTypes, "implicit-variable-types"},
-            // {AllowAutoTypeConversion, "auto-type-conversion"},
             // {AllowTypeAliases, "type-aliases"},
-            // {AllowDelegation, "delegation"},
-            // {AllowMixinInterfaces, "mixin-interfaces"},
-            // {AllowNamedConstructorFactories, "named-constructor-factories"},
-            // {AllowProperties, "properties"},
         };
         return extensions;
     }

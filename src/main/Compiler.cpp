@@ -237,7 +237,8 @@ namespace javac
                 compileRtData->parserResults,
                 compilerConfig.classPaths,
                 compilerConfig.modulePaths,
-                compilerConfig.sourceLangLevel, compilerConfig.useReleasePlatform, smove(dependencyLog));
+                compilerConfig.sourceLangLevel, compilerConfig.useReleasePlatform, smove(dependencyLog),
+                compilerConfig.hasExtension(JavacExtension::AllowUncheckedThrows));
             compileRtData->semanticResult = analyzer.analyze(&errorCallback);
             logVerboseDuration("Semantic analysis recorded "
                 + std::to_string(compileRtData->semanticResult.symbols.size()) + " symbol(s)", startedAt);
