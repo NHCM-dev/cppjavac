@@ -13,13 +13,33 @@ namespace javac
             {
                 LoweringWalker::expression(expr);
                 auto* initializer = dynamic_cast<ast::ArrayInitializerExpr*>(expr.get());
-                if (!initializer || !initializer->implicitCreation)
+                if (!initializer)
                     return;
-
-                const auto& info = semantics.requireExpression(*initializer);
-                if (info.collectionInitializer)
+                const auto* info = semantics.findExpression(*initializer);
+                if (info && info->collectionInitializer)
+                {
+                    const auto& binding = *info->collectionInitializer;
+                    if (binding.recordType != semantic::TypeId::Invalid)
+                    {
+                        auto creation = makeUniq<ast::NewExpr>();
+                        creation->range = initializer->range;
+                        creation->type.objectType = ast::ObjectType::Inferred;
+                        creation->arguments = smove(initializer->elements);
+                        semantics.writtenTypes.emplace(&creation->type, binding.recordType);
+                        semantics.invocations.emplace(creation.get(), semantic::InvocationInfo{
+                            .target = binding.constructor,
+                            .receiverType = binding.recordType,
+                            .signature = {.parameterTypes = binding.elementTypes, .returnType = binding.recordType}
+                        });
+                        semantics.expressions.emplace(creation.get(), semantic::ExpressionInfo{.type = binding.recordType});
+                        semantics.expressions.erase(initializer);
+                        expr = smove(creation);
+                    }
                     return;
-                const auto type = info.type;
+                }
+                if (!initializer->implicitCreation)
+                    return;
+                const auto type = semantics.requireExpressionType(*initializer);
                 auto creation = makeUniq<ast::NewArrayExpr>();
                 auto element = type;
                 while (const auto* array = std::get_if<semantic::ArrayType>(&semantics.requireType(element)))

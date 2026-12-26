@@ -327,6 +327,12 @@ namespace javac::semantic
                     : formatDiagnostic("array initializer cannot initialize a value of type {}", {type(0)});
             case InvalidCollectionEntry:
                 return "map initializer entries must have the form {key, value}";
+            case InvalidRecordInitializerArity:
+                return formatDiagnostic("record initializer for {} requires {} component value(s)",
+                    {type(0), std::string(name.begin(), name.end())});
+            case MissingRecordInitializerConstructor:
+                return formatDiagnostic("record initializer for {} requires an available, accessible canonical constructor",
+                    {type(0)});
             case InvalidStructureBinding:
                 return formatDiagnostic("cannot bind {} components from {}", {std::string(name.begin(), name.end()), type(0)});
             case InvalidInferredLocalType:

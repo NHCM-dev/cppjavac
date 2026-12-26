@@ -15,13 +15,13 @@ namespace javac::semantic
         const std::map<Path, ast::ParserResult>& parserResults,
         const std::vector<Path>& classPaths, const std::vector<Path>& modulePaths, LangLevel sourceLevel,
         bool useReleasePlatform, std::function<void(std::string_view)> logVerbose, bool allowUncheckedThrows,
-        bool allowImplicitNewCollection, bool allowImplicitNewArray, bool allowStructureBinding
+        bool allowImplicitNewCollection, bool allowImplicitNewArray, bool allowStructureBinding, bool allowImplicitNewRecord
     )
     : parserResults(parserResults),
       classpathReader(classPaths, modulePaths, static_cast<unsigned>(sourceLevel), useReleasePlatform, smove(logVerbose)),
       sourceLevel(sourceLevel), allowUncheckedThrows(allowUncheckedThrows),
       allowImplicitNewCollection(allowImplicitNewCollection), allowImplicitNewArray(allowImplicitNewArray),
-      allowStructureBinding(allowStructureBinding)
+      allowStructureBinding(allowStructureBinding), allowImplicitNewRecord(allowImplicitNewRecord)
     {
     }
 

@@ -295,6 +295,52 @@ def check_implicit_collections(compiler, javac, env, root):
             raise AssertionError(f"Expected {expected_error!r}: {result.stderr}")
 
 
+def check_implicit_records(compiler, javac, env, root):
+    if int(re.search(r"javac (\d+)", run(javac, "-version"))[1]) < 16:
+        return
+    library = root / "record-library"
+    record = root / "PairRecord.java"
+    record.write_text("""public record PairRecord<T>(T label, long value) {
+        public PairRecord(long ignored, T label) { this(label, -1L); }
+    }""", encoding="utf-8")
+    run(javac, "-d", library, record)
+    source = root / "ImplicitRecords.java"
+    source.write_text("""public class ImplicitRecords {
+        static int count;
+        static int next() { return ++count; }
+        static PairRecord<String> pair() { return {"return", next()}; }
+        static String read(PairRecord<PairRecord<Integer>> record) {
+            return record.label().label() + ":" + record.label().value() + ":" + record.value();
+        }
+        public static void main(String[] args) {
+            PairRecord<String> pair = {"first", next()};
+            System.out.println(pair.label() + ":" + pair.value());
+            pair = {"assigned", next()};
+            System.out.println(pair.label() + ":" + pair.value());
+            System.out.println(pair().label());
+            System.out.println(read({{4, next()}, next()}));
+        }
+    }""", encoding="utf-8")
+    classes = root / "record-classes"
+    flags = ["--no-extensions", "-ex:implicit-new-record", "-cp", library]
+    run(compiler, *flags, "-o", classes, source, env=env)
+    output = run(javac.with_stem("java"), "-Xverify:all", "-cp", os.pathsep.join(map(str, (classes, library))),
+                 "ImplicitRecords")
+    if output.splitlines() != ["first:1", "assigned:2", "return", "4:4:5"]:
+        raise AssertionError(f"Unexpected implicit record results: {output!r}")
+
+    for declaration, options, message in (
+        ('PairRecord<String> r = {"x"};', flags, "requires 2 component value(s)"),
+        ('PairRecord<String> r = {1, 2};', flags, "cannot be converted"),
+        ('PairRecord<String> r = {"x", 1};', ["--no-extensions", "-cp", library], "cannot initialize"),
+    ):
+        source.write_text(f"class ImplicitRecords {{ {declaration} }}", encoding="utf-8")
+        rejected = subprocess.run([compiler, *options, "--no-output", source], env=env,
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        if not rejected.returncode or message not in rejected.stderr:
+            raise AssertionError(f"Expected {message!r}: {rejected.stderr}")
+
+
 def check_structure_bindings(compiler, javac, env, root):
     dependency = root / "binding-dependency"
     dependency.mkdir()
@@ -454,6 +500,7 @@ def main():
             raise AssertionError(f"Final local debug ranges: expected {expected_rows}, got {actual_rows}")
         check_implicit_arrays(compiler, javac, env, root)
         check_implicit_collections(compiler, javac, env, root)
+        check_implicit_records(compiler, javac, env, root)
         check_structure_bindings(compiler, javac, env, root)
         check_jni_headers(compiler, javac, env, root)
     print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")

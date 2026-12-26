@@ -48,6 +48,7 @@ namespace javac::semantic
         SymbolId constructor = SymbolId::Invalid;
         SymbolId insertion = SymbolId::Invalid;
         std::vector<TypeId> elementTypes;
+        TypeId recordType = TypeId::Invalid;
     };
 
     struct ExpressionInfo
@@ -146,6 +147,8 @@ namespace javac::semantic
         InvalidEnclosingQualifier,
         InvalidInitializer,
         InvalidCollectionEntry,
+        InvalidRecordInitializerArity,
+        MissingRecordInitializerConstructor,
         InvalidStructureBinding,
         InvalidInferredLocalType,
         InitializerCannotComplete,

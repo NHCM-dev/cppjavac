@@ -241,7 +241,8 @@ namespace javac
                 compilerConfig.hasExtension(JavacExtension::AllowUncheckedThrows),
                 compilerConfig.hasExtension(JavacExtension::AllowImplicitNewCollection),
                 compilerConfig.hasExtension(JavacExtension::AllowImplicitNewArray),
-                compilerConfig.hasExtension(JavacExtension::AllowStructureBinding));
+                compilerConfig.hasExtension(JavacExtension::AllowStructureBinding),
+                compilerConfig.hasExtension(JavacExtension::AllowImplicitNewRecord));
             compileRtData->semanticResult = analyzer.analyze(&errorCallback);
             logVerboseDuration("Semantic analysis recorded "
                 + std::to_string(compileRtData->semanticResult.symbols.size()) + " symbol(s)", startedAt);

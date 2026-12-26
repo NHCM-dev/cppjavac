@@ -590,6 +590,7 @@ namespace javac::ast
         uptr<Expr> value;
         if (checkSymbol(SymbolType::LBrace) && (extensionEnabled(JavacExtension::AllowImplicitNewArray)
             || extensionEnabled(JavacExtension::AllowImplicitNewCollection)
+            || extensionEnabled(JavacExtension::AllowImplicitNewRecord)
             || extensionEnabled(JavacExtension::AllowStructureBinding)))
         {
             auto array = parseArrayInitializerExpr();

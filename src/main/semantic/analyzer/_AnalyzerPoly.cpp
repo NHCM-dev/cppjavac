@@ -163,7 +163,7 @@ namespace javac::semantic
                     collectPolyConstraints(method, element.get(), component, unit, scope, bindings, constraints, deferred);
                 }
             }
-            else if (const auto collection = collectionInitializer(formal, unit, scope))
+            else if (const auto collection = braceInitializer(formal, unit, scope))
             {
                 const auto constrain = [&](const ast::Expr& element, TypeId type)
                 {
@@ -549,7 +549,7 @@ namespace javac::semantic
                         return {};
                 return {.type = expected};
             }
-            const auto collection = collectionInitializer(expected, sourceUnitId, scopeId);
+            const auto collection = braceInitializer(expected, sourceUnitId, scopeId);
             if (!collection)
                 return {};
             const auto& types = collection->elementTypes;

@@ -196,7 +196,9 @@ namespace javac::semantic
         bool allowImplicitNewCollection;
         bool allowImplicitNewArray;
         bool allowStructureBinding;
-        opt<CollectionInitializer> collectionInitializer(TypeId target, SourceUnitId unit, ScopeId scope);
+        bool allowImplicitNewRecord;
+        opt<CollectionInitializer> braceInitializer(TypeId target, SourceUnitId unit, ScopeId scope);
+        opt<CollectionInitializer> recordInitializer(TypeId target, SymbolId owner, SourceUnitId unit, ScopeId scope);
         std::unordered_multimap<ustr, SymbolId> sourceTypesByBinaryName;
         std::map<SymbolId, SourceUnitId> stringConcatUnits;
         void prepareStringBuilders();
@@ -621,7 +623,8 @@ namespace javac::semantic
             const std::vector<Path>& classPaths = {}, const std::vector<Path>& modulePaths = {},
             LangLevel sourceLevel = LangLevel::Eight, bool useReleasePlatform = false,
             std::function<void(std::string_view)> logVerbose = {}, bool allowUncheckedThrows = false,
-            bool allowImplicitNewCollection = false, bool allowImplicitNewArray = true, bool allowStructureBinding = false
+            bool allowImplicitNewCollection = false, bool allowImplicitNewArray = true, bool allowStructureBinding = false,
+            bool allowImplicitNewRecord = false
             );
 
         SemanticResult analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback);

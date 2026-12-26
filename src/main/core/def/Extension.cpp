@@ -25,6 +25,7 @@ namespace javac
 
         JavacExtension::AllowImplicitNewArray,
         JavacExtension::AllowImplicitNewCollection,
+        JavacExtension::AllowImplicitNewRecord,
         JavacExtension::AllowStructureBinding,
     };
 
@@ -45,6 +46,7 @@ namespace javac
             {AllowImplicitNewArray, "implicit-new-array"},
 
             {AllowImplicitNewCollection, "implicit-new-collection"},
+            {AllowImplicitNewRecord, "implicit-new-record"},
             {AllowStructureBinding, "structure-binding"},
             // {AllowUnsignedIntegers, "unsigned-integers"},
             // {AllowOperatorOverloading, "operator-overloading"},

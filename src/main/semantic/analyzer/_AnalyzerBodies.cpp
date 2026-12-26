@@ -416,12 +416,105 @@ namespace javac::semantic
         return value && implicitPrimitiveConvert(*value, *narrow).has_value();
     }
 
-    opt<CollectionInitializer> SemanticAnalyzer::collectionInitializer(TypeId target, SourceUnitId unit, ScopeId scope)
+    opt<CollectionInitializer> SemanticAnalyzer::recordInitializer(TypeId target, SymbolId owner,
+        SourceUnitId unit, ScopeId scope)
     {
-        if ((!allowImplicitNewCollection && !allowStructureBinding) || target == TypeId::Invalid)
+        std::vector<ustr> descriptors;
+        if (const auto* origin = std::get_if<SourceDeclaration>(&querySymbol(owner).origin))
+        {
+            const auto& record = dynamic_cast<const ast::RecordDecl&>(*origin->node);
+            for (const auto& component : record.components)
+            {
+                auto descriptor = erasedParameterType(resolveType(component.type, origin->unit,
+                    queryAsTypeSymbol(owner).memberScope, false));
+                if (!descriptor)
+                    return std::nullopt;
+                descriptors.push_back(component.varargs ? u"[" + *descriptor : smove(*descriptor));
+            }
+        }
+        else if (const auto* origin = std::get_if<ClassFileDeclaration>(&querySymbol(owner).origin))
+        {
+            auto name = queryAsTypeSymbol(owner).binaryName;
+            std::ranges::replace(name, u'.', u'/');
+            const auto* located = classpathReader.readClass(name, origin->container);
+            const auto* attribute = located ? located->file.findAttribute<bc::RecordAttr>() : nullptr;
+            if (!attribute)
+                return std::nullopt;
+            HexReader reader(attribute->bytes());
+            const auto count = reader.readU2();
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                reader.skip(2); // Component name.
+                const auto descriptor = located->file.utf8At(reader.readU2());
+                if (!descriptor)
+                    return std::nullopt;
+                auto& normalized = descriptors.emplace_back(*descriptor);
+                std::ranges::replace(normalized, u'/', u'.');
+                const auto attributes = reader.readU2();
+                for (std::size_t j = 0; j < attributes; ++j)
+                {
+                    reader.skip(2); // Attribute name.
+                    reader.skip(reader.readU4());
+                }
+            }
+        }
+        else
+            return std::nullopt;
+
+        loadExternalMembers(owner);
+        for (const auto constructor : queryAsTypeSymbol(owner).constructors)
+        {
+            const auto& executable = queryAsExecutableSymbol(constructor);
+            if (executable.parameters.size() != descriptors.size()
+                || !isMemberAccessible(constructor, unit, scope, target))
+                continue;
+            const auto matches = std::ranges::equal(executable.parameters, descriptors,
+                [&](SymbolId parameter, const ustr& descriptor)
+                {
+                    return erasedParameterType(queryAsVariableSymbol(parameter).type) == descriptor;
+                });
+            if (!matches)
+                continue;
+
+            auto concrete = std::get<DeclaredType>(queryType(target));
+            for (auto& argument : concrete.arguments)
+            {
+                if (const auto* wildcard = std::get_if<WildcardType>(&queryType(argument)))
+                {
+                    if (wildcard->kind == WildcardKind::Unbounded)
+                    {
+                        const auto object = resolveTypeSymbol(JAVA_LANG_OBJECT, unit);
+                        if (object == SymbolId::Invalid)
+                            return std::nullopt;
+                        argument = addType(DeclaredType{.declaration = object});
+                    }
+                    else
+                        argument = wildcard->bound;
+                }
+            }
+            const auto recordType = addType(smove(concrete));
+            if (!canInvokeWith(recordType, target, false))
+                return std::nullopt;
+            const auto bindings = receiverBindings(recordType);
+            CollectionInitializer initializer{.constructor = constructor, .recordType = recordType};
+            for (const auto parameter : executable.parameters)
+                initializer.elementTypes.push_back(substituteType(queryAsVariableSymbol(parameter).type, bindings));
+            return initializer;
+        }
+        return std::nullopt;
+    }
+
+    opt<CollectionInitializer> SemanticAnalyzer::braceInitializer(TypeId target, SourceUnitId unit, ScopeId scope)
+    {
+        if ((!allowImplicitNewCollection && !allowStructureBinding && !allowImplicitNewRecord)
+            || target == TypeId::Invalid)
             return std::nullopt;
         const auto* declared = std::get_if<DeclaredType>(&queryType(target));
         if (!declared)
+            return std::nullopt;
+        if (allowImplicitNewRecord && queryAsTypeSymbol(declared->declaration).kind == TypeDeclarationKind::Record)
+            return recordInitializer(target, declared->declaration, unit, scope);
+        if (!allowImplicitNewCollection && !allowStructureBinding)
             return std::nullopt;
         const auto entry = resolveTypeSymbol(u"java.util.Map.Entry", unit);
         const auto entryType = entry == SymbolId::Invalid ? TypeId::Invalid : projectReceiver(target, entry);
@@ -539,13 +632,22 @@ namespace javac::semantic
                 result.expressions[input].type = target;
                 return target;
             }
-            if (auto initializer = collectionInitializer(target, sourceUnitId, scopeId))
+            if (auto initializer = braceInitializer(target, sourceUnitId, scopeId))
             {
                 const auto& types = initializer->elementTypes;
                 if (initializer->insertion == SymbolId::Invalid)
                 {
                     if (array->elements.size() != types.size())
-                        noticeError(SemanticErrorKind::InvalidCollectionEntry, sourceUnitId, input->range);
+                    {
+                        if (initializer->recordType != TypeId::Invalid)
+                        {
+                            const auto count = std::to_string(types.size());
+                            noticeError(SemanticErrorKind::InvalidRecordInitializerArity, sourceUnitId, input->range,
+                                {}, {target}, std::nullopt, ustr(count.begin(), count.end()));
+                        }
+                        else
+                            noticeError(SemanticErrorKind::InvalidCollectionEntry, sourceUnitId, input->range);
+                    }
                     else
                         for (std::size_t i = 0; i < types.size(); ++i)
                             analyzeInitializer(array->elements[i].get(), types[i], sourceUnitId, scopeId);
@@ -571,6 +673,12 @@ namespace javac::semantic
                 result.expressions[input].type = target;
                 result.expressions[input].collectionInitializer = smove(initializer);
                 return target;
+            }
+            if (const auto* declared = std::get_if<DeclaredType>(&queryType(target));
+                allowImplicitNewRecord && declared && queryAsTypeSymbol(declared->declaration).kind == TypeDeclarationKind::Record)
+            {
+                noticeError(SemanticErrorKind::MissingRecordInitializerConstructor, sourceUnitId, input->range, {}, {target});
+                return TypeId::Invalid;
             }
             noticeError(SemanticErrorKind::InvalidInitializer, sourceUnitId, input->range, {}, {target});
             return TypeId::Invalid;

@@ -101,6 +101,27 @@ ClassC.java
 public ClassC {}
 public ClassD {} // Legit
 ```
+## Unchecked throws
+Default: **ON**  
+Extensions: `AllowUncheckedThrows`  
+CLI arguments: `-ex:unchecked-throws`  
+
+In original Java, some throw statement with specific types of `Throwable` values will require a catch or explicit method `throws` declaration. Otherwise, javac will mark it as error. By enabling `AllowUncheckedThrows` extension, these errors will be ignored. Eventually the exception is still going to be thrown by JVM.  
+
+Before:
+```java
+void method() // Illegal, there is no catch block or throws declaration in the callee method
+{
+    Files.writeAllBytes(XXX); // This method originally throws an IOException
+}
+```
+After:
+```java
+void method() // Legit
+{
+    Files.writeAllBytes(XXX);
+}
+```
 ## Implicit new array
 Default: **ON**  
 Extensions: `AllowImplicitNewArray`  
