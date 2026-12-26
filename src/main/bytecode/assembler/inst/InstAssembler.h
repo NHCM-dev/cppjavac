@@ -268,6 +268,7 @@ namespace javac::bc
         void pushNewArrayExpr(const symbolic::NewArrayExpr& expr);
         void pushArrayInitializerExpr(const symbolic::ArrayInitializerExpr& expr, semantic::TypeId arrayType);
         void emitNewArray(semantic::TypeId component);
+        void pushCollectionInitializer(const symbolic::ArrayInitializerExpr& expr);
 
         void pushNameGetExpr(const symbolic::NameExpr& nameExpr);
         void pushMemberGetExpr(const symbolic::MemberAccessExpr& memberExpr);

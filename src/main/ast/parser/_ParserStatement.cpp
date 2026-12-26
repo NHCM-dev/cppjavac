@@ -29,6 +29,8 @@ namespace javac::ast
 
     bool Parser::checkVariableDecl()
     {
+        if (checkStructureBinding())
+            return true;
         if (startsNewExpression())
         {
             return false;
@@ -181,6 +183,8 @@ namespace javac::ast
                 advance(); // for
                 advance(); // (
                 parseModifierFlags();
+                if (checkStructureBinding(true))
+                    return true;
                 parseTypeNode();
                 if (!(allowUnnamedVariables() && matchKeyword(UNDERSCORE)))
                 {
@@ -372,6 +376,32 @@ namespace javac::ast
 
         statement->body = parseStatement(jcutils::StatementContext::Embedded);
         statement->range->end = statement->body->range->end;
+        if (statement->variableDecl.declarators.size() > 1)
+        {
+            auto bindings = makeUniq<VariableDecl>(smove(statement->variableDecl));
+            auto& temporary = bindings->declarators.front();
+            auto& iteration = statement->variableDecl;
+            iteration = VariableDecl{};
+            iteration.range = bindings->range;
+            iteration.type.objectType = ObjectType::Inferred;
+            iteration.type.range = bindings->type.range;
+            auto& element = iteration.declarators.emplace_back();
+            element.name = temporary.name + u"-element";
+            element.range = temporary.range;
+            auto reference = makeUniq<NameExpr>();
+            reference->name = element.name;
+            reference->range = temporary.range;
+            temporary.initializer = smove(reference);
+
+            auto declaration = makeUniq<DeclStatement>();
+            declaration->range = bindings->range;
+            declaration->declaration = smove(bindings);
+            auto body = makeUniq<BlockStatement>();
+            body->range = statement->body->range;
+            body->statements.push_back(smove(declaration));
+            body->statements.push_back(smove(statement->body));
+            statement->body = smove(body);
+        }
 
         return statement;
     }

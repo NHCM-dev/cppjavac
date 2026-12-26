@@ -325,6 +325,12 @@ namespace javac::semantic
             case InvalidInitializer:
                 return involvedTypes.empty() ? "array initializer requires an array target type"
                     : formatDiagnostic("array initializer cannot initialize a value of type {}", {type(0)});
+            case InvalidCollectionEntry:
+                return "map initializer entries must have the form {key, value}";
+            case InvalidStructureBinding:
+                return formatDiagnostic("cannot bind {} components from {}", {std::string(name.begin(), name.end()), type(0)});
+            case InvalidInferredLocalType:
+                return formatDiagnostic("cannot infer a local variable type from {}", {type(0)});
             case InitializerCannotComplete:
                 return "initializer must be able to complete normally";
             case UnreachableStatement:

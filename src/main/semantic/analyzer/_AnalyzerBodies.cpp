@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "SemanticAnalyzer.h"
+#include "main/bytecode/defs/AttributeDef.h"
 
 namespace javac::semantic
 {
@@ -415,6 +416,93 @@ namespace javac::semantic
         return value && implicitPrimitiveConvert(*value, *narrow).has_value();
     }
 
+    opt<CollectionInitializer> SemanticAnalyzer::collectionInitializer(TypeId target, SourceUnitId unit, ScopeId scope)
+    {
+        if ((!allowImplicitNewCollection && !allowStructureBinding) || target == TypeId::Invalid)
+            return std::nullopt;
+        const auto* declared = std::get_if<DeclaredType>(&queryType(target));
+        if (!declared)
+            return std::nullopt;
+        const auto entry = resolveTypeSymbol(u"java.util.Map.Entry", unit);
+        const auto entryType = entry == SymbolId::Invalid ? TypeId::Invalid : projectReceiver(target, entry);
+        const bool isEntry = entryType != TypeId::Invalid;
+        if (!isEntry && !allowImplicitNewCollection)
+            return std::nullopt;
+        if (isEntry && queryAsTypeSymbol(declared->declaration).kind != TypeDeclarationKind::Interface)
+        {
+            const auto& name = queryAsTypeSymbol(declared->declaration).binaryName;
+            if (name != u"java.util.AbstractMap$SimpleEntry" && name != u"java.util.AbstractMap$SimpleImmutableEntry")
+                return std::nullopt;
+        }
+        const auto map = resolveTypeSymbol(u"java.util.Map", unit);
+        const auto collection = resolveTypeSymbol(u"java.util.Collection", unit);
+        const auto mapType = map == SymbolId::Invalid ? TypeId::Invalid : projectReceiver(target, map);
+        const bool isMap = mapType != TypeId::Invalid;
+        const auto owner = isMap ? map : collection;
+        const auto projected = isEntry ? entryType : isMap ? mapType
+            : collection == SymbolId::Invalid ? TypeId::Invalid : projectReceiver(target, collection);
+        if (projected == TypeId::Invalid)
+            return std::nullopt;
+
+        CollectionInitializer initializer;
+        initializer.elementTypes = std::get<DeclaredType>(queryType(projected)).arguments;
+        const auto object = resolveTypeSymbol(JAVA_LANG_OBJECT, unit);
+        if (object == SymbolId::Invalid)
+            return std::nullopt;
+        const auto objectType = addType(DeclaredType{.declaration = object});
+        initializer.elementTypes.resize(isMap || isEntry ? 2 : 1, objectType);
+        for (auto& argument : initializer.elementTypes)
+            if (const auto* wildcard = std::get_if<WildcardType>(&queryType(argument)))
+                argument = wildcard->kind == WildcardKind::Unbounded ? objectType : wildcard->bound;
+
+        auto implementation = declared->declaration;
+        const auto kind = queryAsTypeSymbol(implementation).kind;
+        if (kind == TypeDeclarationKind::Interface
+            || jcutils::contains(querySymbol(implementation).modifiers, FlagType::Abstract))
+        {
+            const auto set = resolveTypeSymbol(u"java.util.Set", unit);
+            const bool isSet = !isMap && set != SymbolId::Invalid && projectReceiver(target, set) != TypeId::Invalid;
+            implementation = resolveTypeSymbol(isEntry ? u"java.util.AbstractMap.SimpleEntry"
+                : isMap ? u"java.util.LinkedHashMap"
+                : isSet ? u"java.util.LinkedHashSet" : u"java.util.ArrayList", unit);
+            if (implementation == SymbolId::Invalid)
+                return std::nullopt;
+            const auto concrete = addType(DeclaredType{.declaration = implementation, .arguments = initializer.elementTypes});
+            if (!canInvokeWith(concrete, target, false))
+                return std::nullopt;
+        }
+        else if (kind != TypeDeclarationKind::Class || (declared->enclosingType != TypeId::Invalid
+            && !jcutils::contains(querySymbol(implementation).modifiers, FlagType::Static)))
+        {
+            return std::nullopt;
+        }
+
+        ensureConstructors(implementation);
+        for (const auto constructor : queryAsTypeSymbol(implementation).constructors)
+        {
+            const auto& executable = queryAsExecutableSymbol(constructor);
+            if (executable.parameters.size() == (isEntry ? 2 : 0) && executable.externalEnclosingParameter == TypeId::Invalid
+                && isMemberAccessible(constructor, unit, scope))
+            {
+                initializer.constructor = constructor;
+                break;
+            }
+        }
+        if (initializer.constructor == SymbolId::Invalid)
+            return std::nullopt;
+        if (isEntry)
+            return initializer;
+        for (const auto method : findMembers(owner, isMap ? u"put" : u"add", MemberKind::Method))
+        {
+            if (queryAsExecutableSymbol(method).parameters.size() == initializer.elementTypes.size())
+            {
+                initializer.insertion = method;
+                return initializer;
+            }
+        }
+        return std::nullopt;
+    }
+
     TypeId SemanticAnalyzer::analyzeInitializer(const ast::Expr* input, TypeId target,
         SourceUnitId sourceUnitId, ScopeId scopeId)
     {
@@ -440,7 +528,8 @@ namespace javac::semantic
                 noticeError(SemanticErrorKind::InvalidInitializer, sourceUnitId, input->range);
                 return TypeId::Invalid;
             }
-            if (const ArrayType* type = std::get_if<ArrayType>(&queryType(target)); type && isReifiable(target))
+            if (const ArrayType* type = std::get_if<ArrayType>(&queryType(target));
+                type && (!array->implicitCreation || allowImplicitNewArray) && isReifiable(target))
             {
                 const auto component = type->component;
                 for (const uptr<ast::Expr>& element : array->elements)
@@ -448,6 +537,39 @@ namespace javac::semantic
                     analyzeInitializer(element.get(), component, sourceUnitId, scopeId);
                 }
                 result.expressions[input].type = target;
+                return target;
+            }
+            if (auto initializer = collectionInitializer(target, sourceUnitId, scopeId))
+            {
+                const auto& types = initializer->elementTypes;
+                if (initializer->insertion == SymbolId::Invalid)
+                {
+                    if (array->elements.size() != types.size())
+                        noticeError(SemanticErrorKind::InvalidCollectionEntry, sourceUnitId, input->range);
+                    else
+                        for (std::size_t i = 0; i < types.size(); ++i)
+                            analyzeInitializer(array->elements[i].get(), types[i], sourceUnitId, scopeId);
+                }
+                else for (const auto& element : array->elements)
+                {
+                    if (types.size() == 1)
+                    {
+                        analyzeInitializer(element.get(), types.front(), sourceUnitId, scopeId);
+                        continue;
+                    }
+                    const auto* entry = dynamic_cast<const ast::ArrayInitializerExpr*>(element.get());
+                    if (!entry || entry->elements.size() != 2)
+                    {
+                        noticeError(SemanticErrorKind::InvalidCollectionEntry, sourceUnitId, element->range);
+                        continue;
+                    }
+                    for (std::size_t i = 0; i < types.size(); ++i)
+                        analyzeInitializer(entry->elements[i].get(), types[i], sourceUnitId, scopeId);
+                }
+                for (const auto exception : queryAsExecutableSymbol(initializer->constructor).thrownTypes)
+                    checkThrownException(exception, *input, sourceUnitId, scopeId);
+                result.expressions[input].type = target;
+                result.expressions[input].collectionInitializer = smove(initializer);
                 return target;
             }
             noticeError(SemanticErrorKind::InvalidInitializer, sourceUnitId, input->range, {}, {target});
@@ -595,6 +717,91 @@ namespace javac::semantic
         }
     }
 
+    std::vector<SymbolId> SemanticAnalyzer::structureMembers(TypeId receiver, SourceUnitId unit, ScopeId scope)
+    {
+        const auto* declared = std::get_if<DeclaredType>(&queryType(receiver));
+        if (!declared)
+            return {};
+        const auto owner = declared->declaration;
+        const auto entry = resolveTypeSymbol(u"java.util.Map.Entry", unit);
+        std::vector<ustr> accessors;
+        auto accessorOwner = owner;
+        if (entry != SymbolId::Invalid && projectReceiver(receiver, entry) != TypeId::Invalid)
+        {
+            accessors = {u"getKey", u"getValue"};
+            accessorOwner = entry;
+        }
+        else if (queryAsTypeSymbol(owner).kind == TypeDeclarationKind::Record)
+        {
+            if (const auto* origin = std::get_if<SourceDeclaration>(&querySymbol(owner).origin))
+            {
+                if (const auto* record = dynamic_cast<const ast::RecordDecl*>(origin->node))
+                    for (const auto& component : record->components)
+                        accessors.push_back(component.name);
+            }
+            else if (const auto* origin = std::get_if<ClassFileDeclaration>(&querySymbol(owner).origin))
+            {
+                auto name = queryAsTypeSymbol(owner).binaryName;
+                std::ranges::replace(name, u'.', u'/');
+                const auto* record = classpathReader.readClass(name, origin->container);
+                const auto* attribute = record ? record->file.findAttribute<bc::RecordAttr>() : nullptr;
+                if (!attribute)
+                    return {};
+                HexReader reader(attribute->bytes());
+                const auto count = reader.readU2();
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    const auto component = record->file.utf8At(reader.readU2());
+                    if (!component)
+                        return {};
+                    accessors.emplace_back(*component);
+                    reader.skip(2); // Component descriptor.
+                    const auto attributes = reader.readU2();
+                    for (std::size_t j = 0; j < attributes; ++j)
+                    {
+                        reader.skip(2); // Attribute name.
+                        reader.skip(reader.readU4());
+                    }
+                }
+            }
+        }
+        else
+        {
+            loadExternalMembers(owner);
+            std::vector<SymbolId> fields;
+            for (const auto& [name, declarations] : queryScope(queryAsTypeSymbol(owner).memberScope).variables)
+            {
+                for (const auto& declaration : declarations)
+                {
+                    const auto& symbol = querySymbol(declaration.symbol);
+                    const auto* field = std::get_if<VariableSymbol>(&symbol.data);
+                    if (!field || field->kind != VariableKind::Field || jcutils::contains(symbol.modifiers, FlagType::Static))
+                        continue;
+                    if (!isMemberAccessible(declaration.symbol, unit, scope, receiver))
+                        return {};
+                    fields.push_back(declaration.symbol);
+                }
+            }
+            std::ranges::sort(fields); // Symbols are allocated in field declaration order.
+            return fields;
+        }
+        std::vector<SymbolId> members;
+        for (const auto& name : accessors)
+        {
+            const auto methods = findMembers(accessorOwner, name, MemberKind::Method);
+            const auto found = std::ranges::find_if(methods, [&](SymbolId method)
+            {
+                return queryAsExecutableSymbol(method).parameters.empty()
+                    && !jcutils::contains(querySymbol(method).modifiers, FlagType::Static)
+                    && isMemberAccessible(method, unit, scope, receiver);
+            });
+            if (found == methods.end())
+                return {};
+            members.push_back(*found);
+        }
+        return members;
+    }
+
     void SemanticAnalyzer::analyzeLocal(const ast::VariableDecl& declaration, SourceUnitId sourceUnitId,
         ScopeId scopeId)
     {
@@ -606,6 +813,7 @@ namespace javac::semantic
         const TypeId baseType = inferred ? TypeId::Invalid : resolveType(declaration.type, sourceUnitId, scopeId);
         ScopeRecord& scope = queryScope(scopeId);
         ScopeNames& names = scope.variables;
+        std::vector<SymbolId> components;
         for (const ast::VariableDeclarator& declarator : declaration.declarators)
         {
             for (const auto& dimension : declarator.dimensions)
@@ -659,9 +867,51 @@ namespace javac::semantic
                 names.at(declarator.name).back().visibleFrom = declarator.range->begin;
             }
 
-            const TypeId init = analyzeInitializer(declarator.initializer.get(), type, sourceUnitId, scopeId);
+            TypeId init = TypeId::Invalid;
+            if (const auto* component = dynamic_cast<const ast::StructureComponentExpr*>(declarator.initializer.get()))
+            {
+                const auto receiver = result.requireDeclarationId(declaration.declarators.front());
+                const auto receiverType = queryAsVariableSymbol(receiver).type;
+                if (receiverType != TypeId::Invalid)
+                {
+                    if (const auto* array = std::get_if<ArrayType>(&queryType(receiverType)))
+                        init = array->component;
+                    else
+                    {
+                        if (component->index == 0)
+                            components = structureMembers(receiverType, sourceUnitId, scopeId);
+                        if (components.size() == component->count)
+                        {
+                            const auto member = components[component->index];
+                            const auto& symbol = querySymbol(member);
+                            const auto* field = std::get_if<VariableSymbol>(&symbol.data);
+                            const auto memberType = field ? field->type : queryAsExecutableSymbol(member).returnType;
+                            init = substituteType(memberType, receiverBindings(projectReceiver(receiverType, symbol.owner)));
+                            result.expressions[component].structureMember = member;
+                        }
+                        else if (component->index == 0)
+                        {
+                            const auto count = std::to_string(component->count);
+                            noticeError(SemanticErrorKind::InvalidStructureBinding, sourceUnitId, declaration.range,
+                                {}, {receiverType}, std::nullopt, ustr(count.begin(), count.end()));
+                        }
+                    }
+                }
+                result.references[component] = receiver;
+                result.expressions[component].type = init;
+            }
+            else
+            {
+                init = analyzeInitializer(declarator.initializer.get(), type, sourceUnitId, scopeId);
+            }
             if (inferred)
             {
+                if (const auto* special = init != TypeId::Invalid ? std::get_if<SpecialType>(&queryType(init)) : nullptr; special
+                    && (*special == SpecialType::Null || *special == SpecialType::Void))
+                {
+                    noticeError(SemanticErrorKind::InvalidInferredLocalType, sourceUnitId, declarator.range, {}, {init});
+                    init = TypeId::Invalid;
+                }
                 queryAsVariableSymbol(id).type = init;
             }
             const VariableSymbol& variable = queryAsVariableSymbol(id);
@@ -1019,7 +1269,10 @@ namespace javac::semantic
             analyzeLocal(loop->variableDecl, sourceUnitId, loopScope);
             for (const ast::VariableDeclarator& declarator : loop->variableDecl.declarators)
             {
-                const TypeId target = queryAsVariableSymbol(result.declarations.at(&declarator)).type;
+                auto& variable = queryAsVariableSymbol(result.declarations.at(&declarator));
+                if (loop->variableDecl.type.objectType == ast::ObjectType::Inferred)
+                    variable.type = element;
+                const TypeId target = variable.type;
                 if (element != TypeId::Invalid && target != TypeId::Invalid && !canInvokeWith(element, target, true))
                 {
                     noticeError(SemanticErrorKind::TypeMismatch, sourceUnitId, declarator.range, {}, {element, target});

@@ -1089,6 +1089,19 @@ namespace javac
 
         void TreeBinder::bindFields(ArrayInitializerExpr& tree, const ast::ArrayInitializerExpr& node)
         {
+            if (const auto* info = semantics.findExpression(node); info && info->collectionInitializer)
+            {
+                const auto& initializer = *info->collectionInitializer;
+                tree.collectionConstructor = symbol(initializer.constructor);
+                tree.collectionInsertion = symbol(initializer.insertion);
+                if (tree.collectionInsertion && initializer.elementTypes.size() == 2)
+                {
+                    for (const auto& element : node.elements)
+                        for (const auto& part : static_cast<const ast::ArrayInitializerExpr&>(*element).elements)
+                            tree.elements.push_back(bind(*part));
+                    return;
+                }
+            }
             tree.elements = bindAll(node.elements);
         }
 

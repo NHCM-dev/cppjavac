@@ -562,7 +562,16 @@ namespace javac
             if (const auto* method = dynamic_cast<const ExecutableDecl*>(&node))
                 return callable(*method, depth);
             if (const auto* vars = dynamic_cast<const VariableDecl*>(&node))
+            {
+                if (!vars->declarators.empty() && vars->declarators.front()->symbol
+                    && vars->declarators.front()->symbol->name.starts_with(u"cppjavac-structure-"))
+                    return nodes(vars->declarators, [&](const VariableDeclarator& item)
+                    {
+                        return pad + modifiers(vars->modifiers, depth) + type(item.type) + ' '
+                            + simpleName(item) + " = " + expression(item.initializer.get(), depth) + ';';
+                    }, "\n");
                 return pad + variables(*vars, depth) + ';';
+            }
             if (const auto* initializer = dynamic_cast<const InitializerDecl*>(&node))
             {
                 if (!initializer->isStatic && initializer->body && initializer->body->isSharedInitializer)
@@ -862,7 +871,8 @@ namespace javac
             if (const auto* item = dynamic_cast<const AssignExpr*>(node))
             {
                 auto value = expr(item->right);
-                if (dynamic_cast<const ArrayInitializerExpr*>(item->right.get()))
+                if (const auto* initializer = dynamic_cast<const ArrayInitializerExpr*>(item->right.get());
+                    initializer && !initializer->collectionConstructor)
                     value = "new " + type(item->right->type) + value;
                 return grouped(assignmentTarget(item->left.get(), depth) + ' ' + std::string(render::enumName(item->op)) + ' ' + value);
             }
@@ -920,7 +930,19 @@ namespace javac
                 return result;
             }
             if (const auto* item = dynamic_cast<const ArrayInitializerExpr*>(node))
+            {
+                if (item->collectionConstructor && !item->collectionInsertion)
+                    return "new " + className(item->collectionConstructor->owner) + "<>("
+                        + nodes(item->elements, [&](const Expr& element) { return expression(&element, depth); }) + ')';
+                if (item->collectionInsertion && item->collectionInsertion->name == u"put")
+                {
+                    std::string entries;
+                    for (std::size_t i = 0; i < item->elements.size(); i += 2)
+                        append(entries, '{' + expr(item->elements[i]) + ", " + expr(item->elements[i + 1]) + '}', ", ");
+                    return '{' + entries + '}';
+                }
                 return '{' + nodes(item->elements, [&](const Expr& element) { return expression(&element, depth); }) + '}';
+            }
             if (const auto* item = dynamic_cast<const ClassLiteralExpr*>(node))
                 return type(writtenType(item->literalType.get())) + ".class";
             if (const auto* item = dynamic_cast<const CastExpr*>(node))

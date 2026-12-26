@@ -263,6 +263,7 @@ namespace javac::ast
          * @param context syntactic context of the declaration
          * @return parsed variable declaration
          */
+        bool checkStructureBinding(bool enhancedFor = false);
         VariableDecl parseVariableDecl(std::vector<ModifierFlag> modifiers = {},
             bool consumeSemiColon = true,
             jcutils::VariableDeclContext context = jcutils::VariableDeclContext::Local);

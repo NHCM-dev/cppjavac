@@ -16,7 +16,10 @@ namespace javac
                 if (!initializer || !initializer->implicitCreation)
                     return;
 
-                const auto type = semantics.requireExpressionType(*initializer);
+                const auto& info = semantics.requireExpression(*initializer);
+                if (info.collectionInitializer)
+                    return;
+                const auto type = info.type;
                 auto creation = makeUniq<ast::NewArrayExpr>();
                 auto element = type;
                 while (const auto* array = std::get_if<semantic::ArrayType>(&semantics.requireType(element)))

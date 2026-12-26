@@ -43,11 +43,20 @@ namespace javac::semantic
         std::vector<ImportBinding> imports;
     };
 
+    struct CollectionInitializer
+    {
+        SymbolId constructor = SymbolId::Invalid;
+        SymbolId insertion = SymbolId::Invalid;
+        std::vector<TypeId> elementTypes;
+    };
+
     struct ExpressionInfo
     {
         TypeId type = TypeId::Invalid;
         TypeId targetType = TypeId::Invalid; // Contextual target for an expression such as a lambda.
         opt<ConstantValue> constantValue;
+        opt<CollectionInitializer> collectionInitializer;
+        SymbolId structureMember = SymbolId::Invalid;
     };
 
     struct ArrayConstructorTarget
@@ -136,6 +145,9 @@ namespace javac::semantic
         MissingEnclosingInstance,
         InvalidEnclosingQualifier,
         InvalidInitializer,
+        InvalidCollectionEntry,
+        InvalidStructureBinding,
+        InvalidInferredLocalType,
         InitializerCannotComplete,
         UnreachableStatement,
         InvalidSwitchSelector,

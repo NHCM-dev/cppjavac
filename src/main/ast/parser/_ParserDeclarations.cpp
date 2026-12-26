@@ -560,6 +560,24 @@ namespace javac::ast
         return fieldDecl;
     }
 
+    bool Parser::checkStructureBinding(bool enhancedFor)
+    {
+        return extensionEnabled(JavacExtension::AllowStructureBinding) && lookAhead([this, enhancedFor]
+        {
+            matchKeyword(CONST);
+            if (peek().content != u"auto" || peek(1).symbol != SymbolType::LBracket)
+                return false;
+            advance();
+            advance();
+            do
+            {
+                if (!matchIdentifier())
+                    return false;
+            } while (matchSymbol(SymbolType::Comma));
+            return matchSymbol(SymbolType::RBracket) && checkSymbol(enhancedFor ? SymbolType::Colon : SymbolType::Assign);
+        });
+    }
+
     VariableDecl Parser::parseVariableDecl(std::vector<ModifierFlag> modifiers, bool consumeSemiColon,
         jcutils::VariableDeclContext context)
     {
@@ -568,6 +586,15 @@ namespace javac::ast
         if (modifiers.empty())
         {
             modifiers = parseModifierFlags();
+        }
+        const bool enhancedFor = context == jcutils::VariableDeclContext::EnhancedFor;
+        if ((enhancedFor || context == jcutils::VariableDeclContext::Local)
+            && checkKeyword(CONST) && checkStructureBinding(enhancedFor))
+        {
+            ModifierFlag modifier;
+            modifier.flagType = FlagType::Final;
+            modifier.range = advance().range;
+            modifiers.push_back(smove(modifier));
         }
         if (!modifiers.empty() && modifiers.front().range)
         {
@@ -596,13 +623,51 @@ namespace javac::ast
         declaration.modifiers = smove(modifiers);
 
         const Token typeStart = peek();
-        const bool inferred = langLevelMeet(LangLevel::Ten) && checkKeyword(VAR) && peek(1).symbol != SymbolType::Dot;
-        const bool enhancedFor = context == jcutils::VariableDeclContext::EnhancedFor;
+        const bool binding = (enhancedFor || (consumeSemiColon && context == jcutils::VariableDeclContext::Local))
+            && checkStructureBinding(enhancedFor);
+        const bool autoType = extensionEnabled(JavacExtension::AllowAutoAsVar) && peek().content == u"auto"
+            && (peek(1).canBeIdentifier || (allowUnnamedVariables() && peek(1).keyword == UNDERSCORE));
+        const bool inferred = binding || autoType
+            || (langLevelMeet(LangLevel::Ten) && checkKeyword(VAR) && peek(1).symbol != SymbolType::Dot);
         const bool tryResource = context == jcutils::VariableDeclContext::TryResource;
         if (inferred)
         {
             declaration.type.objectType = ObjectType::Inferred;
             declaration.type.range = advance().range;
+            if (binding)
+            {
+                const auto suffix = std::to_string(typeStart.range.begin.offsetInFile);
+                auto& temporary = declaration.declarators.emplace_back();
+                temporary.name = u"cppjavac-structure-" + ustr(suffix.begin(), suffix.end());
+                temporary.range = typeStart.range;
+                const auto temporaryName = temporary.name;
+                expectSymbol(SymbolType::LBracket);
+                do
+                {
+                    const auto& name = expectIdentifier();
+                    auto& variable = declaration.declarators.emplace_back();
+                    variable.name = name.content;
+                    variable.range = name.range;
+                    auto component = makeUniq<StructureComponentExpr>();
+                    component->name = temporaryName;
+                    component->range = name.range;
+                    component->index = declaration.declarators.size() - 2;
+                    variable.initializer = smove(component);
+                } while (matchSymbol(SymbolType::Comma));
+                const auto closing = expectSymbol(SymbolType::RBracket).range.end;
+                for (std::size_t i = 1; i < declaration.declarators.size(); ++i)
+                    static_cast<StructureComponentExpr&>(*declaration.declarators[i].initializer).count
+                        = declaration.declarators.size() - 1;
+                if (enhancedFor)
+                    declaration.range->end = closing;
+                else
+                {
+                    expectSymbol(SymbolType::Assign);
+                    declaration.declarators.front().initializer = parseValue();
+                    declaration.range->end = expectSymbol(SymbolType::Semicolon).range.end;
+                }
+                return declaration;
+            }
             if (checkSymbol(SymbolType::LBracket) || canBeAnnotation())
             {
                 throw ParsingError(ParserExceptionType::ArrayDimensionInInferredVar,
@@ -896,7 +961,9 @@ namespace javac::ast
             }
 
             const Token typeStart = peek();
-            const bool inferred = lambda && langLevelMeet(LangLevel::Eleven) && checkKeyword(VAR);
+            const bool inferred = lambda && ((langLevelMeet(LangLevel::Eleven) && checkKeyword(VAR))
+                || (extensionEnabled(JavacExtension::AllowAutoAsVar) && peek().content == u"auto"
+                    && peek(1).canBeIdentifier));
             if (inferred)
             {
                 auto& type = parameter->type.emplace();

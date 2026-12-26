@@ -27,9 +27,9 @@ namespace javac
     inline std::string version =
 R"(
 cppjavac for Java 8
-Version 0.8
-Build b0.14
-Date 2026-12-24
+Version 0.9
+Build b0.15
+Date 2026-12-25
 )";
 
     inline std::string helpDoc =

@@ -588,7 +588,9 @@ namespace javac::ast
     {
         const auto start = tokenPointer;
         uptr<Expr> value;
-        if (checkSymbol(SymbolType::LBrace) && extensionEnabled(JavacExtension::AllowImplicitNewArray))
+        if (checkSymbol(SymbolType::LBrace) && (extensionEnabled(JavacExtension::AllowImplicitNewArray)
+            || extensionEnabled(JavacExtension::AllowImplicitNewCollection)
+            || extensionEnabled(JavacExtension::AllowStructureBinding)))
         {
             auto array = parseArrayInitializerExpr();
             array->implicitCreation = true;

@@ -178,6 +178,13 @@ namespace javac::ast
         ustr name; // Declared or referenced name.
     };
 
+    // The name refers to the hidden local holding the initializer.
+    struct StructureComponentExpr : NameExpr
+    {
+        std::size_t index = 0;
+        std::size_t count = 0;
+    };
+
     // A parenthesized expression: (a + b).
     struct ParenExpr : Expr
     {

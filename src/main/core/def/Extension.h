@@ -17,6 +17,7 @@ enum class JavacExtension : std::uint8_t
 {
     AllowKeywordIdentifiers,
     AllowNumericStartIdentifiers,
+    AllowAutoAsVar,                     // Use auto as alias of keyword var
 
     AllowDefaultParameters,             // Evaluate omitted trailing arguments in the declaring method's scope.
     AllowGoto,                          // Jump between labels without bypassing structured entry or definite assignment.
@@ -31,7 +32,8 @@ enum class JavacExtension : std::uint8_t
 
     // Expressions and literals.
     AllowImplicitNewArray,              // Initialize array with only brace list and without assigning type
-    AllowImplicitNewCollection,         // Lower explicitly typed literals to standard collection construction.
+    AllowImplicitNewCollection,         // Initialize some collection with only brace list and without assigning type
+    AllowStructureBinding,             // Bind array elements or object components to local variables.
     AllowUnsignedIntegers,              // Use int/long bit storage and unsigned comparison and division.
 
     // Methods and types.

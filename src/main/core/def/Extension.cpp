@@ -13,12 +13,19 @@ namespace javac
     const std::set<JavacExtension> DefaultExtension = {
         JavacExtension::AllowKeywordIdentifiers,
         JavacExtension::AllowNumericStartIdentifiers,
-        JavacExtension::AllowImplicitNewArray,
+        JavacExtension::AllowAutoAsVar,
+
         JavacExtension::AllowDefaultParameters,
         JavacExtension::AllowGoto,
+
         JavacExtension::AllowPublicClassNameMismatch,
         JavacExtension::AllowMultiplePublicClasses,
-        JavacExtension::AllowUncheckedThrows
+
+        JavacExtension::AllowUncheckedThrows,
+
+        JavacExtension::AllowImplicitNewArray,
+        JavacExtension::AllowImplicitNewCollection,
+        JavacExtension::AllowStructureBinding,
     };
 
     std::span<const ExtensionInfo> listExtensions()
@@ -27,6 +34,7 @@ namespace javac
         static constexpr ExtensionInfo extensions[] = {
             {AllowKeywordIdentifiers, "keyword-identifiers"},
             {AllowNumericStartIdentifiers, "numeric-start-identifiers"},
+            {AllowAutoAsVar, "auto-as-var"},
 
             {AllowDefaultParameters, "default-parameters"},
             {AllowGoto, "goto"},
@@ -35,6 +43,9 @@ namespace javac
             // {AllowVariableShadowing, "variable-shadowing"},
             {AllowUncheckedThrows, "unchecked-throws"},
             {AllowImplicitNewArray, "implicit-new-array"},
+
+            {AllowImplicitNewCollection, "implicit-new-collection"},
+            {AllowStructureBinding, "structure-binding"},
             // {AllowUnsignedIntegers, "unsigned-integers"},
             // {AllowOperatorOverloading, "operator-overloading"},
             // {AllowLocalFunctions, "local-functions"},

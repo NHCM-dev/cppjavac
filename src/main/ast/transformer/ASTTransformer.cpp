@@ -385,6 +385,7 @@ namespace javac
             insertImplicitSuper(parserResult);
             lowerEnums(parserResult);
             lowerImplicitArrays(parserResult);
+            lowerStructureBindings(parserResult);
             insertImplicitVarInit(parserResult);
         }
         lowerDefaultParameters();

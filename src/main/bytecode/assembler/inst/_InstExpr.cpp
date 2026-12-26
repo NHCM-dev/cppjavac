@@ -143,6 +143,8 @@ namespace javac::bc
         }
         if (const auto* initializer = dynamic_cast<const symbolic::ArrayInitializerExpr*>(&value))
         {
+            if (initializer->collectionConstructor)
+                return pushCollectionInitializer(*initializer);
             return pushArrayInitializerExpr(*initializer, initializer->type);
         }
         if (const auto* assign = dynamic_cast<const symbolic::AssignExpr*>(&value))
@@ -591,6 +593,46 @@ namespace javac::bc
         const auto count = static_cast<uint8_t>(sized);
         emit(Opcode::MULTIANEWARRAY, count, 1, static_cast<uint8_t>(classIndex >> 8),
             static_cast<uint8_t>(classIndex), count);
+    }
+
+    void InstAssembler::pushCollectionInitializer(const symbolic::ArrayInitializerExpr& expr)
+    {
+        const auto& constructor = *expr.collectionConstructor;
+        const auto className = BCAssembler::internalClassName(assembler.requireTypeSymbol(constructor.owner));
+        const auto newPc = static_cast<uint16_t>(position());
+        emitU2(Opcode::NEW, 0, 1, generator.addClass(className));
+        setStackType(ValueKind::Reference, {VerificationTypeTag::Uninitialized, newPc});
+        emit(Opcode::DUP, 1, 2);
+        std::uint16_t constructorSlots = 1;
+        if (!expr.collectionInsertion)
+        {
+            for (const auto& element : expr.elements)
+            {
+                pushOrProcessExpr(*element);
+                constructorSlots += slotWidth(valueKind(element->type));
+            }
+        }
+        emitU2(Opcode::INVOKESPECIAL, constructorSlots, 0, generator.addMethodRef(className, INIT_METHOD,
+            assembler.getDescriptor(std::get<semantic::ExecutableSymbol>(constructor.data))));
+        setStackType(ValueKind::Reference, objectFrameType(className));
+        if (!expr.collectionInsertion)
+            return;
+
+        const auto& insertion = *expr.collectionInsertion;
+        const auto& executable = std::get<semantic::ExecutableSymbol>(insertion.data);
+        const auto owner = BCAssembler::internalClassName(assembler.requireTypeSymbol(insertion.owner));
+        const auto method = generator.addMethodRef(owner, insertion.name, assembler.getDescriptor(executable), true);
+        const auto arity = executable.parameters.size();
+        const auto consumed = static_cast<uint8_t>(arity + 1);
+        for (std::size_t i = 0; i < expr.elements.size(); i += arity)
+        {
+            emit(Opcode::DUP, 1, 2);
+            for (std::size_t j = 0; j < arity; ++j)
+                pushOrProcessExpr(*expr.elements[i + j]);
+            emit(Opcode::INVOKEINTERFACE, consumed, 1, static_cast<uint8_t>(method >> 8),
+                static_cast<uint8_t>(method), consumed, uint8_t{0});
+            emit(Opcode::POP, 1);
+        }
     }
 
     void InstAssembler::pushArrayInitializerExpr(const symbolic::ArrayInitializerExpr& expr, semantic::TypeId arrayType)

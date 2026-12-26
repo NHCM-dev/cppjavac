@@ -557,6 +557,8 @@ namespace javac::symbolic
     struct ArrayInitializerExpr final : Expr
     {
         std::vector<uptr<Expr>> elements;
+        const Symbol* collectionConstructor = nullptr;
+        const Symbol* collectionInsertion = nullptr;
     };
 
     struct ArrayDimensionExpr final : Node

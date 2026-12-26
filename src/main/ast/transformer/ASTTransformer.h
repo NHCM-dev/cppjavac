@@ -100,6 +100,7 @@ namespace javac
 
         void alterVarargs();
         void lowerImplicitArrays(ast::ParserResult& parserResult);
+        void lowerStructureBindings(ast::ParserResult& parserResult);
         void lowerDefaultParameters();
 
     public:

@@ -163,6 +163,31 @@ namespace javac::semantic
                     collectPolyConstraints(method, element.get(), component, unit, scope, bindings, constraints, deferred);
                 }
             }
+            else if (const auto collection = collectionInitializer(formal, unit, scope))
+            {
+                const auto constrain = [&](const ast::Expr& element, TypeId type)
+                {
+                    const auto value = probeExpression(&element, unit, scope);
+                    collectInferenceConstraints(method, type, value.type, InferenceRelation::LowerBound, constraints);
+                    collectPolyConstraints(method, &element, type, unit, scope, bindings, constraints, deferred);
+                };
+                if (collection->insertion == SymbolId::Invalid)
+                {
+                    if (initializer->elements.size() == collection->elementTypes.size())
+                        for (std::size_t i = 0; i < collection->elementTypes.size(); ++i)
+                            constrain(*initializer->elements[i], collection->elementTypes[i]);
+                    return;
+                }
+                for (const auto& element : initializer->elements)
+                {
+                    if (collection->elementTypes.size() == 1)
+                        constrain(*element, collection->elementTypes.front());
+                    else if (const auto* entry = dynamic_cast<const ast::ArrayInitializerExpr*>(element.get());
+                        entry && entry->elements.size() == 2)
+                        for (std::size_t i = 0; i < 2; ++i)
+                            constrain(*entry->elements[i], collection->elementTypes[i]);
+                }
+            }
             return;
         }
         if (const ast::ConditionalExpr* conditional = dynamic_cast<const ast::ConditionalExpr*>(expression))
@@ -509,13 +534,45 @@ namespace javac::semantic
             if (expected == TypeId::Invalid)
                 return {};
             const auto* array = std::get_if<ArrayType>(&queryType(expected));
-            if (!array || !isReifiable(expected))
+            const auto accepts = [&](const ast::Expr& element, TypeId type)
+            {
+                const auto value = probeExpression(&element, sourceUnitId, scopeId, type, true, applicabilityOnly);
+                return value.type != TypeId::Invalid && canAssign(element, value.type, type, sourceUnitId, scopeId);
+            };
+            if (array)
+            {
+                if ((initializer->implicitCreation && !allowImplicitNewArray) || !isReifiable(expected))
+                    return {};
+                const auto component = array->component;
+                for (const auto& element : initializer->elements)
+                    if (!accepts(*element, component))
+                        return {};
+                return {.type = expected};
+            }
+            const auto collection = collectionInitializer(expected, sourceUnitId, scopeId);
+            if (!collection)
                 return {};
-            const auto component = array->component;
+            const auto& types = collection->elementTypes;
+            if (collection->insertion == SymbolId::Invalid)
+            {
+                if (initializer->elements.size() != types.size())
+                    return {};
+                for (std::size_t i = 0; i < types.size(); ++i)
+                    if (!accepts(*initializer->elements[i], types[i]))
+                        return {};
+                return {.type = expected};
+            }
             for (const auto& element : initializer->elements)
             {
-                const auto value = probeExpression(element.get(), sourceUnitId, scopeId, component, true, applicabilityOnly);
-                if (value.type == TypeId::Invalid || !canAssign(*element, value.type, component, sourceUnitId, scopeId))
+                if (types.size() == 1)
+                {
+                    if (!accepts(*element, types.front()))
+                        return {};
+                    continue;
+                }
+                const auto* entry = dynamic_cast<const ast::ArrayInitializerExpr*>(element.get());
+                if (!entry || entry->elements.size() != 2
+                    || !accepts(*entry->elements[0], types[0]) || !accepts(*entry->elements[1], types[1]))
                     return {};
             }
             return {.type = expected};

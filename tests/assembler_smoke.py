@@ -249,6 +249,120 @@ def check_implicit_arrays(compiler, javac, env, root):
             raise AssertionError(f"Expected {expected!r} for {code!r}: {rejected.stderr}")
 
 
+def check_implicit_collections(compiler, javac, env, root):
+    source = root / "ImplicitCollections.java"
+    source.write_text("""import java.util.*;
+    public class ImplicitCollections {
+        static int count;
+        static int next() { return ++count; }
+        static final class Bag extends ArrayList<String> {}
+        static <T> T first(List<T> values) { return values.get(0); }
+        static Map<String, Integer> map() { return {{"b", next()}, {"a", next()}, {"b", next()}}; }
+        public static void main(String[] args) {
+            List<String> list = {"first", null};
+            list = {"second", list.get(1)};
+            Set<Integer> set = {3, 1, 3};
+            Map<String, Integer> map = map();
+            List<List<Integer>> nested = {{1, 2}, {}};
+            LinkedList<String> concrete = {"concrete"};
+            Bag bag = {args.length == 0 ? "bag" : "other"};
+            System.out.println((list instanceof ArrayList) + ":" + list);
+            System.out.println((set instanceof LinkedHashSet) + ":" + set);
+            System.out.println((map instanceof LinkedHashMap) + ":" + map);
+            System.out.println(nested + ":" + concrete + ":" + first({"argument"}));
+            System.out.println(bag);
+        }
+    }""", encoding="utf-8")
+    output = root / "collections"
+    flags = ["--compile", "--no-extensions", "-ex:implicit-new-collection"]
+    run(compiler, *flags, "-o", output, source, env=env)
+    actual = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "ImplicitCollections")
+    expected = ["true:[second, null]", "true:[3, 1]", "true:{b=3, a=2}",
+                "[[1, 2], []]:[concrete]:argument", "[bag]"]
+    if actual.splitlines() != expected:
+        raise AssertionError(f"Unexpected implicit collection results: {actual!r}")
+
+    for declaration, options, expected_error in (
+        ('List<String> value = {"x"};', ["--compile", "--no-extensions"], "cannot initialize"),
+        ("List<String> value = {1};", flags, "cannot be converted"),
+        ('Map<String, Integer> value = {{"x"}};', flags, "map initializer entries"),
+        ("void f() { int[] a; a = {1}; }", flags, "cannot initialize"),
+    ):
+        source.write_text(f"import java.util.*; class ImplicitCollections {{ {declaration} }}", encoding="utf-8")
+        result = subprocess.run([compiler, *options, "--no-output", source], env=env,
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        if not result.returncode or expected_error not in result.stderr:
+            raise AssertionError(f"Expected {expected_error!r}: {result.stderr}")
+
+
+def check_structure_bindings(compiler, javac, env, root):
+    dependency = root / "binding-dependency"
+    dependency.mkdir()
+    supports_records = int(re.search(r"javac (\d+)", run(javac, "-version"))[1]) >= 16
+    if supports_records:
+        record = root / "BindingRecord.java"
+        record.write_text("public record BindingRecord<T>(T label, long amount) {}", encoding="utf-8")
+        run(javac, "-d", dependency, record)
+
+    source = root / "StructureBindings.java"
+    program = """import java.util.Map;
+    public class StructureBindings {
+        static int calls;
+        static final class Pair { int first = 7; String second = "field"; }
+        static int[] numbers() { calls++; return new int[]{3, 4}; }
+        static Map.Entry<String, Integer> entry() { return {"entry", 6}; }
+        public static void main(String[] args) {
+            auto n = 2;
+            java.util.function.IntUnaryOperator plus = (auto x) -> x + n;
+            const auto [a, b] = numbers();
+            auto [key, value] = entry();
+            RECORD_BINDING
+            auto [first, second] = new Pair();
+            first++;
+            System.out.println((a + b + plus.applyAsInt(value)) + ":" + calls);
+            System.out.println(key + ":" + label + ":" + amount + ":" + first + ":" + second);
+            System.out.println(entry() instanceof java.util.AbstractMap.SimpleEntry);
+            Map<String, Integer> map = new java.util.LinkedHashMap<>();
+            map.put("loop", 9);
+            for (auto [k, v] : map.entrySet()) {
+                System.out.println(k + ":" + v);
+            }
+            for (const auto [i, j] : new int[][]{{10, 20}}) {
+                System.out.println(i + j);
+            }
+            try {
+                auto [only] = numbers();
+                System.out.println(only);
+            } catch (ArrayIndexOutOfBoundsException expected) {
+                System.out.println("arity");
+            }
+        }
+    }
+    """
+    record_binding = ('auto [label, amount] = new BindingRecord<String>("record", 5L);' if supports_records
+                      else 'String label = "record"; long amount = 5L;')
+    source.write_text(program.replace("RECORD_BINDING", record_binding), encoding="utf-8")
+    output = root / "structure-bindings"
+    options = ["--compile", "--no-extensions", "-ex:structure-binding,auto-as-var", "-cp", dependency]
+    run(compiler, *options, "-d", output, source, env=env)
+    value = run(javac.with_stem("java"), "-Xverify:all", "-cp", os.pathsep.join(map(str, (output, dependency))),
+                "StructureBindings")
+    if value.splitlines() != ["15:1", "entry:record:5:8:field", "true", "loop:9", "30", "arity"]:
+        raise AssertionError(f"Unexpected structure binding results: {value!r}")
+
+    for statement, message in (
+        ("auto missing = null;", "cannot infer a local variable type"),
+        ("auto [a] = new Pair();", "cannot bind 1 components"),
+        ("const auto [a, b] = new Pair(); a++;", "final"),
+    ):
+        source.write_text(program.replace("RECORD_BINDING", f"String label = \"record\"; long amount = 5L; {statement}"),
+                          encoding="utf-8")
+        rejected = subprocess.run([compiler, *options, "--no-output", source], env=env,
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        if not rejected.returncode or message not in rejected.stderr:
+            raise AssertionError(f"Expected {message!r}: {rejected.stderr}")
+
+
 def check_jni_headers(compiler, javac, env, root):
     source = root / "NativeCases.java"
     source.write_text("""package jni_test;
@@ -339,6 +453,8 @@ def main():
         if len(expected_rows) != 3 or actual_rows != expected_rows:
             raise AssertionError(f"Final local debug ranges: expected {expected_rows}, got {actual_rows}")
         check_implicit_arrays(compiler, javac, env, root)
+        check_implicit_collections(compiler, javac, env, root)
+        check_structure_bindings(compiler, javac, env, root)
         check_jni_headers(compiler, javac, env, root)
     print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")
 

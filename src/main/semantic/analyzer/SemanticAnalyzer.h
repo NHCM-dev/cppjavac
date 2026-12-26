@@ -193,6 +193,10 @@ namespace javac::semantic
         ClasspathReader classpathReader;
         LangLevel sourceLevel;
         bool allowUncheckedThrows;
+        bool allowImplicitNewCollection;
+        bool allowImplicitNewArray;
+        bool allowStructureBinding;
+        opt<CollectionInitializer> collectionInitializer(TypeId target, SourceUnitId unit, ScopeId scope);
         std::unordered_multimap<ustr, SymbolId> sourceTypesByBinaryName;
         std::map<SymbolId, SourceUnitId> stringConcatUnits;
         void prepareStringBuilders();
@@ -561,6 +565,7 @@ namespace javac::semantic
         void checkDefiniteAssignment(SourceUnitId unitId);
         void analyzeStatement(const ast::Statement* input, SourceUnitId sourceUnitId, ScopeId scopeId);
         void analyzeLocal(const ast::VariableDecl& declaration, SourceUnitId sourceUnitId, ScopeId scopeId);
+        std::vector<SymbolId> structureMembers(TypeId receiver, SourceUnitId unit, ScopeId scope);
         TypeId enhancedForElement(const ast::EnhancedForStatement& loop, TypeId iterable, SourceUnitId sourceUnitId);
 
         TypeId analyzeExpression(const ast::Expr* input, SourceUnitId sourceUnitId, ScopeId scopeId,
@@ -615,7 +620,8 @@ namespace javac::semantic
             const std::map<Path, ast::ParserResult>& results,
             const std::vector<Path>& classPaths = {}, const std::vector<Path>& modulePaths = {},
             LangLevel sourceLevel = LangLevel::Eight, bool useReleasePlatform = false,
-            std::function<void(std::string_view)> logVerbose = {}, bool allowUncheckedThrows = false
+            std::function<void(std::string_view)> logVerbose = {}, bool allowUncheckedThrows = false,
+            bool allowImplicitNewCollection = false, bool allowImplicitNewArray = true, bool allowStructureBinding = false
             );
 
         SemanticResult analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback);

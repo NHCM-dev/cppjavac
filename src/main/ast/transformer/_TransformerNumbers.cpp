@@ -306,6 +306,28 @@ namespace javac
 
     void NumberConversionLowering::arrayInitializer(ast::ArrayInitializerExpr& init, TypeId type)
     {
+        if (const auto* info = semantics.findExpression(init); info && info->collectionInitializer)
+        {
+            const auto types = info->collectionInitializer->elementTypes;
+            if (info->collectionInitializer->insertion == semantic::SymbolId::Invalid)
+            {
+                for (std::size_t i = 0; i < types.size(); ++i)
+                    expression(init.elements[i], types[i]);
+                return;
+            }
+            for (auto& element : init.elements)
+            {
+                if (types.size() == 1)
+                    expression(element, types.front());
+                else
+                {
+                    auto& entry = static_cast<ast::ArrayInitializerExpr&>(*element);
+                    for (std::size_t i = 0; i < types.size(); ++i)
+                        expression(entry.elements[i], types[i]);
+                }
+            }
+            return;
+        }
         const auto* record = semantics.findType(type);
         const auto* array = record ? std::get_if<semantic::ArrayType>(record) : nullptr;
         for (auto& element : init.elements)
