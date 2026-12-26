@@ -3,6 +3,7 @@
 //
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 #include "SemanticAnalyzer.h"
@@ -715,6 +716,36 @@ namespace javac::semantic
                     }
                     for (std::size_t i = 0; i < types.size(); ++i)
                         analyzeInitializer(entry->elements[i].get(), types[i], sourceUnitId, scopeId);
+                }
+                if (initializer->insertion != SymbolId::Invalid && !array->elements.empty())
+                {
+                    const auto owner = querySymbol(initializer->constructor).owner;
+                    const auto& implementation = queryAsTypeSymbol(owner);
+                    const auto& name = implementation.binaryName;
+                    const bool hash = name == u"java.util.HashMap" || name == u"java.util.LinkedHashMap"
+                        || name == u"java.util.HashSet" || name == u"java.util.LinkedHashSet";
+                    if (hash || name == u"java.util.ArrayList" || name == u"java.util.Vector"
+                        || name == u"java.util.ArrayDeque" || name == u"java.util.PriorityQueue")
+                    {
+                        const auto count = static_cast<std::uint64_t>(array->elements.size());
+                        // Hash tables need room for the entries at their default 0.75 load factor.
+                        const auto capacity = hash ? count + (count + 2) / 3 : count;
+                        if (capacity <= std::numeric_limits<jint>::max())
+                        {
+                            for (const auto candidate : implementation.constructors)
+                            {
+                                const auto& constructor = queryAsExecutableSymbol(candidate);
+                                if (constructor.parameters.size() == 1
+                                    && queryAsVariableSymbol(constructor.parameters.front()).type == typeInt()
+                                    && isMemberAccessible(candidate, sourceUnitId, scopeId))
+                                {
+                                    initializer->constructor = candidate;
+                                    initializer->initialCapacity = static_cast<jint>(capacity);
+                                    break;
+                                }
+                            }
+                        }
+                    }
                 }
                 for (const auto exception : queryAsExecutableSymbol(initializer->constructor).thrownTypes)
                     checkThrownException(exception, *input, sourceUnitId, scopeId);

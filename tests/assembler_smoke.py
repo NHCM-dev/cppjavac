@@ -281,6 +281,13 @@ def check_implicit_collections(compiler, javac, env, root):
                 "[[1, 2], []]:[concrete]:argument", "[bag]"]
     if actual.splitlines() != expected:
         raise AssertionError(f"Unexpected implicit collection results: {actual!r}")
+    dump = run(javac.with_stem("javap"), "-c", "-p", output / "ImplicitCollections.class")
+    for owner, capacity in (("ArrayList", 2), ("LinkedHashSet", 4), ("LinkedHashMap", 4)):
+        constructor = rf'iconst_{capacity}\s+\d+:\s+invokespecial[^\n]+java/util/{owner}\."<init>":\(I\)V'
+        if not re.search(constructor, dump):
+            raise AssertionError(f"Expected a capacity of {capacity} for {owner}")
+    if 'java/util/LinkedList."<init>":()V' not in dump:
+        raise AssertionError("Expected the no-argument LinkedList constructor")
 
     for declaration, options, expected_error in (
         ('List<String> value = {"x"};', ["--compile", "--no-extensions"], "cannot initialize"),

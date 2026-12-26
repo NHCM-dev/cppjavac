@@ -561,6 +561,7 @@ namespace javac::symbolic
         std::vector<uptr<Expr>> elements;
         const Symbol* collectionConstructor = nullptr;
         const Symbol* collectionInsertion = nullptr;
+        opt<jint> collectionInitialCapacity;
     };
 
     struct ArrayDimensionExpr final : Node

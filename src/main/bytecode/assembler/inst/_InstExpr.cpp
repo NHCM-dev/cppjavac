@@ -631,7 +631,12 @@ namespace javac::bc
         setStackType(ValueKind::Reference, {VerificationTypeTag::Uninitialized, newPc});
         emit(Opcode::DUP, 1, 2);
         std::uint16_t constructorSlots = 1;
-        if (!expr.collectionInsertion)
+        if (expr.collectionInitialCapacity)
+        {
+            pushInt(*expr.collectionInitialCapacity);
+            ++constructorSlots;
+        }
+        else if (!expr.collectionInsertion)
         {
             for (const auto& element : expr.elements)
             {

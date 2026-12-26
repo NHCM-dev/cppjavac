@@ -1096,6 +1096,7 @@ namespace javac
                 const auto& initializer = *info->collectionInitializer;
                 tree.collectionConstructor = symbol(initializer.constructor);
                 tree.collectionInsertion = symbol(initializer.insertion);
+                tree.collectionInitialCapacity = initializer.initialCapacity;
                 if (tree.collectionInsertion && initializer.elementTypes.size() == 2)
                 {
                     for (const auto& element : node.elements)

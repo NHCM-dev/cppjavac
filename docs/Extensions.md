@@ -2,6 +2,7 @@
 This document records some compiler extension defined by cppjavac, and the usages of them.  
 The definition is at [Extension.h](../src/main/core/def/Extension.h).  
 To list all the extensions available for the compiler, use `javac --list-extensions`. To enable any extension, use `javac -ex:<extension>`.
+Use `--no-extensions` to clear the enabled extensions. Put any `-ex:` options after it to enable only those extensions.
 ## Illegal identifiers
 Default: **ON**  
 Extensions: `AllowKeywordIdentifiers`, `AllowNumericStartIdentifiers`  
@@ -45,7 +46,7 @@ public static void method1(String arg = defaultMessage()) {
     System.out.println(arg);
 }
 public static String defaultMessage() {
-    return "Hello, World!"
+    return "Hello, World!";
 }
 ```
 Calling method with default parameter:  
@@ -62,7 +63,7 @@ Default: **ON**
 Extensions: `AllowGoto`  
 CLI arguments: `-ex:goto`  
 
-Java keep goto as a reserved keyword and there is no usage of it. By enabling `AllowGoto` extension in cppjavac, source code will be able to use goto <label> to jump to any label defined in the method scope. goto statement cannot jump to codes where it referenced unreachable member or uninitialized member, compiler will evaluate the statements that getting skipped.  
+Java keeps `goto` as a reserved keyword. By enabling `AllowGoto` in cppjavac, source code can use `goto <label>` to jump to a unique label in the same method. A jump can pass over a local variable declaration. The skipped initializer does not run, so the local must be assigned before it is read. A jump into a `try` or `synchronized` block is illegal.
 
 Before:
 ```java
@@ -120,16 +121,16 @@ In original Java, some throw statement with specific types of `Throwable` values
 
 Before:
 ```java
-void method() // Illegal, there is no catch block or throws declaration in the callee method
+void method(java.nio.file.Path path) // Illegal, IOException must be caught or declared
 {
-    Files.writeAllBytes(XXX); // This method originally throws an IOException
+    java.nio.file.Files.readAllBytes(path);
 }
 ```
 After:
 ```java
-void method() // Legit
+void method(java.nio.file.Path path) // Legit
 {
-    Files.writeAllBytes(XXX);
+    java.nio.file.Files.readAllBytes(path);
 }
 ```
 ## Implicit new array
@@ -141,45 +142,48 @@ Initialize array without writing `new` keyword and assigning type, so with only 
 
 Before:
 ```java
-int values = {1, 2, 3}; // Legit
-values = {1, 2, 3};     // Illegal
+int[] values = {1, 2, 3}; // Legit
+values = {1, 2, 3};       // Illegal
 ```
 After:
 ```java
-int values = {1, 2, 3}; // Legit
-values = {1, 2, 3};     // Legit
+int[] values = {1, 2, 3}; // Legit
+values = {1, 2, 3};       // Legit
 ```
 ## Implicit new collection
 Default: **ON**  
 Extensions: `AllowImplicitNewCollection`  
 CLI arguments: `-ex:implicit-new-collection`  
 
-Initialize some collection with braced list (just like `std::initiliaze_list` in C++). Supported types are `Collection<E>`, `List<E>`, `Set<E>`, `Map<K, V>`, `Map.Entry<K, V>`, include the types extends them. Put the elements within the braced list and separate with commas. For `Map.Entry<K, V>`, it is required to use an inner braced list which trying to initialize the key and value.  
+Initialize a collection with a braced list, just like `std::initializer_list` in C++. The target type determines the collection and its element types. `Collection<E>` and `List<E>` use `ArrayList<E>`, `Set<E>` uses `LinkedHashSet<E>`, and `Map<K, V>` uses `LinkedHashMap<K, V>`. A concrete collection class can also be used if it has an accessible no-argument constructor and supports inserting the given elements.
+
+For a map, put each key and value in an inner braced list. For a single `Map.Entry<K, V>`, put the key and value directly in the list.
 
 Examples:  
 ```java
 List<String> list = {"Apple", "Banana", "Orange"};
-EnumSet<EnumClass> set = {EnumClass.A, EnumClass.B};
+Set<String> set = {"Apple", "Banana", "Apple"};
 Map<Integer, String> map = {
     {1, "1"},
     {2, "2"}
 };
+Map.Entry<Integer, String> entry = {1, "1"};
 ```
 ## Implicit new record
 Default: **ON**  
 Extensions: `AllowImplicitNewRecord`  
 CLI arguments: `-ex:implicit-new-record`  
 
-Initialize record class with braced list contains values assigning. (just like initializing `struct` in C)  
+Initialize a record with a braced list, just like initializing a `struct` in C. Values can be written in component order or assigned by name with `.name = value`. A named list must initialize each component once. The expressions are evaluated in the order they are written, then passed to the canonical constructor in component order. The record must have an available canonical constructor.
 
 Examples:  
 ```java
-record Point(int x, int y){}
+// Point is a compiled record with components int x and int y.
 
 Point p1 = {11, 22};
 Point p2 = {
-    .x = 33,
-    .y = 44
+    .y = 44,
+    .x = 33
 };
 ```
 ## Structure binding
@@ -187,4 +191,31 @@ Default: **ON**
 Extensions: `AllowStructureBinding`  
 CLI arguments: `-ex:structure-binding`  
 
-Use brackets to access inner values of some specific types. Include arrays, `Map.Entry<K, V>`
+Use `auto [a, b]` to declare local variables from an array, a record, a class with accessible instance fields, or a `Map.Entry<K, V>`. Arrays are read by index and must have the same length as the binding list. Records are read in component order. Ordinary classes are read in declared instance field order, excluding inherited and static fields. A map entry gives the key first and the value second. The same syntax can be used in an enhanced `for` loop.
+
+Use `const auto` to disallow assignment to the new variables. Assigning to a binding does not change the original array or object.
+
+Examples:
+```java
+// Point is a compiled record with components int x and int y.
+class Pair {
+    String name = "Alice";
+    String age = "22";
+}
+
+int[] array = new int[]{1, 2, 3};
+auto [one, two, three] = array;
+System.out.println(one); // "1"
+
+auto [x, y] = new Point(4, 7);
+System.out.println(x + ", " + y); // "4, 7"
+
+auto [a, b] = new Pair();
+System.out.println(a + " is " + b + " years old"); // "Alice is 22 years old"
+
+Map<String, Integer> map = {{"one", 1}};
+for (auto [str, num] : map.entrySet())
+{
+    System.out.println("K: " + str + " | V: " + num);
+}
+```

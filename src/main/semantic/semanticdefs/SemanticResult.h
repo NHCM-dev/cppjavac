@@ -51,6 +51,7 @@ namespace javac::semantic
         TypeId recordType = TypeId::Invalid;
         std::vector<ustr> recordComponents;
         std::vector<std::size_t> argumentParameterOrder;
+        opt<jint> initialCapacity;
     };
 
     struct ExpressionInfo
