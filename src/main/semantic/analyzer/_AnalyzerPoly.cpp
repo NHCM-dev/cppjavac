@@ -153,7 +153,7 @@ namespace javac::semantic
         expression = ast::unparenthesizedExpr(expression);
         if (const auto* initializer = dynamic_cast<const ast::ArrayInitializerExpr*>(expression))
         {
-            if (const auto* array = std::get_if<ArrayType>(&queryType(formal)))
+            if (const auto* array = std::get_if<ArrayType>(&queryType(formal)); array && initializer->designators.empty())
             {
                 const auto component = array->component;
                 for (const auto& element : initializer->elements)
@@ -171,6 +171,13 @@ namespace javac::semantic
                     collectInferenceConstraints(method, type, value.type, InferenceRelation::LowerBound, constraints);
                     collectPolyConstraints(method, &element, type, unit, scope, bindings, constraints, deferred);
                 };
+                if (!initializer->designators.empty())
+                {
+                    if (const auto order = recordArgumentOrder(*initializer, *collection, unit, false))
+                        for (std::size_t i = 0; i < order->size(); ++i)
+                            constrain(*initializer->elements[i], collection->elementTypes[(*order)[i]]);
+                    return;
+                }
                 if (collection->insertion == SymbolId::Invalid)
                 {
                     if (initializer->elements.size() == collection->elementTypes.size())
@@ -541,7 +548,8 @@ namespace javac::semantic
             };
             if (array)
             {
-                if ((initializer->implicitCreation && !allowImplicitNewArray) || !isReifiable(expected))
+                if (!initializer->designators.empty() || (initializer->implicitCreation && !allowImplicitNewArray)
+                    || !isReifiable(expected))
                     return {};
                 const auto component = array->component;
                 for (const auto& element : initializer->elements)
@@ -553,6 +561,16 @@ namespace javac::semantic
             if (!collection)
                 return {};
             const auto& types = collection->elementTypes;
+            if (!initializer->designators.empty())
+            {
+                const auto order = recordArgumentOrder(*initializer, *collection, sourceUnitId, false);
+                if (!order)
+                    return {};
+                for (std::size_t i = 0; i < order->size(); ++i)
+                    if (!accepts(*initializer->elements[i], types[(*order)[i]]))
+                        return {};
+                return {.type = expected};
+            }
             if (collection->insertion == SymbolId::Invalid)
             {
                 if (initializer->elements.size() != types.size())
@@ -571,7 +589,7 @@ namespace javac::semantic
                     continue;
                 }
                 const auto* entry = dynamic_cast<const ast::ArrayInitializerExpr*>(element.get());
-                if (!entry || entry->elements.size() != 2
+                if (!entry || !entry->designators.empty() || entry->elements.size() != 2
                     || !accepts(*entry->elements[0], types[0]) || !accepts(*entry->elements[1], types[1]))
                     return {};
             }

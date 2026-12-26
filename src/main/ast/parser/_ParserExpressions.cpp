@@ -1187,10 +1187,18 @@ namespace javac::ast
         uptr<ArrayInitializerExpr> expr = makeUniq<ArrayInitializerExpr>();
 
         expr->range = expectSymbol(SymbolType::LBrace).range;
+        const bool designated = extensionEnabled(JavacExtension::AllowImplicitNewRecord)
+            && checkSymbol(SymbolType::Dot);
         if (!checkSymbol(SymbolType::RBrace) && !matchSymbol(SymbolType::Comma))
         {
             do
             {
+                if (designated)
+                {
+                    expectSymbol(SymbolType::Dot);
+                    expr->designators.push_back(expectIdentifier().content);
+                    expectSymbol(SymbolType::Assign);
+                }
                 if (checkSymbol(SymbolType::LBrace))
                 {
                     expr->elements.push_back(parseArrayInitializerExpr());

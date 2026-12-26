@@ -199,6 +199,8 @@ namespace javac::semantic
         bool allowImplicitNewRecord;
         opt<CollectionInitializer> braceInitializer(TypeId target, SourceUnitId unit, ScopeId scope);
         opt<CollectionInitializer> recordInitializer(TypeId target, SymbolId owner, SourceUnitId unit, ScopeId scope);
+        opt<std::vector<std::size_t>> recordArgumentOrder(const ast::ArrayInitializerExpr& initializer,
+            const CollectionInitializer& record, SourceUnitId unit, bool reportErrors);
         std::unordered_multimap<ustr, SymbolId> sourceTypesByBinaryName;
         std::map<SymbolId, SourceUnitId> stringConcatUnits;
         void prepareStringBuilders();

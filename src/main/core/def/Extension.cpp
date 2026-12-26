@@ -43,8 +43,8 @@ namespace javac
             {AllowMultiplePublicClasses, "multiple-public-classes"},
             // {AllowVariableShadowing, "variable-shadowing"},
             {AllowUncheckedThrows, "unchecked-throws"},
-            {AllowImplicitNewArray, "implicit-new-array"},
 
+            {AllowImplicitNewArray, "implicit-new-array"},
             {AllowImplicitNewCollection, "implicit-new-collection"},
             {AllowImplicitNewRecord, "implicit-new-record"},
             {AllowStructureBinding, "structure-binding"},

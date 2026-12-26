@@ -420,6 +420,7 @@ namespace javac::semantic
         SourceUnitId unit, ScopeId scope)
     {
         std::vector<ustr> descriptors;
+        std::vector<ustr> components;
         if (const auto* origin = std::get_if<SourceDeclaration>(&querySymbol(owner).origin))
         {
             const auto& record = dynamic_cast<const ast::RecordDecl&>(*origin->node);
@@ -430,6 +431,7 @@ namespace javac::semantic
                 if (!descriptor)
                     return std::nullopt;
                 descriptors.push_back(component.varargs ? u"[" + *descriptor : smove(*descriptor));
+                components.push_back(component.name);
             }
         }
         else if (const auto* origin = std::get_if<ClassFileDeclaration>(&querySymbol(owner).origin))
@@ -444,10 +446,11 @@ namespace javac::semantic
             const auto count = reader.readU2();
             for (std::size_t i = 0; i < count; ++i)
             {
-                reader.skip(2); // Component name.
+                const auto component = located->file.utf8At(reader.readU2());
                 const auto descriptor = located->file.utf8At(reader.readU2());
-                if (!descriptor)
+                if (!component || !descriptor)
                     return std::nullopt;
+                components.emplace_back(*component);
                 auto& normalized = descriptors.emplace_back(*descriptor);
                 std::ranges::replace(normalized, u'/', u'.');
                 const auto attributes = reader.readU2();
@@ -496,12 +499,46 @@ namespace javac::semantic
             if (!canInvokeWith(recordType, target, false))
                 return std::nullopt;
             const auto bindings = receiverBindings(recordType);
-            CollectionInitializer initializer{.constructor = constructor, .recordType = recordType};
+            CollectionInitializer initializer{.constructor = constructor, .recordType = recordType,
+                .recordComponents = smove(components)};
             for (const auto parameter : executable.parameters)
                 initializer.elementTypes.push_back(substituteType(queryAsVariableSymbol(parameter).type, bindings));
             return initializer;
         }
         return std::nullopt;
+    }
+
+    opt<std::vector<std::size_t>> SemanticAnalyzer::recordArgumentOrder(const ast::ArrayInitializerExpr& initializer,
+        const CollectionInitializer& record, SourceUnitId unit, bool reportErrors)
+    {
+        if (record.recordType == TypeId::Invalid)
+            return std::nullopt;
+        std::vector<std::size_t> order;
+        std::vector<bool> seen(record.recordComponents.size());
+        for (std::size_t i = 0; i < initializer.designators.size(); ++i)
+        {
+            const auto& name = initializer.designators[i];
+            const auto found = std::ranges::find(record.recordComponents, name);
+            const auto index = static_cast<std::size_t>(found - record.recordComponents.begin());
+            if (found == record.recordComponents.end() || seen[index])
+            {
+                if (reportErrors)
+                    noticeError(found == record.recordComponents.end()
+                        ? SemanticErrorKind::InvalidRecordDesignator : SemanticErrorKind::DuplicateRecordDesignator,
+                        unit, initializer.elements[i]->range, {}, {}, std::nullopt, name);
+                return std::nullopt;
+            }
+            seen[index] = true;
+            order.push_back(index);
+        }
+        if (const auto missing = std::ranges::find(seen, false); missing != seen.end())
+        {
+            if (reportErrors)
+                noticeError(SemanticErrorKind::MissingRecordDesignator, unit, initializer.range,
+                    {}, {}, std::nullopt, record.recordComponents[missing - seen.begin()]);
+            return std::nullopt;
+        }
+        return order;
     }
 
     opt<CollectionInitializer> SemanticAnalyzer::braceInitializer(TypeId target, SourceUnitId unit, ScopeId scope)
@@ -622,7 +659,8 @@ namespace javac::semantic
                 return TypeId::Invalid;
             }
             if (const ArrayType* type = std::get_if<ArrayType>(&queryType(target));
-                type && (!array->implicitCreation || allowImplicitNewArray) && isReifiable(target))
+                type && array->designators.empty() && (!array->implicitCreation || allowImplicitNewArray)
+                    && isReifiable(target))
             {
                 const auto component = type->component;
                 for (const uptr<ast::Expr>& element : array->elements)
@@ -632,10 +670,20 @@ namespace javac::semantic
                 result.expressions[input].type = target;
                 return target;
             }
-            if (auto initializer = braceInitializer(target, sourceUnitId, scopeId))
+            if (auto initializer = braceInitializer(target, sourceUnitId, scopeId);
+                initializer && (array->designators.empty() || initializer->recordType != TypeId::Invalid))
             {
                 const auto& types = initializer->elementTypes;
-                if (initializer->insertion == SymbolId::Invalid)
+                if (!array->designators.empty())
+                {
+                    auto order = recordArgumentOrder(*array, *initializer, sourceUnitId, true);
+                    if (!order)
+                        return TypeId::Invalid;
+                    for (std::size_t i = 0; i < order->size(); ++i)
+                        analyzeInitializer(array->elements[i].get(), types[(*order)[i]], sourceUnitId, scopeId);
+                    initializer->argumentParameterOrder = smove(*order);
+                }
+                else if (initializer->insertion == SymbolId::Invalid)
                 {
                     if (array->elements.size() != types.size())
                     {
@@ -660,7 +708,7 @@ namespace javac::semantic
                         continue;
                     }
                     const auto* entry = dynamic_cast<const ast::ArrayInitializerExpr*>(element.get());
-                    if (!entry || entry->elements.size() != 2)
+                    if (!entry || !entry->designators.empty() || entry->elements.size() != 2)
                     {
                         noticeError(SemanticErrorKind::InvalidCollectionEntry, sourceUnitId, element->range);
                         continue;

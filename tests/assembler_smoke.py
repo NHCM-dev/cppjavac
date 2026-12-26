@@ -309,6 +309,9 @@ def check_implicit_records(compiler, javac, env, root):
         static int count;
         static int next() { return ++count; }
         static PairRecord<String> pair() { return {"return", next()}; }
+        static PairRecord<String> named(boolean flag) {
+            return {.value = flag ? next() : -1L, .label = "named" + next(),};
+        }
         static String read(PairRecord<PairRecord<Integer>> record) {
             return record.label().label() + ":" + record.label().value() + ":" + record.value();
         }
@@ -319,6 +322,9 @@ def check_implicit_records(compiler, javac, env, root):
             System.out.println(pair.label() + ":" + pair.value());
             System.out.println(pair().label());
             System.out.println(read({{4, next()}, next()}));
+            PairRecord<String> named = named(true);
+            System.out.println(named.label() + ":" + named.value());
+            System.out.println(read({.value = next(), .label = {.value = next(), .label = 10}}));
         }
     }""", encoding="utf-8")
     classes = root / "record-classes"
@@ -326,12 +332,16 @@ def check_implicit_records(compiler, javac, env, root):
     run(compiler, *flags, "-o", classes, source, env=env)
     output = run(javac.with_stem("java"), "-Xverify:all", "-cp", os.pathsep.join(map(str, (classes, library))),
                  "ImplicitRecords")
-    if output.splitlines() != ["first:1", "assigned:2", "return", "4:4:5"]:
+    if output.splitlines() != ["first:1", "assigned:2", "return", "4:4:5", "named7:6", "10:9:8"]:
         raise AssertionError(f"Unexpected implicit record results: {output!r}")
 
     for declaration, options, message in (
         ('PairRecord<String> r = {"x"};', flags, "requires 2 component value(s)"),
         ('PairRecord<String> r = {1, 2};', flags, "cannot be converted"),
+        ('PairRecord<String> r = {.label = "x", .other = 2};', flags, "unknown record component"),
+        ('PairRecord<String> r = {.label = "x", .label = "y"};', flags, "initialized more than once"),
+        ('PairRecord<String> r = {.label = "x"};', flags, "missing initializer"),
+        ('int[] values = {.label = 1};', flags, "cannot initialize"),
         ('PairRecord<String> r = {"x", 1};', ["--no-extensions", "-cp", library], "cannot initialize"),
     ):
         source.write_text(f"class ImplicitRecords {{ {declaration} }}", encoding="utf-8")

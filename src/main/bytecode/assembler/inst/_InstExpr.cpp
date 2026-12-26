@@ -296,7 +296,34 @@ namespace javac::bc
         setStackType(ValueKind::Reference, uninitialized);
         emit(Opcode::DUP, 1, 2);
 
-        const uint16_t consumed = pushArguments(expression.arguments, constructor, 1);
+        uint16_t consumed = 1;
+        if (std::ranges::is_sorted(expression.argumentParameterOrder))
+        {
+            consumed = pushArguments(expression.arguments, constructor, consumed);
+        }
+        else
+        {
+            // Preserve source evaluation order and reload the values in constructor parameter order.
+            std::vector<Local> arguments(expression.arguments.size());
+            for (std::size_t i = 0; i < expression.arguments.size(); ++i)
+            {
+                const auto parameter = i < expression.argumentParameterOrder.size()
+                    ? expression.argumentParameterOrder[i] : i;
+                const auto formal = assembler.requireVariable(constructor.parameters.at(parameter)).type;
+                const auto kind = valueKind(formal);
+                const auto temporary = reserveLocal(kind);
+                pushOrProcessExpr(*expression.arguments[i]);
+                if (kind == ValueKind::Reference)
+                    coerceReference(assembler.getClassName(formal));
+                emitLocalAccess(temporary, true);
+                arguments[parameter] = temporary;
+            }
+            for (const auto& argument : arguments)
+            {
+                emitLocalAccess(argument, false);
+                consumed += slotWidth(argument.kind);
+            }
+        }
 
         uint16_t methodRef = generator.addMethodRef(
             className,

@@ -25,11 +25,16 @@ namespace javac
                         creation->range = initializer->range;
                         creation->type.objectType = ast::ObjectType::Inferred;
                         creation->arguments = smove(initializer->elements);
+                        creation->argumentParameterOrder = binding.argumentParameterOrder;
+                        creation->argumentDesignators = smove(initializer->designators);
+                        auto parameters = binding.elementTypes;
+                        for (std::size_t i = 0; i < binding.argumentParameterOrder.size(); ++i)
+                            parameters[i] = binding.elementTypes[binding.argumentParameterOrder[i]];
                         semantics.writtenTypes.emplace(&creation->type, binding.recordType);
                         semantics.invocations.emplace(creation.get(), semantic::InvocationInfo{
                             .target = binding.constructor,
                             .receiverType = binding.recordType,
-                            .signature = {.parameterTypes = binding.elementTypes, .returnType = binding.recordType}
+                            .signature = {.parameterTypes = smove(parameters), .returnType = binding.recordType}
                         });
                         semantics.expressions.emplace(creation.get(), semantic::ExpressionInfo{.type = binding.recordType});
                         semantics.expressions.erase(initializer);

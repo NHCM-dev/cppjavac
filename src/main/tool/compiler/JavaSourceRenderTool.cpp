@@ -888,6 +888,14 @@ namespace javac
                 return expr(item->callee) + '(' + callArguments(*item, depth) + ')';
             if (const auto* item = dynamic_cast<const NewExpr*>(node))
             {
+                if (!std::ranges::is_sorted(item->argumentParameterOrder))
+                {
+                    std::string fields;
+                    for (std::size_t i = 0; i < item->argumentDesignators.size(); ++i)
+                        append(fields, "." + EncodingTool::utf16ToUtf8(item->argumentDesignators[i])
+                            + " = " + expr(item->arguments[i]), ", ");
+                    return '{' + fields + '}';
+                }
                 const auto qualifier = expr(item->qualifier);
                 auto name = type(writtenType(item->classType.get(), item->type));
                 if (!qualifier.empty() && item->reference)

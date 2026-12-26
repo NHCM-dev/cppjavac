@@ -243,6 +243,8 @@ namespace javac::ast
         std::vector<TypeNode> typeArguments; // Constructor type arguments in new <T> Foo(); class arguments are in type.
         TypeNode type; // Class type being instantiated.
         std::vector<uptr<Expr>> arguments; // Arguments in source order.
+        std::vector<std::size_t> argumentParameterOrder; // Positional index of each named argument.
+        std::vector<ustr> argumentDesignators;
         opt<std::vector<uptr<Decl>>> members; // Absent without a class body; present and empty for {}.
         uptr<MethodRefExpr> loweredReference; // Retains the written types of an annotated method reference.
         const TypeNode* anonymousBaseType = nullptr; // The written base type after the body becomes a named declaration.
@@ -252,6 +254,7 @@ namespace javac::ast
     struct ArrayInitializerExpr : Expr
     {
         std::vector<uptr<Expr>> elements; // Element expressions; nested initializers are allowed.
+        std::vector<ustr> designators; // Empty for positional initializers.
         bool implicitCreation = false;
     };
 

@@ -333,6 +333,12 @@ namespace javac::semantic
             case MissingRecordInitializerConstructor:
                 return formatDiagnostic("record initializer for {} requires an available, accessible canonical constructor",
                     {type(0)});
+            case InvalidRecordDesignator:
+                return formatDiagnostic("unknown record component {}", {subject});
+            case DuplicateRecordDesignator:
+                return formatDiagnostic("record component {} is initialized more than once", {subject});
+            case MissingRecordDesignator:
+                return formatDiagnostic("missing initializer for record component {}", {subject});
             case InvalidStructureBinding:
                 return formatDiagnostic("cannot bind {} components from {}", {std::string(name.begin(), name.end()), type(0)});
             case InvalidInferredLocalType:

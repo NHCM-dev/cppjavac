@@ -551,6 +551,8 @@ namespace javac::symbolic
         std::vector<uptr<TypeNode>> typeArguments;
         std::vector<uptr<Expr>> arguments;
         opt<ReferenceTypeAnnotations> loweredReference;
+        std::vector<std::size_t> argumentParameterOrder;
+        std::vector<ustr> argumentDesignators;
         std::vector<TypeUseAnnotation> anonymousTypeAnnotations;
     };
 

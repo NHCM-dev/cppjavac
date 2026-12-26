@@ -1065,6 +1065,8 @@ namespace javac
 
         void TreeBinder::bindFields(NewExpr& tree, const ast::NewExpr& node)
         {
+            tree.argumentParameterOrder = node.argumentParameterOrder;
+            tree.argumentDesignators = node.argumentDesignators;
             tree.qualifier = bindOptional(node.qualifier);
             tree.classType = bindOptional(node.type);
             tree.typeArguments = bindAll(node.typeArguments);

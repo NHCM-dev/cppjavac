@@ -21,6 +21,16 @@ long int = 1L;              // Legit
 byte 1b = 0xAA;             // Legit
 private void new();         // Legit
 ```
+## AutoAsVar
+Default: **ON**  
+Extensions: `AllowAutoAsVar`  
+CLI arguments: `-ex:auto-as-var`  
+
+Basically replace `var` with keyword `auto`  
+```java
+var value = 1;
+auto value2 = "String";
+```
 ## Method default parameters
 Default: **ON**  
 Extensions: `AllowDefaultParameters`  
@@ -127,7 +137,7 @@ Default: **ON**
 Extensions: `AllowImplicitNewArray`  
 CLI arguments: `-ex:implicit-new-array`
 
-Initialize array without writing `new` keyword and assigning type, so with only basrced list. Compiler will determine the type of the initialized array based on assigning variable or method calling parameter type. Eventually the initialization is equals to `new XXX[]{}`.  
+Initialize array without writing `new` keyword and assigning type, so with only braced list. Compiler will determine the type of the initialized array based on assigning variable or method calling parameter type. Eventually the initialization is equals to `new XXX[]{}`.  
 
 Before:
 ```java
@@ -139,3 +149,42 @@ After:
 int values = {1, 2, 3}; // Legit
 values = {1, 2, 3};     // Legit
 ```
+## Implicit new collection
+Default: **ON**  
+Extensions: `AllowImplicitNewCollection`  
+CLI arguments: `-ex:implicit-new-collection`  
+
+Initialize some collection with braced list (just like `std::initiliaze_list` in C++). Supported types are `Collection<E>`, `List<E>`, `Set<E>`, `Map<K, V>`, `Map.Entry<K, V>`, include the types extends them. Put the elements within the braced list and separate with commas. For `Map.Entry<K, V>`, it is required to use an inner braced list which trying to initialize the key and value.  
+
+Examples:  
+```java
+List<String> list = {"Apple", "Banana", "Orange"};
+EnumSet<EnumClass> set = {EnumClass.A, EnumClass.B};
+Map<Integer, String> map = {
+    {1, "1"},
+    {2, "2"}
+};
+```
+## Implicit new record
+Default: **ON**  
+Extensions: `AllowImplicitNewRecord`  
+CLI arguments: `-ex:implicit-new-record`  
+
+Initialize record class with braced list contains values assigning. (just like initializing `struct` in C)  
+
+Examples:  
+```java
+record Point(int x, int y){}
+
+Point p1 = {11, 22};
+Point p2 = {
+    .x = 33,
+    .y = 44
+};
+```
+## Structure binding
+Default: **ON**  
+Extensions: `AllowStructureBinding`  
+CLI arguments: `-ex:structure-binding`  
+
+Use brackets to access inner values of some specific types. Include arrays, `Map.Entry<K, V>`
