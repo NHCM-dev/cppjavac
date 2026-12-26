@@ -61,7 +61,7 @@ Options:
     --no-extensions                     Clear enabled extensions
     --no-optimizations                  Clear enabled optimizations
 
-    --source-path <path>                Add source paths
+    -s, --source-path <path>            Add source files or directories
     -o, --output-path <path>            Set the output directory
 
     -cp, --class-path, --classpath <path...>
@@ -84,8 +84,6 @@ Options:
     --source <8-25>                     Set the source language level
     --target <8-25>                     Set the target class file level
     --release <8-25>                    Set source, target, and JDK API level
-                                        With --source alone, the target follows the source level.
-                                        Newer language features are available as implemented.
 
     --encoding <name>                   Set the source file encoding
 

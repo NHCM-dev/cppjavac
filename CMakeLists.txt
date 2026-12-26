@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
-project(cppjavac LANGUAGES CXX)
+project(cppjavac LANGUAGES C CXX)
+
+option(CPPJAVAC_STATIC_WINDOWS "Link the Windows compiler runtime statically" OFF)
+if(CPPJAVAC_STATIC_WINDOWS AND MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 include(FetchContent)
 if(POLICY CMP0135)
@@ -11,13 +16,13 @@ FetchContent_Declare(miniz
 )
 FetchContent_MakeAvailable(miniz)
 
-option(CPPJAVAC_STATIC_WINDOWS "Link the Windows compiler runtime statically" OFF)
-
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG")
-set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
+if(NOT MSVC)
+    set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG")
+    set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
+endif()
 
 file(GLOB_RECURSE cppjavac_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cc"
@@ -53,10 +58,6 @@ if(MINGW)
     target_link_options(cppjavac PRIVATE -municode)
 endif()
 
-if(CPPJAVAC_STATIC_WINDOWS AND WIN32)
-    if(MSVC)
-        set_property(TARGET cppjavac PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    elseif(MINGW)
-        target_link_options(cppjavac PRIVATE -static)
-    endif()
+if(CPPJAVAC_STATIC_WINDOWS AND MINGW)
+    target_link_options(cppjavac PRIVATE -static)
 endif()

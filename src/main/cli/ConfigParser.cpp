@@ -241,7 +241,7 @@ namespace javac
                 optimizations.merge(parseOptimizations(std::string_view(arg).substr(arg.find(':') + 1)));
                 continue;
             }
-            if (argIs("--source-path"))
+            if (argIs("-s", "--source-path"))
             {
                 if (!hasNextArg)
                 {

@@ -4,3 +4,7 @@
 /cmake-build-windows-static/
 /.idea/
 /.semantic-notes.txt
+/cmake-build-windows-x64/
+/cmake-build-windows-arm64/
+/cmake-build-linux-x64/
+/cmake-build-linux-arm64/

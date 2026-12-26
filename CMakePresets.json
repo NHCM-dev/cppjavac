@@ -10,16 +10,55 @@
       }
     },
     {
-      "name": "windows-static",
-      "inherits": "release",
-      "binaryDir": "${sourceDir}/cmake-build-windows-static",
+      "name": "windows-msvc",
+      "hidden": true,
+      "generator": "Visual Studio 18 2026",
       "condition": {
         "type": "equals",
         "lhs": "${hostSystemName}",
         "rhs": "Windows"
       },
       "cacheVariables": {
-        "CPPJAVAC_STATIC_WINDOWS": true
+        "CPPJAVAC_STATIC_WINDOWS": true,
+        "BUILD_SHARED_LIBS": false
+      }
+    },
+    {
+      "name": "linux-zig",
+      "hidden": true,
+      "inherits": "release",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/zig-linux.cmake",
+      "cacheVariables": {
+        "BUILD_SHARED_LIBS": false,
+        "CMAKE_EXE_LINKER_FLAGS": "-static"
+      }
+    },
+    {
+      "name": "windows-x64",
+      "binaryDir": "${sourceDir}/cmake-build-windows-x64",
+      "inherits": "windows-msvc",
+      "architecture": "x64"
+    },
+    {
+      "name": "windows-arm64",
+      "binaryDir": "${sourceDir}/cmake-build-windows-arm64",
+      "inherits": "windows-msvc",
+      "architecture": "ARM64"
+    },
+    {
+      "name": "linux-x64",
+      "binaryDir": "${sourceDir}/cmake-build-linux-x64",
+      "inherits": "linux-zig",
+      "cacheVariables": {
+        "CPPJAVAC_LINUX_PROCESSOR": "x86_64"
+      }
+    },
+    {
+      "name": "linux-arm64",
+      "binaryDir": "${sourceDir}/cmake-build-linux-arm64",
+      "inherits": "linux-zig",
+      "cacheVariables": {
+        "CPPJAVAC_LINUX_PROCESSOR": "aarch64"
       }
     }
   ],
@@ -29,8 +68,22 @@
       "configurePreset": "release"
     },
     {
-      "name": "windows-static",
-      "configurePreset": "windows-static"
+      "name": "windows-x64",
+      "configurePreset": "windows-x64",
+      "configuration": "Release"
+    },
+    {
+      "name": "windows-arm64",
+      "configurePreset": "windows-arm64",
+      "configuration": "Release"
+    },
+    {
+      "name": "linux-x64",
+      "configurePreset": "linux-x64"
+    },
+    {
+      "name": "linux-arm64",
+      "configurePreset": "linux-arm64"
     }
   ]
 }
