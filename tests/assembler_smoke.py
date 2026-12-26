@@ -344,7 +344,7 @@ def check_structure_bindings(compiler, javac, env, root):
     source.write_text(program.replace("RECORD_BINDING", record_binding), encoding="utf-8")
     output = root / "structure-bindings"
     options = ["--compile", "--no-extensions", "-ex:structure-binding,auto-as-var", "-cp", dependency]
-    run(compiler, *options, "-d", output, source, env=env)
+    run(compiler, *options, "-o", output, source, env=env)
     value = run(javac.with_stem("java"), "-Xverify:all", "-cp", os.pathsep.join(map(str, (output, dependency))),
                 "StructureBindings")
     if value.splitlines() != ["15:1", "entry:record:5:8:field", "true", "loop:9", "30", "arity"]:
@@ -379,7 +379,7 @@ def check_jni_headers(compiler, javac, env, root):
     """, encoding="utf-8")
     actual, reference = root / "jni-actual", root / "jni-reference"
     reference.mkdir()
-    run(compiler, "--release", "8", "-h", actual, "-d", root / "jni-classes", source, env=env)
+    run(compiler, "--release", "8", "-h", actual, "-o", root / "jni-classes", source, env=env)
     run(javac, "-Xlint:-options", "--release", "8", "-encoding", "UTF-8",
         "-h", reference, "-d", root / "jni-reference-classes", source)
     expected = {

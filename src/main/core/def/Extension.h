@@ -31,9 +31,10 @@ enum class JavacExtension : std::uint8_t
     AllowUncheckedThrows,              // Treat exceptions as unchecked throughout this compilation.
 
     // Expressions and literals.
+    AllowImplicitNewRecord,             // Initialize record with only brace list and without assigning type
     AllowImplicitNewArray,              // Initialize array with only brace list and without assigning type
-    AllowImplicitNewCollection,         // Initialize some collection with only brace list and without assigning type
-    AllowStructureBinding,             // Bind array elements or object components to local variables.
+    AllowImplicitNewCollection,         // Initialize some collection types with only brace list and without assigning type
+    AllowStructureBinding,              // Bind array elements or object components to local variables.
     AllowUnsignedIntegers,              // Use int/long bit storage and unsigned comparison and division.
 
     // Methods and types.

@@ -26,7 +26,7 @@ namespace javac
 
     inline std::string version =
 R"(
-cppjavac for Java 8
+cppjavac (C Plus Plus Java Compiler)
 Version 0.9
 Build b0.15
 Date 2026-12-25
@@ -61,15 +61,12 @@ Options:
     --no-extensions                     Clear enabled extensions
     --no-optimizations                  Clear enabled optimizations
 
-    -s <path>                           Set the generated source output directory.
-    -sourcepath, --source-path <path>
-                                        Add source paths
-    -o, -d, --output-path, --directory <path>
-                                        Set the output directory
+    --source-path <path>                Add source paths
+    -o, --output-path <path>            Set the output directory
 
-    -cp, -classpath, --class-path, --classpath <path...>
+    -cp, --class-path, --classpath <path...>
                                         Add classpath entries
-    -p, --module-path <path...>         Add module path entries
+    --module-path <path...>             Add module path entries
 
                                         Separate path entries with ; on Windows or : on Linux and macOS.
                                         Quote the list when required by the shell. These three options
@@ -84,17 +81,19 @@ Options:
     --list-extensions                   List available compiler extensions
     --list-optimizations                List available compiler optimizations
 
-    -source, --source <level>           Set the source language level
-    -target, --target <level>           Set the target class file level
-    --release <8|9>                     Set source, target, and JDK API level
+    --source <8-25>                     Set the source language level
+    --target <8-25>                     Set the target class file level
+    --release <8-25>                    Set source, target, and JDK API level
+                                        With --source alone, the target follows the source level.
+                                        Newer language features are available as implemented.
 
-    -encoding, --encoding <name>        Set the source file encoding
+    --encoding <name>                   Set the source file encoding
 
     -noout, --no-output                 Disable writing results to files as output
-    -nowarn, --nowarn,                  Suppress compiler warnings
-    -version, --version                 Print the compiler version
-    -help, -?, --help                   Print this help message
-    -v, -verbose, --verbose             Print debug information while compiling
+    --nowarn                            Suppress compiler warnings
+    --version                           Print the compiler version
+    --help                              Print this help message
+    -v, --verbose                       Print debug information while compiling
 
 Arguments:
 

@@ -100,7 +100,11 @@ namespace javac::semantic
             return false;
         }
         const auto& entries = archiveReader(archive).entries();
-        const char version = static_cast<char>('0' + release);
+        // ct.sym uses one base-36 digit per release, with uppercase letters starting at Java 10.
+        constexpr std::string_view releaseCodes = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        if (release >= releaseCodes.size())
+            return false;
+        const char version = releaseCodes[release];
         const auto selected = [version](std::string_view entry)
         {
             return entry.substr(0, entry.find('/')).find(version) != std::string_view::npos;

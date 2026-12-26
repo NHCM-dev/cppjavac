@@ -247,13 +247,8 @@ namespace javac
 
     opt<LangLevel> parseLangLevel(int level)
     {
-        for (LangLevel supported : {LangLevel::Eight, LangLevel::Nine})
-        {
-            if (level == static_cast<int>(supported))
-            {
-                return supported;
-            }
-        }
+        if (level >= static_cast<int>(LangLevel::Eight) && level <= static_cast<int>(LangLevel::TwentyFive))
+            return static_cast<LangLevel>(level);
         return std::nullopt;
     }
 

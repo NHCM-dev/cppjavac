@@ -94,10 +94,8 @@ namespace javac
         return result;
     }
 
-    static LangLevel parseLanguageLevel(const std::string& value, bool allowLegacySpelling = false)
+    static LangLevel parseLanguageLevel(const std::string& value)
     {
-        if (allowLegacySpelling && value == "1.8")
-            return LangLevel::Eight;
         int level;
         try
         {
@@ -142,8 +140,7 @@ namespace javac
         {
             throw std::invalid_argument("No arguments given");
         }
-        if (jcutils::contains(args, "--help") || jcutils::contains(args, "-help") || jcutils::contains(args, "-?")
-            || jcutils::contains(args, "--version") || jcutils::contains(args, "-version")
+        if (jcutils::contains(args, "--help") || jcutils::contains(args, "--version")
             || jcutils::contains(args, "--list-extensions")
             || jcutils::contains(args, "--list-optimizations"))
         {
@@ -163,7 +160,6 @@ namespace javac
         std::vector<Path> classPaths = {};
         std::vector<Path> modulePaths;
         Path includePath = {};
-        opt<Path> generatedSourcePath;
         TextEncoding encoding = TextEncoding::UTF8;
         std::set debugs = {DebugInfo::Lines, DebugInfo::Vars, DebugInfo::Source};
         LangLevel sourceLangLevel = LangLevel::Eight;
@@ -245,7 +241,7 @@ namespace javac
                 optimizations.merge(parseOptimizations(std::string_view(arg).substr(arg.find(':') + 1)));
                 continue;
             }
-            if (argIs("--source-path", "-sourcepath"))
+            if (argIs("--source-path"))
             {
                 if (!hasNextArg)
                 {
@@ -255,17 +251,7 @@ namespace javac
                 i += !attached;
                 continue;
             }
-            if (argIs("-s"))
-            {
-                if (!hasNextArg || nextArg->empty())
-                {
-                    throw std::invalid_argument("No generated source output directory given");
-                }
-                generatedSourcePath = Path(*nextArg);
-                ++i;
-                continue;
-            }
-            if (argIs("-o", "--output-path", "-d", "--directory"))
+            if (argIs("-o", "--output-path"))
             {
                 if (outputDirGiven)
                 {
@@ -290,7 +276,7 @@ namespace javac
                 i += !attached;
                 continue;
             }
-            if (argIs("-cp", "--class-path", "--classpath", "-classpath"))
+            if (argIs("-cp", "--class-path", "--classpath"))
             {
                 if (!hasNextArg)
                 {
@@ -300,7 +286,7 @@ namespace javac
                 i += !attached;
                 continue;
             }
-            if (argIs("-p", "--module-path"))
+            if (argIs("--module-path"))
             {
                 if (!hasNextArg)
                 {
@@ -324,13 +310,13 @@ namespace javac
                 genDebugGiven = true;
                 continue;
             }
-            if (argIs("-v", "--verbose", "-verbose"))
+            if (argIs("-v", "--verbose"))
             {
                 verbose = true;
                 continue;
             }
 
-            if (argIs("--nowarn", "-nowarn", "-Xlint:none"))
+            if (argIs("--nowarn"))
             {
                 nowarn = true;
                 continue;
@@ -358,7 +344,7 @@ namespace javac
                 continue;
             }
 
-            if (argIs("--source", "-source"))
+            if (argIs("--source"))
             {
                 if (sourceLangGiven)
                 {
@@ -368,13 +354,13 @@ namespace javac
                 {
                     throw std::invalid_argument("No source language level given");
                 }
-                sourceLangLevel = parseLanguageLevel(*nextArg, true);
+                sourceLangLevel = parseLanguageLevel(*nextArg);
                 sourceLangGiven = true;
                 i += !attached;
                 continue;
             }
 
-            if (argIs("--target", "-target"))
+            if (argIs("--target"))
             {
                 if (targetLangGiven)
                 {
@@ -384,13 +370,13 @@ namespace javac
                 {
                     throw std::invalid_argument("No target language level given");
                 }
-                targetLangLevel = parseLanguageLevel(*nextArg, true);
+                targetLangLevel = parseLanguageLevel(*nextArg);
                 targetLangGiven = true;
                 i += !attached;
                 continue;
             }
 
-            if (argIs("--encoding", "-encoding"))
+            if (argIs("--encoding"))
             {
                 if (encodingGiven)
                 {
@@ -425,13 +411,9 @@ namespace javac
         {
             throw std::invalid_argument("--release cannot be combined with --source or --target");
         }
-        if (generatedSourcePath)
+        if (sourceLangGiven && !targetLangGiven)
         {
-            const auto status = fs::status(generatedSourcePath->fsPath());
-            if (fs::exists(status) && !fs::is_directory(status))
-            {
-                throw std::invalid_argument("Not a directory: " + generatedSourcePath->string());
-            }
+            targetLangLevel = sourceLangLevel;
         }
         if (!action)
         {

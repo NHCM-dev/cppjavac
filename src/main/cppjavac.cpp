@@ -62,14 +62,13 @@ int main(int argc, char** argv)
         return -1;
     }
 
-    if (jcutils::contains(javac::args, "--help") || jcutils::contains(javac::args, "-help")
-        || jcutils::contains(javac::args, "-?"))
+    if (jcutils::contains(javac::args, "--help"))
     {
         jcutils::print(javac::helpDoc);
         return 0;
     }
 
-    if (jcutils::contains(javac::args, "--version") || jcutils::contains(javac::args, "-version"))
+    if (jcutils::contains(javac::args, "--version"))
     {
         jcutils::print(javac::version);
         return 0;
