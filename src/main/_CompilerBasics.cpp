@@ -69,9 +69,9 @@ namespace javac
         return compilerConfig.encoding;
     }
 
-    bool Compiler::putFileToWrite(const Path& filePath, const ByteArray& data)
+    bool Compiler::putFileToWrite(const Path& filePath, ByteArray data)
     {
-        return compileRtData->filesToWrite.try_emplace(fs::absolute(filePath), data).second;
+        return compileRtData->filesToWrite.try_emplace(fs::absolute(filePath), smove(data)).second;
     }
 
     Path Compiler::getWritePath(const Path& filePath)

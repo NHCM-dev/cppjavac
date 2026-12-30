@@ -14,6 +14,7 @@
 #include "lexer/Lexer.h"
 #include "ast/transformer/ASTTransformer.h"
 #include "ast/parser/Parser.h"
+#include "bytecode/JarBuilder.h"
 #include "bytecode/assembler/BCAssembler.h"
 #include "bytecode/assembler/ClassFileGenerator.h"
 #include "jni/HeaderFilesGenerator.h"
@@ -41,7 +42,7 @@ namespace javac
         }
         if (compilerConfig.noOutput)
         {
-            logVerbose("Skipping bytecode and JNI header generation because --no-output is enabled");
+            logVerbose("Skipping bytecode, JAR and JNI header generation because --no-output is enabled");
             return true;
         }
 
@@ -57,22 +58,45 @@ namespace javac
             };
             bc::BCAssembler assembler(compileRtData->symbolicAST, std::nullopt, compilerConfig.debugs,
                 compilerConfig.optimizations);
-            for (auto& [path, classFile] : assembler.assemble(reportError))
+            auto classes = assembler.assemble(reportError);
+            if (compilerConfig.action == JavacAction::Jar)
             {
-                try
+                if (!compileRtData->errors.empty())
+                    return false;
+                const Path output = outputPath() / compilerConfig.jar.output;
+                if (fs::exists(output))
                 {
-                    if (!putFileToWrite(outputPath() / path, bc::ClassFileGenerator(smove(classFile)).generate()))
+                    for (const auto& file : compileRtData->filesToCompile)
+                        if (fs::equivalent(file, output))
+                            throw std::runtime_error("JAR output would overwrite source: " + output.string());
+                }
+                logVerboseDuration("Assembled " + std::to_string(classes.size()) + " class file(s)", assemblyStart);
+                const auto jarStart = jcutils::getMSTime();
+                auto bytes = bc::buildJar(compilerConfig, output, classes,
+                    [this](const std::string& message) { logVerbose(message); });
+                logVerboseDuration("Built JAR " + output.string() + " (" + std::to_string(bytes.size()) + " bytes)", jarStart);
+                if (!putFileToWrite(output, smove(bytes)))
+                    noticeError("Duplicate JAR output: " + output.string());
+            }
+            else
+            {
+                for (auto& [path, classFile] : classes)
+                {
+                    try
                     {
-                        noticeError("Duplicate class output: " + path.string());
+                        if (!putFileToWrite(outputPath() / path, bc::ClassFileGenerator(smove(classFile)).generate()))
+                        {
+                            noticeError("Duplicate class output: " + path.string());
+                        }
+                    }
+                    catch (const std::exception& error)
+                    {
+                        reportError(path, error);
                     }
                 }
-                catch (const std::exception& error)
-                {
-                    reportError(path, error);
-                }
+                logVerboseDuration("Queued " + std::to_string(compileRtData->filesToWrite.size()) + " class file(s)",
+                    assemblyStart);
             }
-            logVerboseDuration("Queued " + std::to_string(compileRtData->filesToWrite.size()) + " class file(s)",
-                assemblyStart);
             if (compileRtData->errors.empty() && !compilerConfig.includePath.empty())
             {
                 try
@@ -475,6 +499,7 @@ namespace javac
         switch (compilerConfig.action)
         {
             case JavacAction::Compile:
+            case JavacAction::Jar:
             {
                 hasError |= !compile();
                 break;

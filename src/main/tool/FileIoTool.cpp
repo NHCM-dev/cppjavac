@@ -90,12 +90,14 @@ std::vector<std::byte> FileIOTool::readBytes(const Path& path)
     return result;
 }
 
-ZipArchive::State::State(const Path& path, std::size_t offset) : path(path), offset(offset)
+ZipArchive::State::State(const Path& path, std::size_t offset, Access access) : path(path), offset(offset)
 {
     ArchiveInput input{};
     openArchive(path, offset, input, zip);
     reader.reset(&zip);
     zip.m_pIO_opaque = nullptr;
+    if (access == Access::Bulk)
+        bulkInput.emplace(smove(input));
 
     const mz_uint count = mz_zip_reader_get_num_files(&zip);
     names.reserve(count);
@@ -116,7 +118,8 @@ ZipArchive::State::State(const Path& path, std::size_t offset) : path(path), off
     }
 }
 
-ZipArchive::ZipArchive(const Path& path, std::size_t offset) : state(makeUniq<State>(path, offset)) {}
+ZipArchive::ZipArchive(const Path& path, std::size_t offset, Access access)
+    : state(makeUniq<State>(path, offset, access)) {}
 
 ZipArchive::~ZipArchive() = default;
 
@@ -137,15 +140,16 @@ opt<ByteArray> ZipArchive::readEntry(const std::string& name)
         throw std::runtime_error("Cannot read ZIP entry " + name + " in " + state->path.string());
     }
 
-    // Keep the parsed directory in memory without holding every archive file open.
-    ArchiveInput input{std::ifstream(state->path.fsPath(), std::ios::binary),
-                       static_cast<std::streamoff>(state->offset)};
-    if (!input.stream)
+    opt<ArchiveInput> local;
+    if (!state->bulkInput)
     {
-        throw std::runtime_error("Cannot read ZIP: " + state->path.string());
+        local.emplace(std::ifstream(state->path.fsPath(), std::ios::binary),
+                      static_cast<std::streamoff>(state->offset));
+        if (!local->stream)
+            throw std::runtime_error("Cannot read ZIP: " + state->path.string());
     }
     ByteArray bytes(entry.m_uncomp_size);
-    zip.m_pIO_opaque = &input;
+    zip.m_pIO_opaque = local ? &*local : &*state->bulkInput;
     const bool extracted = mz_zip_reader_extract_to_mem(&zip, index, bytes.data(), bytes.size(), 0);
     zip.m_pIO_opaque = nullptr;
     if (!extracted)

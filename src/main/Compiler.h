@@ -66,7 +66,7 @@ namespace javac
         Path& outputPath();
         TextEncoding& encoding();
 
-        bool putFileToWrite(const Path& filePath, const ByteArray& data);
+        bool putFileToWrite(const Path& filePath, ByteArray data);
         Path getWritePath(const Path& filePath);
         Path getWritePath(const Path& filePath, const std::string& newExtension);
 

@@ -40,8 +40,9 @@ Usage: javac [action] [options...] [source files...]
 
 Actions:
 
-    -c, --compile                       Compile source files into class files.
-                                        If no action is given, --compile will be the default action
+    -j, --jar <output file>             Compile source files and pack them into a jar file.
+                                        If no action is given, the default is --jar out.jar
+    -c, --compile                       Compile source files into class files
     -i, --inspect                       Check and lower sources, saving .sast and .sast.java files
 
 (Deprecated actions)
@@ -76,6 +77,17 @@ Options:
                                         Separate path entries with ; on Windows or : on Linux and macOS.
                                         Quote the list when required by the shell. These three options
                                         may also be repeated.
+
+    -Jmain-class <class>                Set Main-Class (default: the only compiled main, if unique)
+    -Jmanifest <file>                   Merge a UTF-8 manifest into the generated manifest
+    -Jno-manifest                       Omit META-INF/MANIFEST.MF
+    -Jcompress <0-9>                    Set compression level (default: 6, 0 stores entries)
+    -Jresource-path <paths>             Include files or directory contents at the JAR root
+    -Jadd-resource <paths> [dest]       Include resources under a prefix or rename a single file
+                                        Use dest=<name> for ambiguous destinations
+    -Jadd-dep <paths>                   Compile against and merge dependency JARs
+    -Jmanifest-cp <paths>               Append external paths to the manifest Class-Path
+                                        Path lists use the separators above and may be repeated
 
     -h, --header, --headers <path>      Assign where to generate .h include files for native methods
                                         implementation

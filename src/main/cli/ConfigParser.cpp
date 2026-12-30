@@ -155,6 +155,8 @@ namespace javac
         bool encodingGiven = false;
 
         opt<JavacAction> action;
+        JarOptions jar;
+        std::set<std::string_view> jarFlags;
         std::vector<Path> srcPaths = {};
         Path outputDir = ".";
         std::vector<Path> classPaths = {};
@@ -177,7 +179,9 @@ namespace javac
             const auto equals = arg.find('=');
             const bool attached = equals != std::string_view::npos
                 && jcutils::matches(arg.substr(0, equals), "--source-path", "--class-path", "--classpath",
-                    "--module-path", "--release", "--source", "--target", "--encoding");
+                    "--module-path", "--release", "--source", "--target", "--encoding", "-j", "--jar",
+                    "-Jmain-class", "-Jmanifest", "-Jcompress", "-Jresource-path", "-Jadd-resource",
+                    "-Jadd-dep", "-Jmanifest-cp");
             if (attached)
             {
                 attachedValue = arg.substr(equals + 1);
@@ -221,6 +225,75 @@ namespace javac
             const std::string* nextArg = attached ? &attachedValue
                 : (i + 1 < args.size() && !args[i + 1].starts_with('-') ? &args[i + 1] : nullptr);
             const bool hasNextArg = nextArg != nullptr;
+            if (argIs("-j", "--jar", "-Jmain-class", "-Jmanifest", "-Jno-manifest", "-Jcompress",
+                      "-Jresource-path", "-Jadd-resource", "-Jadd-dep", "-Jmanifest-cp"))
+            {
+                if (!jarFlags.insert(arg).second && argIs("-Jmain-class", "-Jmanifest", "-Jno-manifest", "-Jcompress"))
+                    throw std::invalid_argument("Duplicate option " + std::string(arg));
+                if (arg == "-Jno-manifest")
+                {
+                    jar.noManifest = true;
+                    continue;
+                }
+                if (!nextArg || nextArg->empty() || nextArg->contains('\0'))
+                    throw std::invalid_argument("Missing value for " + std::string(arg));
+                i += !attached;
+                if (argIs("-j", "--jar"))
+                {
+                    if (action)
+                        throw std::invalid_argument("Duplicate compiler action given");
+                    action = JavacAction::Jar;
+                    jar.output = Path(*nextArg);
+                }
+                else if (arg == "-Jmain-class")
+                {
+                    jar.mainClass = *nextArg;
+                    if (jar.mainClass.find_first_of(" /\\\t\r\n;[") != std::string::npos
+                        || jar.mainClass.starts_with('.') || jar.mainClass.ends_with('.') || jar.mainClass.contains(".."))
+                        throw std::invalid_argument("Expected a binary class name for -Jmain-class");
+                }
+                else if (arg == "-Jmanifest")
+                    jar.manifest = Path(*nextArg);
+                else if (arg == "-Jcompress")
+                {
+                    if (nextArg->size() != 1 || nextArg->front() < '0' || nextArg->front() > '9')
+                        throw std::invalid_argument("Expected a compression level from 0 to 9 for -Jcompress");
+                    jar.compression = nextArg->front() - '0';
+                }
+                else
+                {
+                    std::vector<Path> paths;
+                    appendPaths(paths, *nextArg);
+                    if (paths.empty())
+                        throw std::invalid_argument("Empty path list for " + std::string(arg));
+                    if (arg == "-Jadd-dep")
+                    {
+                        classPaths.insert(classPaths.end(), paths.begin(), paths.end());
+                        jar.dependencies.insert(jar.dependencies.end(), paths.begin(), paths.end());
+                    }
+                    else if (arg == "-Jmanifest-cp")
+                        jar.manifestClassPath.insert(jar.manifestClassPath.end(), paths.begin(), paths.end());
+                    else
+                    {
+                        // Leave positional sources alone. dest=... always names an archive entry.
+                        std::string dest;
+                        if (arg == "-Jadd-resource" && i + 1 < args.size() && !args[i + 1].starts_with('-'))
+                        {
+                            const auto& candidate = args[i + 1];
+                            if (candidate.starts_with("dest="))
+                            {
+                                dest = args[++i].substr(5);
+                                if (dest.empty())
+                                    throw std::invalid_argument("Missing destination for -Jadd-resource");
+                            }
+                            else if (!candidate.ends_with(".java") && !fs::is_directory(Path(candidate)))
+                                dest = args[++i];
+                        }
+                        jar.resources.push_back({smove(paths), smove(dest)});
+                    }
+                }
+                continue;
+            }
             if (arg == "--no-extension" || arg == "--no-extensions")
             {
                 extensions.clear();
@@ -407,6 +480,15 @@ namespace javac
             srcPaths.push_back(parsePath);
         }
 
+        if (!action)
+        {
+            action = JavacAction::Jar;
+            jar.output = Path("out.jar");
+        }
+        if (!jarFlags.empty() && action != JavacAction::Jar)
+            throw std::invalid_argument("-J options can only be used with JAR output");
+        if (jar.noManifest && (!jar.manifest.empty() || !jar.mainClass.empty() || !jar.manifestClassPath.empty()))
+            throw std::invalid_argument("-Jno-manifest conflicts with -Jmanifest, -Jmain-class and -Jmanifest-cp");
         if (releaseGiven && (sourceLangGiven || targetLangGiven))
         {
             throw std::invalid_argument("--release cannot be combined with --source or --target");
@@ -415,16 +497,13 @@ namespace javac
         {
             targetLangLevel = sourceLangLevel;
         }
-        if (!action)
-        {
-            action = makeOpt(JavacAction::Compile);
-        }
 
         return new JavacConfig{
             .action = action.value(),
 
             .srcPaths = srcPaths,
             .outputDir = outputDir,
+            .jar = smove(jar),
 
             .classPaths = classPaths,
             .modulePaths = modulePaths,

@@ -169,7 +169,7 @@ def main():
             valid = True
             for tool, flag in [(javac, "-d"), (args.compiler.resolve(), "-o")]:
                 output = root / (name + flag)
-                options = [] if tool == javac else ["--no-extensions"]
+                options = [] if tool == javac else ["--compile", "--no-extensions"]
                 build = subprocess.run([tool, *options, "--release", "21", flag, output, source],
                                        env=env, capture_output=True, timeout=30)
                 if name in REJECT:

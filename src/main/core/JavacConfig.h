@@ -17,12 +17,31 @@ namespace javac
     enum class JavacAction : uint8_t
     {
         Compile = 0,
+        Jar,
 
         // Experimental actions
         Lexer = 100,
         Parser = 101,
         ClassFile = 102,
         Inspect = 103,
+    };
+
+    struct JarResource
+    {
+        std::vector<Path> paths;
+        std::string destination;
+    };
+
+    struct JarOptions
+    {
+        Path output;
+        std::string mainClass;
+        Path manifest;
+        bool noManifest = false;
+        unsigned compression = 6;
+        std::vector<JarResource> resources;
+        std::vector<Path> dependencies;
+        std::vector<Path> manifestClassPath;
     };
 
     struct JavacConfig
@@ -32,6 +51,7 @@ namespace javac
         // Input & Output
         std::vector<Path> srcPaths;
         Path outputDir;
+        JarOptions jar;
 
         // Classpath
         std::vector<Path> classPaths;

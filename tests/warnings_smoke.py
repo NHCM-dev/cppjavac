@@ -56,7 +56,7 @@ def main():
             good = (status != 0) == fail and set(wanted) <= set(actual)
             good &= not exact or sorted(actual) == sorted(wanted)
             good &= message is None or message in log
-            good &= bool(list(dest.rglob("*.class"))) == (output and not fail)
+            good &= (dest / "out.jar").is_file() == (output and not fail)
             if not good:
                 errors.append(label)
                 print("FAIL", label, "expected", wanted, "got", actual, "status", status, log[:2500])
@@ -212,7 +212,7 @@ negative-array-size array-equals array-to-string identity""")
         assert not status, log
         java = javac.with_stem("java")
         expected = run(java, "-Xverify:all", "-cp", reference, "Test", env=env)
-        actual = run(java, "-Xverify:all", "-cp", root / str(count) / "out", "Test", env=env)
+        actual = run(java, "-Xverify:all", "-jar", root / str(count) / "out" / "out.jar", env=env)
         assert expected[0] == 0 and expected == actual, (expected, actual)
         check("clash", "class Test{} class TEST{}", "output-file-clash", ("-Werror=output-file-clash",), fail=True)
         check("path", "class Test{}", "path", ("-Wall", "-cp", root / "absent.jar"))

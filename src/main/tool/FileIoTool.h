@@ -17,7 +17,9 @@ class ZipArchive
     uptr<State> state;
 
 public:
-    explicit ZipArchive(const Path& path, std::size_t offset = 0);
+    // Keep a single file handle for bulk reads. Classpath lookups open files on demand.
+    enum class Access { OnDemand, Bulk };
+    explicit ZipArchive(const Path& path, std::size_t offset = 0, Access access = Access::OnDemand);
     ~ZipArchive();
 
     // Reads an exact, case-sensitive entry name.

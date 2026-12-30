@@ -13,8 +13,9 @@ Usage: javac [action] [options...] [source files...]
 
 Actions:
 
-    -c, --compile                       Compile source files into class files.
-                                        If no action is given, --compile will be the default action
+    -j, --jar <output file>             Compile source files and pack them into a jar file.
+                                        If no action is given, the default is --jar out.jar
+    -c, --compile                       Compile source files into class files
     -i, --inspect                       Check and lower sources, saving .sast and .sast.java files
 
 (Deprecated actions)
@@ -50,6 +51,17 @@ Options:
                                         Quote the list when required by the shell. These three options
                                         may also be repeated.
 
+    -Jmain-class <class>                Set Main-Class (default: the only compiled main, if unique)
+    -Jmanifest <file>                   Merge a UTF-8 manifest into the generated manifest
+    -Jno-manifest                       Omit META-INF/MANIFEST.MF
+    -Jcompress <0-9>                    Set compression level (default: 6, 0 stores entries)
+    -Jresource-path <paths>             Include files or directory contents at the JAR root
+    -Jadd-resource <paths> [dest]       Include resources under a prefix or rename a single file
+                                        Use dest=<name> for ambiguous destinations
+    -Jadd-dep <paths>                   Compile against and merge dependency JARs
+    -Jmanifest-cp <paths>               Append external paths to the manifest Class-Path
+                                        Path lists use the separators above and may be repeated
+
     -h, --header, --headers <path>      Assign where to generate .h include files for native methods
                                         implementation
 
@@ -80,7 +92,17 @@ Arguments:
 
 ```
 
-See [Extensions](docs/Extensions.md) for extension syntax,
+By default, cppjavac compiles a source tree into `out.jar`.
+Use `-j app.jar` to choose a filename or `-c` to write individual `.class` files.
+
+```sh
+javac src
+java -jar out.jar
+```
+
+cppjavac selects the entry point when exactly one compiled class declares a main method.
+See [JAR output](docs/Jar.md) for manifests, resources and dependencies,
+[Extensions](docs/Extensions.md) for extension syntax,
 [Optimizations](docs/Optimizations.md) for optimization options,
 [Warnings](docs/Warnings.md) for warning groups, severity and suppression, and
 [Some compiler implementation](docs/Implmentations.md) for lowering examples.
@@ -117,4 +139,10 @@ Use a JDK supporting both `--release 8` and `--release 21` to run the warning su
 
 ```sh
 python tests/warnings_smoke.py <cppjavac-executable> <jdk-javac-executable>
+```
+
+Use JDK 21 or newer for the JAR packaging and launch tests.
+
+```sh
+python tests/jar_smoke.py <cppjavac-executable> <jdk-javac-executable>
 ```

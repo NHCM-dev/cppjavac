@@ -415,7 +415,7 @@ def check_implicit_records(compiler, javac, env, root):
         }
     }""", encoding="utf-8")
     classes = root / "record-classes"
-    flags = ["--no-extensions", "-ext:implicit-new-record", "-cp", library]
+    flags = ["--compile", "--no-extensions", "-ext:implicit-new-record", "-cp", library]
     run(compiler, *flags, "-o", classes, source, env=env)
     output = run(javac.with_stem("java"), "-Xverify:all", "-cp", os.pathsep.join(map(str, (classes, library))),
                  "ImplicitRecords")
