@@ -172,6 +172,15 @@ namespace javac
         if (!selection)
             return;
 
+        for (const auto& branch : selection->cases)
+            for (const auto& label : branch.labels)
+            {
+                if (!label.patterns.empty())
+                    return;
+                for (const auto& value : label.caseExprs)
+                    if (dynamic_cast<const ast::NullExpr*>(value.get()))
+                        return;
+            }
         const TypeId type = semantics.requireExpressionType(*selection->selectorExpr);
         const auto* declared = std::get_if<semantic::DeclaredType>(&semantics.requireType(type));
         if (!declared)

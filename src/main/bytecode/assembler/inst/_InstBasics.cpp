@@ -676,6 +676,21 @@ namespace javac::bc
 
     void InstAssembler::branchConditionValue(const symbolic::Expr& value, LabelId target, bool whenTrue)
     {
+        if (const auto* test = dynamic_cast<const symbolic::InstanceOfExpr*>(&value); test && test->pattern)
+        {
+            // Branch directly so stack-map frames retain bindings only on the successful edge.
+            const auto saved = reserveLocal(ValueKind::Reference);
+            pushOrProcessExpr(*test->value);
+            emitLocalAccess(saved, true);
+            const auto failure = whenTrue ? makeLabel() : target;
+            matchPattern(*test->pattern, saved, test->value->type, failure);
+            if (whenTrue)
+            {
+                emitJump(target);
+                bindLabel(failure);
+            }
+            return;
+        }
         if (const auto* compare = dynamic_cast<const symbolic::CompareExpr*>(&value))
             return branchCompare(*compare, target, whenTrue);
         if (const auto* logical = dynamic_cast<const symbolic::LogicalExpr*>(&value))
@@ -709,8 +724,114 @@ namespace javac::bc
         emitBranch(whenTrue ? Opcode::IFNE : Opcode::IFEQ, target);
     }
 
+    void InstAssembler::matchPattern(const symbolic::Pattern& pattern, Local value, semantic::TypeId source,
+        LabelId failure, bool component)
+    {
+        const auto* binding = dynamic_cast<const symbolic::TypePattern*>(&pattern);
+        const auto* record = dynamic_cast<const symbolic::RecordPattern*>(&pattern);
+        if (!binding && !record)
+            return;
+        const auto type = binding ? binding->declaredType->type : record->declaredType->type;
+        const bool reference = value.kind == ValueKind::Reference;
+        const bool test = reference && (!component || record || !assembler.isAssignableClass(
+            assembler.getClassName(source), assembler.getClassName(type)));
+        if (test)
+        {
+            emitLocalAccess(value, false);
+            emitU2(Opcode::INSTANCEOF, 1, 1, generator.addClass(assembler.getClassName(type)));
+            emitBranch(Opcode::IFEQ, failure);
+        }
+        if (binding)
+        {
+            if (binding->symbol)
+            {
+                allocateLocal(binding->symbol->id);
+                emitLocalAccess(value, false);
+                if (test)
+                    emitCheckCast(assembler.getClassName(type));
+                storeLocal(binding->symbol->id);
+            }
+            return;
+        }
+        const auto owner = assembler.getClassName(type);
+        for (const auto& child : record->components)
+        {
+            const auto& accessor = *child->accessor;
+            const auto& method = std::get<semantic::ExecutableSymbol>(accessor.data);
+            const auto kind = valueKind(method.returnType);
+            emitLocalAccess(value, false);
+            emitCheckCast(owner);
+            emitU2(Opcode::INVOKEVIRTUAL, 1, slotWidth(kind),
+                generator.addMethodRef(owner, accessor.name, assembler.getDescriptor(method)));
+            setStackType(kind, frameType(method.returnType));
+            const auto part = reserveLocal(kind);
+            emitLocalAccess(part, true);
+            matchPattern(*child, part, method.returnType, failure, true);
+        }
+    }
+
     void InstAssembler::emitSwitch(const symbolic::SwitchBody& body, const std::vector<LabelId>& cases, LabelId fallback)
     {
+        // Reference switches evaluate the selector once. Test patterns and guards in
+        // source order, leaving the successful bindings live at each case entry.
+        if (valueKind(body.selectorExpr->type) == ValueKind::Reference)
+        {
+            const auto selector = reserveLocal(ValueKind::Reference);
+            pushOrProcessExpr(*body.selectorExpr);
+            emitLocalAccess(selector, true);
+            opt<LabelId> onNull;
+            for (size_t i = 0; i < cases.size(); ++i)
+                for (const auto& label : body.cases[i]->labels)
+                {
+                    if (label->hasDefault)
+                        fallback = cases[i];
+                    for (const auto& key : label->caseExprs)
+                        if (dynamic_cast<const symbolic::NullExpr*>(key.get()))
+                            onNull = cases[i];
+                }
+            emitLocalAccess(selector, false);
+            if (onNull)
+                emitBranch(Opcode::IFNULL, *onNull);
+            else
+            {
+                emitU2(Opcode::INVOKEVIRTUAL, 1, 1, generator.addMethodRef(
+                    u"java/lang/Object", u"getClass", u"()Ljava/lang/Class;"));
+                emit(Opcode::POP, 1);
+            }
+            for (size_t i = 0; i < cases.size(); ++i)
+                for (const auto& label : body.cases[i]->labels)
+                {
+                    for (const auto& key : label->caseExprs)
+                    {
+                        if (dynamic_cast<const symbolic::NullExpr*>(key.get()))
+                            continue;
+                        emitLocalAccess(selector, false);
+                        pushOrProcessExpr(*key);
+                        if (valueKind(key->type) != ValueKind::Reference)
+                        {
+                            const auto primitive = std::get<PrimitiveType>(assembler.requireType(key->type));
+                            auto name = ustr(boxedPrimitiveName(primitive));
+                            std::ranges::replace(name, u'.', u'/');
+                            emitBox(primitive, name);
+                        }
+                        emitU2(Opcode::INVOKEVIRTUAL, 2, 1,
+                            generator.addMethodRef(u"java/lang/Object", u"equals", u"(Ljava/lang/Object;)Z"));
+                        emitBranch(Opcode::IFNE, cases[i]);
+                    }
+                    for (const auto& pattern : label->patterns)
+                    {
+                        const auto next = makeLabel();
+                        matchPattern(*pattern, selector, body.selectorExpr->type, next);
+                        if (label->guardExpr)
+                            branchIfFalse(*label->guardExpr, next);
+                        if (reachable)
+                            emitJump(cases[i]);
+                        bindLabel(next);
+                    }
+                }
+            emitJump(fallback);
+            return;
+        }
         std::map<jint, LabelId> keys;
         for (std::size_t i = 0; i < cases.size(); ++i)
         {

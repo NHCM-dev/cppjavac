@@ -575,6 +575,17 @@ namespace javac::semantic
             SymbolId typeId, SourceUnitId unitId, bool implicitConstructor = true);
         void checkInheritedMethods(const ast::ASTNode& type, SymbolId owner, SourceUnitId unitId);
         void checkDefiniteAssignment(SourceUnitId unitId);
+        struct SwitchResults
+        {
+            TypeId target;
+            std::vector<TypeId> values;
+        };
+        std::vector<SwitchResults> switchResults;
+        TypeId analyzeSwitch(const ast::SwitchStatement* statement, const ast::SwitchExpr* expression,
+            TypeId expected, SourceUnitId unit, ScopeId parent);
+        void analyzeYield(const ast::Expr& value, SourceUnitId unit, ScopeId scope);
+        void analyzePattern(const ast::Pattern& pattern, TypeId selector, SourceUnitId unit, ScopeId scope);
+        ScopeId patternScope(const ast::Expr* condition, bool matched, ScopeId parent, bool exportNames = false);
         void analyzeStatement(const ast::Statement* input, SourceUnitId sourceUnitId, ScopeId scopeId);
         void analyzeLocal(const ast::VariableDecl& declaration, SourceUnitId sourceUnitId, ScopeId scopeId);
         std::vector<SymbolId> structureMembers(TypeId receiver, SourceUnitId unit, ScopeId scope);

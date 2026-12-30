@@ -633,14 +633,16 @@ namespace javac::semantic
                 return {};
             }
 
-            const ExpressionProbe left = probeExpression(conditional->whenTrue.get(), sourceUnitId, scopeId);
-            const ExpressionProbe right = probeExpression(conditional->whenFalse.get(), sourceUnitId, scopeId);
+            const auto whenMatched = patternScope(conditional->condition.get(), true, scopeId);
+            const auto whenUnmatched = patternScope(conditional->condition.get(), false, scopeId);
+            const ExpressionProbe left = probeExpression(conditional->whenTrue.get(), sourceUnitId, whenMatched);
+            const ExpressionProbe right = probeExpression(conditional->whenFalse.get(), sourceUnitId, whenUnmatched);
             const bool primitive = isPrimitiveConditional(left.primitive, right.primitive);
             if (expected != TypeId::Invalid && !primitive)
             {
-                const ExpressionProbe whenTrue = probeExpression(conditional->whenTrue.get(), sourceUnitId, scopeId,
+                const ExpressionProbe whenTrue = probeExpression(conditional->whenTrue.get(), sourceUnitId, whenMatched,
                                                                   expected, loose, applicabilityOnly);
-                const ExpressionProbe whenFalse = probeExpression(conditional->whenFalse.get(), sourceUnitId, scopeId,
+                const ExpressionProbe whenFalse = probeExpression(conditional->whenFalse.get(), sourceUnitId, whenUnmatched,
                                                                    expected, loose, applicabilityOnly);
                 if (whenTrue.type != typeVoid() && whenFalse.type != typeVoid()
                     && canInvokeWith(whenTrue.type, expected, loose) && canInvokeWith(whenFalse.type, expected, loose))
@@ -696,13 +698,14 @@ namespace javac::semantic
             {
                 return false;
             }
-            const auto compatibleArm = [&](const ast::Expr* arm)
+            const auto compatibleArm = [&](const ast::Expr* arm, ScopeId armScope)
             {
-                const ExpressionProbe contextual = probeExpression(arm, unit, scope, target, loose);
+                const ExpressionProbe contextual = probeExpression(arm, unit, armScope, target, loose);
                 return canInvokeWith(contextual.type, target, loose)
-                    || canProjectInvocationArgument(arm, target, unit, scope, loose, explicitTypes);
+                    || canProjectInvocationArgument(arm, target, unit, armScope, loose, explicitTypes);
             };
-            return compatibleArm(conditional->whenTrue.get()) && compatibleArm(conditional->whenFalse.get());
+            return compatibleArm(conditional->whenTrue.get(), patternScope(conditional->condition.get(), true, scope))
+                && compatibleArm(conditional->whenFalse.get(), patternScope(conditional->condition.get(), false, scope));
         }
         const ast::CallExpr* call = dynamic_cast<const ast::CallExpr*>(input);
         if (!call || !call->typeArguments.empty())
@@ -732,21 +735,23 @@ namespace javac::semantic
         SourceUnitId sourceUnitId, ScopeId scopeId, bool projected)
     {
         analyzeCondition(input.condition.get(), sourceUnitId, scopeId);
-        ExpressionProbe left = probeExpression(input.whenTrue.get(), sourceUnitId, scopeId);
-        ExpressionProbe right = probeExpression(input.whenFalse.get(), sourceUnitId, scopeId);
+        const auto whenMatched = patternScope(input.condition.get(), true, scopeId);
+        const auto whenUnmatched = patternScope(input.condition.get(), false, scopeId);
+        ExpressionProbe left = probeExpression(input.whenTrue.get(), sourceUnitId, whenMatched);
+        ExpressionProbe right = probeExpression(input.whenFalse.get(), sourceUnitId, whenUnmatched);
         if (expected != TypeId::Invalid && !isPrimitiveConditional(left.primitive, right.primitive))
         {
             const std::size_t errorsBefore = result.errors.size();
-            const auto analyzeArm = [&](const ast::Expr* arm)
+            const auto analyzeArm = [&](const ast::Expr* arm, ScopeId armScope)
             {
                 if (projected)
                 {
-                    return analyzeProjectedInvocationArgument(arm, expected, sourceUnitId, scopeId);
+                    return analyzeProjectedInvocationArgument(arm, expected, sourceUnitId, armScope);
                 }
-                return analyzeInitializer(arm, expected, sourceUnitId, scopeId);
+                return analyzeInitializer(arm, expected, sourceUnitId, armScope);
             };
-            const TypeId whenTrue = analyzeArm(input.whenTrue.get());
-            const TypeId whenFalse = analyzeArm(input.whenFalse.get());
+            const TypeId whenTrue = analyzeArm(input.whenTrue.get(), whenMatched);
+            const TypeId whenFalse = analyzeArm(input.whenFalse.get(), whenUnmatched);
             if (whenTrue != TypeId::Invalid && whenFalse != TypeId::Invalid && result.errors.size() == errorsBefore)
             {
                 return expected;
@@ -754,8 +759,8 @@ namespace javac::semantic
             return TypeId::Invalid;
         }
 
-        left.type = analyzeExpression(input.whenTrue.get(), sourceUnitId, scopeId);
-        right.type = analyzeExpression(input.whenFalse.get(), sourceUnitId, scopeId);
+        left.type = analyzeExpression(input.whenTrue.get(), sourceUnitId, whenMatched);
+        right.type = analyzeExpression(input.whenFalse.get(), sourceUnitId, whenUnmatched);
         return standaloneConditionalType(input, left, right, sourceUnitId, scopeId);
     }
 

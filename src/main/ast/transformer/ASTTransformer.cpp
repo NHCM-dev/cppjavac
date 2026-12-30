@@ -141,7 +141,7 @@ namespace javac
                 return;
             }
 
-            if (auto* classDecl = dynamic_cast<ast::ClassDecl*>(type))
+            if (auto* classDecl = type; dynamic_cast<ast::ClassDecl*>(type) || dynamic_cast<ast::RecordDecl*>(type))
             {
                 const auto owner = semantics.findDeclarationId(*classDecl);
                 const bool isObject = owner && semantics.requireTypeSymbol(*owner).canonicalName == JAVA_LANG_OBJECT;
@@ -208,7 +208,7 @@ namespace javac
                 return;
             }
 
-            if (dynamic_cast<ast::ClassDecl*>(type) || dynamic_cast<ast::EnumDecl*>(type)
+            if (dynamic_cast<ast::RecordDecl*>(type) || dynamic_cast<ast::ClassDecl*>(type) || dynamic_cast<ast::EnumDecl*>(type)
                 || dynamic_cast<ast::InterfaceDecl*>(type) || dynamic_cast<ast::AnnotationDecl*>(type))
             {
                 const auto owner = semantics.requireDeclarationId(*type);

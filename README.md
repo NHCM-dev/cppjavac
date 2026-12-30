@@ -73,13 +73,6 @@ Arguments:
 
 ```
 
-Run the semantic regression suite with Python 3 and a JDK that supports
-`--release 8` and `--release 9`.
-
-```sh
-python tests/semantic_smoke.py <cppjavac-executable> <jdk-javac-executable> --jobs 4
-```
-
 See [Extensions](docs/Extensions.md) for extension syntax,
 [Optimizations](docs/Optimizations.md) for optimization options, and
 [Some compiler implementation](docs/Implmentations.md) for lowering examples.
@@ -95,3 +88,19 @@ cmake --build --preset <target>
 
 Use `release` for a native build, other presets are are `windows-x64`, `windows-arm64`,
 `linux-x64`, or `linux-arm64`.
+
+## Test
+Run the semantic regression suite with Python 3 and a JDK that supports
+`--release 8` and `--release 9`.
+
+```sh
+python tests/semantic_smoke.py <cppjavac-executable> <jdk-javac-executable> --jobs 4
+```
+
+For the Java 21 differential tests, use a JDK that supports `--release 21`.
+The suite compiles each source with both compilers, checks rejected programs
+and compares runtime output under `java -Xverify:all`.
+
+```sh
+python tests/modern_java_smoke.py <cppjavac-executable> <jdk-javac-executable>
+```

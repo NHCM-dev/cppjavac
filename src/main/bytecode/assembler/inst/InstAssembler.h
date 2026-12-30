@@ -212,6 +212,7 @@ namespace javac::bc
         void finishLocalAnnotationScope(std::size_t start);
         void mergeLabel(Label& label, uint16_t depth);
         void markUnreachable() noexcept;
+        void matchPattern(const symbolic::Pattern& pattern, Local value, semantic::TypeId source, LabelId failure, bool component = false);
         void emitSwitch(const symbolic::SwitchBody& body, const std::vector<LabelId>& cases, LabelId fallback);
         void emitExceptionHandler(std::size_t start, std::size_t end, const std::vector<FrameValue>& locals,
             FrameValue stack, std::span<const uint16_t> catchTypes);

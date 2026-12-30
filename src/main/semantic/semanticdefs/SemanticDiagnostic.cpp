@@ -1,4 +1,5 @@
 #include "SemanticResult.h"
+#include "main/tool/EncodingTool.h"
 
 #include <initializer_list>
 
@@ -253,6 +254,8 @@ namespace javac::semantic
             case TypeMismatch:
                 return formatDiagnostic("incompatible types: {} cannot be converted to {}", {type(0), type(1)});
             case InvalidOperand:
+                if (involvedTypes.empty() && !name.empty())
+                    return EncodingTool::utf16ToUtf8(name);
                 return formatDiagnostic("invalid operand types for {}: {}", {subject, arguments()});
             case InvalidReturn:
                 return formatDiagnostic("cannot return {} from a method returning {}", {type(0), type(1)});
@@ -333,7 +336,7 @@ namespace javac::semantic
                 return "map initializer entries must have the form {key, value}";
             case InvalidRecordInitializerArity:
                 return formatDiagnostic("record initializer for {} requires {} component value(s)",
-                    {type(0), std::string(name.begin(), name.end())});
+                    {type(0), EncodingTool::utf16ToUtf8(name)});
             case MissingRecordInitializerConstructor:
                 return formatDiagnostic("record initializer for {} requires an available, accessible canonical constructor",
                     {type(0)});
@@ -344,7 +347,7 @@ namespace javac::semantic
             case MissingRecordDesignator:
                 return formatDiagnostic("missing initializer for record component {}", {subject});
             case InvalidStructureBinding:
-                return formatDiagnostic("cannot bind {} components from {}", {std::string(name.begin(), name.end()), type(0)});
+                return formatDiagnostic("cannot bind {} components from {}", {EncodingTool::utf16ToUtf8(name), type(0)});
             case InvalidInferredLocalType:
                 return formatDiagnostic("cannot infer a local variable type from {}", {type(0)});
             case InitializerCannotComplete:

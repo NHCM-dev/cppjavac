@@ -18,7 +18,7 @@ namespace javac::semantic
         {
             return known->second;
         }
-        if (dynamic_cast<const ast::ReturnStatement*>(&statement) || dynamic_cast<const ast::ThrowStatement*>(&statement)
+        if (dynamic_cast<const ast::YieldStatement*>(&statement) || dynamic_cast<const ast::ReturnStatement*>(&statement) || dynamic_cast<const ast::ThrowStatement*>(&statement)
             || dynamic_cast<const ast::BreakStatement*>(&statement) || dynamic_cast<const ast::ContinueStatement*>(&statement))
         {
             return false;
@@ -204,12 +204,77 @@ namespace javac::semantic
         }
         if (const auto* record = dynamic_cast<const ast::RecordDecl*>(&type))
         {
+            const auto invalid = [&](const ast::ASTNode& site, ustr message)
+            {
+                noticeError(SemanticErrorKind::InvalidOperand, unitId, site.range, {}, {}, std::nullopt, smove(message));
+            };
+            std::vector<TypeId> components;
             for (const auto& component : record->components)
             {
+                constexpr ustr_view forbidden[] = {u"clone", u"finalize", u"getClass", u"hashCode",
+                    u"notify", u"notifyAll", u"toString", u"wait"};
+                if (std::ranges::find(forbidden, component.name) != std::end(forbidden))
+                    invalid(component, u"illegal record component name");
+                auto componentType = resolveType(component.type, unitId, scope);
+                if (componentType != TypeId::Invalid && component.varargs)
+                    componentType = addType(ArrayType{.component = componentType});
+                components.push_back(componentType);
                 checkAnnotations(component.annotations, unitId, scope,
                                  {u"RECORD_COMPONENT", u"FIELD", u"METHOD", u"PARAMETER", u"TYPE_USE"});
                 if (component.varargs)
                     checkAnnotations(component.varargs->annotations, unitId, scope, {u"TYPE_USE"});
+            }
+            const auto visibility = [](const auto& modifiers)
+            {
+                if (jcutils::contains(modifiers, FlagType::Public)) return 3;
+                if (jcutils::contains(modifiers, FlagType::Protected)) return 2;
+                if (jcutils::contains(modifiers, FlagType::Private)) return 0;
+                return 1;
+            };
+            for (const auto& member : record->members)
+            {
+                const auto memberId = result.findDeclarationId(*member);
+                if (!memberId || !member->range)
+                    continue;
+                const auto& symbol = querySymbol(*memberId);
+                if (const auto* method = dynamic_cast<const ast::MethodDecl*>(member.get());
+                    method && method->parameters.empty())
+                {
+                    const auto found = std::ranges::find(record->components, method->name, &ast::RecordComponent::name);
+                    if (found == record->components.end())
+                        continue;
+                    const auto type = components[found - record->components.begin()];
+                    const auto& executable = queryAsExecutableSymbol(*memberId);
+                    if (visibility(symbol.modifiers) != 3 || jcutils::contains(symbol.modifiers, FlagType::Static)
+                        || !executable.typeParameters.empty() || !executable.thrownTypes.empty()
+                        || (type != TypeId::Invalid && executable.returnType != TypeId::Invalid
+                            && !sameInvocationType(type, executable.returnType)))
+                        invalid(*method, u"record accessor must be a public instance method with the component type");
+                }
+                if (const auto* ctor = dynamic_cast<const ast::ConstructorDecl*>(member.get()))
+                {
+                    const auto* invocation = explicitConstructorCall(*ctor);
+                    if (invocation && !invocation->isSuper)
+                        continue;
+                    const auto& executable = queryAsExecutableSymbol(*memberId);
+                    if (invocation || visibility(symbol.modifiers) < visibility(querySymbol(id).modifiers)
+                        || !executable.typeParameters.empty() || !executable.thrownTypes.empty()
+                        || executable.parameters.size() != components.size())
+                    {
+                        invalid(*ctor, u"invalid canonical constructor or missing delegation to another record constructor");
+                        continue;
+                    }
+                    for (size_t i = 0; i < components.size(); ++i)
+                    {
+                        const auto parameter = executable.parameters[i];
+                        const auto actual = queryAsVariableSymbol(parameter).type;
+                        if (querySymbol(parameter).name != record->components[i].name
+                            || ctor->parameters[i]->varargs.has_value() != record->components[i].varargs.has_value()
+                            || (components[i] != TypeId::Invalid && actual != TypeId::Invalid
+                                && !sameInvocationType(actual, components[i])))
+                            invalid(*ctor, u"canonical constructor parameters must match the record components");
+                    }
+                }
             }
         }
         analyzeMemberBodies(type, type.members, id, unitId);
@@ -314,7 +379,7 @@ namespace javac::semantic
                                  result.declarations.at(constructor));
                 for (const auto& parameter : constructor->parameters)
                     checkExecutableParameter(*parameter, unitId, scope);
-                if (typeSymbol.kind == TypeDeclarationKind::Class && constructor->body
+                if ((typeSymbol.kind == TypeDeclarationKind::Class || typeSymbol.kind == TypeDeclarationKind::Record) && constructor->body
                     && !explicitConstructorCall(*constructor))
                 {
                     resolveConstructor(*constructor, typeSymbol.superclass, {}, {}, unitId, scope, true);
@@ -1178,6 +1243,423 @@ namespace javac::semantic
         return element;
     }
 
+    void SemanticAnalyzer::analyzePattern(const ast::Pattern& pattern, TypeId selector, SourceUnitId unit, ScopeId scope)
+    {
+        if (selector == TypeId::Invalid)
+            return;
+        const auto* binding = dynamic_cast<const ast::TypePattern*>(&pattern);
+        const auto* record = dynamic_cast<const ast::RecordPattern*>(&pattern);
+        if (!binding && !record)
+            return;
+        const auto& syntax = binding ? binding->type : record->type;
+        auto type = syntax.objectType == ast::ObjectType::Inferred ? selector : resolveType(syntax, unit, scope);
+        if (type == TypeId::Invalid)
+            return;
+        if (record && !syntax.nameParts.empty() && syntax.nameParts.back().typeArguments.empty())
+        {
+            const auto* from = std::get_if<DeclaredType>(&queryType(selector));
+            const auto* to = std::get_if<DeclaredType>(&queryType(type));
+            if (from && to && from->declaration == to->declaration)
+                type = selector;
+        }
+        result.writtenTypes[&syntax] = type;
+        if (binding && syntax.objectType != ast::ObjectType::Inferred && !isReifiable(type)
+            && !canInvokeWith(selector, type, false)
+            && (!canInvokeWith(type, selector, false) || !std::holds_alternative<DeclaredType>(queryType(selector))
+                || std::get<DeclaredType>(queryType(selector)).arguments.empty()))
+            noticeError(SemanticErrorKind::InvalidOperand, unit, pattern.range, {}, {selector, type}, std::nullopt, u"unchecked pattern");
+        if (!sameInvocationType(selector, type) && (std::holds_alternative<PrimitiveType>(queryType(type))
+            || std::holds_alternative<PrimitiveType>(queryType(selector)) || !canCastReference(selector, type)))
+            noticeError(SemanticErrorKind::InvalidOperand, unit, pattern.range, {}, {selector, type}, std::nullopt, u"pattern");
+        if (binding)
+        {
+            if (binding->name == u"_")
+                return;
+            if (result.declarations.contains(binding))
+            {
+                queryScope(scope).variables[binding->name].push_back({result.declarations.at(binding)});
+                return;
+            }
+            for (auto parent = queryScope(scope).parent; parent != ScopeId::Invalid; parent = queryScope(parent).parent)
+            {
+                const auto& enclosing = queryScope(parent);
+                if (enclosing.kind == ScopeKind::Type || allowVariableShadowing)
+                    break;
+                if (const auto found = enclosing.variables.find(binding->name);
+                    found != enclosing.variables.end() && !found->second.empty())
+                {
+                    noticeError(SemanticErrorKind::DuplicateDeclaration, unit, binding->range,
+                        {found->second.front().symbol}, {}, std::nullopt, binding->name);
+                    break;
+                }
+            }
+            auto& names = queryScope(scope).variables;
+            std::vector<FlagType> modifiers;
+            for (const auto& modifier : binding->modifiers)
+                if (modifier.flagType)
+                    modifiers.push_back(*modifier.flagType);
+            addDeclaration(names, *binding, SymbolRecord{.name = binding->name, .owner = queryScope(scope).owner,
+                .origin = SourceDeclaration{.unit = unit, .node = binding}, .modifiers = std::move(modifiers),
+                .data = VariableSymbol{.kind = VariableKind::Pattern, .type = type}});
+            checkDuplicateDeclaration(names.at(binding->name), unit, binding->range);
+            return;
+        }
+        const auto* declared = std::get_if<DeclaredType>(&queryType(type));
+        if (!declared || queryAsTypeSymbol(declared->declaration).kind != TypeDeclarationKind::Record)
+        {
+            noticeError(SemanticErrorKind::InvalidOperand, unit, pattern.range, {}, {type}, std::nullopt, u"record pattern");
+            return;
+        }
+        const auto accessors = structureMembers(type, unit, scope);
+        if (accessors.size() != record->components.size())
+        {
+            noticeError(SemanticErrorKind::InvalidOperand, unit, pattern.range, {}, {type}, std::nullopt, u"record pattern arity");
+            return;
+        }
+        for (size_t i = 0; i < accessors.size(); ++i)
+        {
+            const auto& child = *record->components[i];
+            result.references[&child] = accessors[i];
+            const auto memberType = queryAsExecutableSymbol(accessors[i]).returnType;
+            analyzePattern(child, substituteType(memberType, receiverBindings(type)), unit, scope);
+        }
+    }
+
+    // A pattern introduces a binding only on paths where its test succeeded.
+    ScopeId SemanticAnalyzer::patternScope(const ast::Expr* condition, bool matched, ScopeId parent, bool exportNames)
+    {
+        condition = ast::unparenthesizedExpr(condition);
+        if (const auto* unary = dynamic_cast<const ast::UnaryExpr*>(condition); unary && unary->op == ast::UnaryOp::Not)
+            return patternScope(unary->operand.get(), !matched, parent, exportNames);
+        if (const auto* logical = dynamic_cast<const ast::LogicalExpr*>(condition);
+            logical && matched == (logical->op == ast::LogicalOp::And))
+        {
+            const auto left = patternScope(logical->left.get(), matched, parent, exportNames);
+            return patternScope(logical->right.get(), matched, left, exportNames);
+        }
+        const auto* test = dynamic_cast<const ast::InstanceOfExpr*>(condition);
+        if (!matched || !test || !test->pattern)
+            return parent;
+        const auto scope = exportNames ? parent : addScope(ScopeRecord{.kind = ScopeKind::Block,
+            .parent = parent, .owner = queryScope(parent).owner});
+        const auto expose = [&](auto&& self, const ast::Pattern& node) -> void
+        {
+            if (const auto id = result.findDeclarationId(node))
+                queryScope(scope).variables[querySymbol(*id).name].push_back({*id});
+            if (const auto* record = dynamic_cast<const ast::RecordPattern*>(&node))
+                for (const auto& child : record->components)
+                    self(self, *child);
+        };
+        expose(expose, *test->pattern);
+        return scope;
+    }
+
+    void SemanticAnalyzer::analyzeYield(const ast::Expr& value, SourceUnitId unit, ScopeId scope)
+    {
+        if (switchResults.empty())
+        {
+            noticeError(SemanticErrorKind::InvalidOperand, unit, value.range, {}, {}, std::nullopt, u"yield outside switch expression");
+            return;
+        }
+        const auto target = switchResults.back().target;
+        const auto actual = target == TypeId::Invalid ? analyzeExpression(&value, unit, scope)
+            : analyzeInitializer(&value, target, unit, scope);
+        if (actual == typeVoid())
+            noticeError(SemanticErrorKind::InvalidOperand, unit, value.range, {}, {}, std::nullopt, u"void switch result");
+        switchResults.back().values.push_back(actual);
+    }
+
+    TypeId SemanticAnalyzer::analyzeSwitch(const ast::SwitchStatement* switchStmt, const ast::SwitchExpr* expression,
+        TypeId expected, SourceUnitId sourceUnitId, ScopeId scopeId)
+    {
+        const ast::ASTNode& node = expression ? static_cast<const ast::ASTNode&>(*expression) : *switchStmt;
+        const auto& selectorExpr = expression ? expression->selectorExpr : switchStmt->selectorExpr;
+        const auto& cases = expression ? expression->cases : switchStmt->cases;
+        const TypeId selector = analyzeExpression(selectorExpr.get(), sourceUnitId, scopeId);
+        const bool enhanced = std::ranges::any_of(cases, [](const auto& branch)
+        {
+            return std::ranges::any_of(branch.labels, [](const auto& label)
+            {
+                return !label.patterns.empty() || std::ranges::any_of(label.caseExprs, [](const auto& value)
+                    { return dynamic_cast<const ast::NullExpr*>(value.get()) != nullptr; });
+            });
+        });
+        std::vector<TypeId> covered;
+        bool sawNull = false;
+        bool totalPattern = false;
+        SymbolId enumeration = SymbolId::Invalid;
+        opt<PrimitiveType> numeric;
+        bool string = false;
+        if (selector != TypeId::Invalid)
+        {
+            const TypeRecord& type = queryType(selector);
+            if (const DeclaredType* declared = std::get_if<DeclaredType>(&type))
+            {
+                const TypeSymbol& symbol = queryAsTypeSymbol(declared->declaration);
+                if (symbol.kind == TypeDeclarationKind::Enum)
+                {
+                    enumeration = declared->declaration;
+                }
+                numeric = unboxedPrimitiveType(symbol.canonicalName);
+                string = symbol.canonicalName == JAVA_LANG_STRING;
+            } else if (const PrimitiveType* primitive = std::get_if<PrimitiveType>(&type))
+            {
+                numeric = *primitive;
+            }
+            if (numeric != PrimitiveType::Byte && numeric != PrimitiveType::Short
+                && numeric != PrimitiveType::Char && numeric != PrimitiveType::Int)
+            {
+                numeric = std::nullopt;
+            }
+            if ((!numeric && !string && enumeration == SymbolId::Invalid && !enhanced)
+                || (enhanced && std::holds_alternative<PrimitiveType>(type)))
+            {
+                noticeError(SemanticErrorKind::InvalidSwitchSelector, sourceUnitId, selectorExpr->range,
+                            {}, {selector});
+            }
+        }
+
+        if (enumeration != SymbolId::Invalid)
+        {
+            const SymbolId base = resolveTypeSymbol(JAVA_LANG_ENUM, sourceUnitId);
+            if (base != SymbolId::Invalid)
+                loadExternalMembers(base);
+        }
+        if (enumeration != SymbolId::Invalid || string)
+        {
+            const SymbolId text = resolveTypeSymbol(JAVA_LANG_STRING, sourceUnitId);
+            if (text != SymbolId::Invalid)
+                loadExternalMembers(text);
+        }
+
+        std::vector<ConstantValue> seenValues;
+        std::unordered_set<SymbolId> seenConstants;
+        bool sawDefault = false;
+        bool arrowRuleCompletes = false;
+        bool unknownArrowCompletion = false;
+        opt lastGroupCompletes = true;
+        const ScopeId sharedScope = addScope(ScopeRecord{.kind = ScopeKind::Switch, .parent = scopeId,
+            .owner = queryScope(scopeId).owner, .jumpTarget = switchStmt});
+        result.introducedScopes.emplace(&node, sharedScope);
+        if (expression)
+            switchResults.push_back({expected, {}});
+        for (const ast::SwitchCase& branch : cases)
+        {
+            const bool hasPattern = std::ranges::any_of(branch.labels, [](const auto& label)
+                { return !label.patterns.empty(); });
+            if (hasPattern && (branch.labels.size() != 1 || (&branch != &cases.front() && lastGroupCompletes == true)))
+                noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, branch.range, {}, {}, std::nullopt,
+                    u"illegal fall-through to a pattern");
+            const auto switchScope = branch.ruleStatement || branch.ruleExpr || hasPattern
+                ? addScope(ScopeRecord{.kind = ScopeKind::Block, .parent = sharedScope, .owner = queryScope(scopeId).owner})
+                : sharedScope;
+            for (const ast::SwitchLabel& label : branch.labels)
+            {
+                if (label.hasDefault && std::exchange(sawDefault, true))
+                {
+                    noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, label.range);
+                }
+                if (label.patterns.size() > 1)
+                    noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, label.range, {}, {}, std::nullopt,
+                        u"multiple bindings in one pattern label");
+                for (const auto& pattern : label.patterns)
+                {
+                    analyzePattern(*pattern, selector, sourceUnitId, switchScope);
+                    const auto* binding = dynamic_cast<const ast::TypePattern*>(pattern.get());
+                    const auto* record = dynamic_cast<const ast::RecordPattern*>(pattern.get());
+                    const auto* syntax = binding ? &binding->type : record ? &record->type : nullptr;
+                    if (!syntax || !result.writtenTypes.contains(syntax))
+                        continue;
+                    const auto type = result.writtenTypes.at(syntax);
+                    if (type == TypeId::Invalid || selector == TypeId::Invalid)
+                        continue;
+                    if (std::ranges::any_of(covered, [&](TypeId prior){ return canInvokeWith(type, prior, false); }))
+                        noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, pattern->range);
+                    analyzeCondition(label.guardExpr.get(), sourceUnitId, switchScope);
+                    const auto guard = constantCondition(label.guardExpr.get());
+                    if (guard == false)
+                        noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, label.range, {}, {}, std::nullopt,
+                            u"case guard is always false");
+                    if (!label.guardExpr || guard == true)
+                    {
+                        const bool completeRecord = record && std::ranges::all_of(record->components, [&](const auto& part)
+                        {
+                            const auto* variable = dynamic_cast<const ast::TypePattern*>(part.get());
+                            if (!variable)
+                                return dynamic_cast<const ast::UnnamedPattern*>(part.get()) != nullptr;
+                            const auto id = result.findReferenceId(*part);
+                            if (!id || !result.writtenTypes.contains(&variable->type))
+                                return false;
+                            const auto component = substituteType(queryAsExecutableSymbol(*id).returnType, receiverBindings(type));
+                            return canInvokeWith(component, result.writtenTypes.at(&variable->type), false);
+                        });
+                        if (binding || completeRecord)
+                        {
+                            covered.push_back(type);
+                            totalPattern |= canInvokeWith(selector, type, false);
+                        }
+                    }
+                }
+                for (const uptr<ast::Expr>& value : label.caseExprs)
+                {
+                    if (dynamic_cast<const ast::NullExpr*>(value.get()))
+                    {
+                        analyzeExpression(value.get(), sourceUnitId, switchScope);
+                        if (std::exchange(sawNull, true))
+                            noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, value->range);
+                        continue;
+                    }
+                    if (enumeration != SymbolId::Invalid)
+                    {
+                        std::vector<SymbolId> fields;
+                        if (const auto* name = dynamic_cast<const ast::NameExpr*>(value.get()))
+                        {
+                            fields = findMembers(enumeration, name->name, MemberKind::Field);
+                        }
+                        if (fields.size() != 1 || queryAsVariableSymbol(fields.front()).kind !=
+                            VariableKind::EnumConstant)
+                        {
+                            noticeError(SemanticErrorKind::InvalidCaseLabel, sourceUnitId, value->range, {},
+                                        {selector});
+                        } else
+                        {
+                            result.references.emplace(value.get(), fields.front());
+                            result.expressions[value.get()].type = selector;
+                            if (!seenConstants.insert(fields.front()).second)
+                            {
+                                noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, value->range);
+                            }
+                        }
+                        continue;
+                    }
+                    const TypeId actual = analyzeExpression(value.get(), sourceUnitId, switchScope);
+                    if (actual == TypeId::Invalid || (!numeric && !string))
+                    {
+                        continue;
+                    }
+                    opt<ConstantValue> constant = evalConstantValue(value.get(), sourceUnitId, switchScope);
+                    if (constant && numeric)
+                    {
+                        constant = implicitPrimitiveConvert(*constant, *numeric);
+                    }
+                    if (!constant || (string && !std::holds_alternative<ustr>(*constant)))
+                    {
+                        noticeError(SemanticErrorKind::InvalidCaseLabel, sourceUnitId, value->range, {},
+                                    {selector});
+                    } else if (jcutils::contains(seenValues, *constant))
+                    {
+                        noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, value->range);
+                    } else
+                    {
+                        result.expressions[value.get()].constantValue = constant;
+                        seenValues.push_back(std::move(*constant));
+                    }
+                }
+            }
+            if (!branch.ruleStatement && !branch.ruleExpr)
+            {
+                lastGroupCompletes = true;
+                for (const uptr<ast::Statement>& child : branch.statements)
+                {
+                    if (lastGroupCompletes == false)
+                    {
+                        noticeError(SemanticErrorKind::UnreachableStatement, sourceUnitId, child->range);
+                        break;
+                    }
+                    analyzeStatement(child.get(), sourceUnitId, switchScope);
+                    lastGroupCompletes = completesNormally(*child);
+                }
+            }
+            else if (branch.ruleStatement)
+            {
+                lastGroupCompletes = false;
+                analyzeStatement(branch.ruleStatement.get(), sourceUnitId, switchScope);
+                const opt<bool> rule = completesNormally(*branch.ruleStatement);
+                if (expression && rule == true)
+                    noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, branch.range, {}, {}, std::nullopt, u"switch rule missing yield");
+                arrowRuleCompletes |= rule.value_or(false);
+                unknownArrowCompletion |= !rule.has_value();
+            }
+            else
+            {
+                lastGroupCompletes = false;
+                if (expression)
+                    analyzeYield(*branch.ruleExpr, sourceUnitId, switchScope);
+                else
+                    analyzeExpression(branch.ruleExpr.get(), sourceUnitId, switchScope);
+                arrowRuleCompletes = true;
+            }
+        }
+        if (totalPattern && sawDefault && std::ranges::any_of(covered, [&](TypeId type)
+            { return canInvokeWith(selector, type, false); }))
+            noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, node.range);
+        if (enhanced && selector != TypeId::Invalid)
+        {
+            if (const auto* declared = std::get_if<DeclaredType>(&queryType(selector)))
+            {
+                auto permitted = queryAsTypeSymbol(declared->declaration).permittedSubtypes;
+                const auto* external = std::get_if<ClassFileDeclaration>(&querySymbol(declared->declaration).origin);
+                if (external && external->permittedBinaryNames)
+                    for (const auto& name : *external->permittedBinaryNames)
+                        permitted.push_back(resolveTypeSymbol(name, sourceUnitId));
+                totalPattern |= !permitted.empty() && std::ranges::all_of(permitted, [&](SymbolId child)
+                {
+                    return child != SymbolId::Invalid && std::ranges::any_of(covered, [&](TypeId pattern)
+                    {
+                        const auto* parent = std::get_if<DeclaredType>(&queryType(pattern));
+                        return parent && isSubtypeOf(child, parent->declaration);
+                    });
+                });
+            }
+            if (!expression && !sawDefault && !totalPattern && enumeration == SymbolId::Invalid)
+                noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, node.range, {}, {}, std::nullopt, u"non-exhaustive switch");
+            sawDefault |= totalPattern;
+        }
+        if (expression)
+        {
+            auto values = std::move(switchResults.back().values);
+            switchResults.pop_back();
+            const bool allConstants = enumeration != SymbolId::Invalid &&
+                seenConstants.size() == queryAsTypeSymbol(enumeration).enumConstants.size();
+            if ((!sawDefault && !allConstants) || values.empty() || lastGroupCompletes == true)
+                noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, node.range, {}, {}, std::nullopt,
+                    u"switch expression must be exhaustive and yield a value");
+            if (values.empty() || std::ranges::find(values, TypeId::Invalid) != values.end())
+                return TypeId::Invalid;
+            if (expected != TypeId::Invalid)
+                return expected;
+            TypeId type = values.front();
+            for (const auto other : values)
+            {
+                if (sameInvocationType(type, other))
+                    continue;
+                const auto left = conditionalPrimitive(type), right = conditionalPrimitive(other);
+                if (left && right && *left != PrimitiveType::Boolean && *right != PrimitiveType::Boolean)
+                    type = typePrimitive(std::max({*left, *right, PrimitiveType::Int}));
+                else
+                {
+                    const auto box = [&](TypeId id)
+                    {
+                        if (const auto* primitive = std::get_if<PrimitiveType>(&queryType(id)))
+                            return addType(DeclaredType{.declaration = resolveTypeSymbol(boxedPrimitiveName(*primitive), sourceUnitId)});
+                        return id;
+                    };
+                    type = commonReferenceType(box(type), box(other));
+                }
+            }
+            return type;
+        }
+        if (!sawDefault || arrowRuleCompletes || lastGroupCompletes == true || reachableBreaks.contains(switchStmt))
+        {
+            statementCompletion[switchStmt] = true;
+        }
+        else if (lastGroupCompletes == false && !unknownArrowCompletion)
+        {
+            statementCompletion[switchStmt] = false;
+        }
+        return TypeId::Invalid;
+    }
+
     void SemanticAnalyzer::analyzeStatement(const ast::Statement* input, SourceUnitId sourceUnitId, ScopeId scopeId)
     {
         const auto expression = [&](const uptr<ast::Expr>& expr)
@@ -1318,6 +1800,16 @@ namespace javac::semantic
         } else if (const auto* ret = dynamic_cast<const ast::ReturnStatement*>(input))
         {
             const SymbolId owner = queryScope(scopeId).owner;
+            for (auto scope = scopeId; scope != ScopeId::Invalid && queryScope(scope).owner == owner;
+                scope = queryScope(scope).parent)
+            {
+                if (queryScope(scope).kind == ScopeKind::Switch && !queryScope(scope).jumpTarget)
+                {
+                    noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, input->range, {}, {}, std::nullopt,
+                        u"cannot return from a switch expression");
+                    return;
+                }
+            }
             const ExecutableSymbol* method = nullptr;
             if (owner != SymbolId::Invalid)
             {
@@ -1402,12 +1894,16 @@ namespace javac::semantic
             }
         } else if (const auto* yield = dynamic_cast<const ast::YieldStatement*>(input))
         {
-            expression(yield->value);
+            analyzeYield(*yield->value, sourceUnitId, scopeId);
         } else if (const auto* branch = dynamic_cast<const ast::IfStatement*>(input))
         {
             analyzeCondition(branch->condition.get(), sourceUnitId, scopeId);
-            statement(branch->thenBranch.get());
-            statement(branch->elseBranch.get());
+            analyzeStatement(branch->thenBranch.get(), sourceUnitId, patternScope(branch->condition.get(), true, scopeId));
+            analyzeStatement(branch->elseBranch.get(), sourceUnitId, patternScope(branch->condition.get(), false, scopeId));
+            if (branch->thenBranch && completesNormally(*branch->thenBranch) == false)
+                patternScope(branch->condition.get(), false, scopeId, true);
+            if (branch->elseBranch && completesNormally(*branch->elseBranch) == false)
+                patternScope(branch->condition.get(), true, scopeId, true);
         } else if (const auto* loop = dynamic_cast<const ast::WhileStatement*>(input))
         {
             analyzeCondition(loop->condition.get(), sourceUnitId, scopeId);
@@ -1418,7 +1914,10 @@ namespace javac::semantic
             }
             else
             {
-                analyzeStatement(loop->body.get(), sourceUnitId, nestedScope(ScopeKind::Loop));
+                analyzeStatement(loop->body.get(), sourceUnitId,
+                    patternScope(loop->condition.get(), true, nestedScope(ScopeKind::Loop)));
+                if (!reachableBreaks.contains(loop))
+                    patternScope(loop->condition.get(), false, scopeId, true);
             }
             statementCompletion[loop] = condition != true || reachableBreaks.contains(loop);
         } else if (const auto* loop = dynamic_cast<const ast::DoWhileStatement*>(input))
@@ -1465,7 +1964,7 @@ namespace javac::semantic
             {
                 analyzeExpression(expr.get(), sourceUnitId, loopScope);
             }
-            analyzeStatement(loop->body.get(), sourceUnitId, loopScope);
+            analyzeStatement(loop->body.get(), sourceUnitId, patternScope(loop->condition.get(), true, loopScope));
             statementCompletion[loop] = (loop->condition && condition != true) || reachableBreaks.contains(loop);
         } else if (const auto* loop = dynamic_cast<const ast::EnhancedForStatement*>(input))
         {
@@ -1520,6 +2019,12 @@ namespace javac::semantic
             for (ScopeId current = scopeId; current != ScopeId::Invalid; current = queryScope(current).parent)
             {
                 const ScopeRecord& scope = queryScope(current);
+                if (scope.kind == ScopeKind::Switch && !scope.jumpTarget)
+                {
+                    noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, input->range, {}, {}, std::nullopt,
+                        u"cannot jump out of a switch expression");
+                    return;
+                }
                 reachesTarget &= !scope.suppressesExceptions;
                 if (!label && (scope.kind == ScopeKind::For || scope.kind == ScopeKind::Loop
                     || (breakStmt && scope.kind == ScopeKind::Switch)))
@@ -1578,153 +2083,7 @@ namespace javac::semantic
             analyzeTryStatement(*attempt, sourceUnitId, scopeId);
         } else if (const auto* switchStmt = dynamic_cast<const ast::SwitchStatement*>(input))
         {
-            const TypeId selector = analyzeExpression(switchStmt->selectorExpr.get(), sourceUnitId, scopeId);
-            SymbolId enumeration = SymbolId::Invalid;
-            opt<PrimitiveType> numeric;
-            bool string = false;
-            if (selector != TypeId::Invalid)
-            {
-                const TypeRecord& type = queryType(selector);
-                if (const DeclaredType* declared = std::get_if<DeclaredType>(&type))
-                {
-                    const TypeSymbol& symbol = queryAsTypeSymbol(declared->declaration);
-                    if (symbol.kind == TypeDeclarationKind::Enum)
-                    {
-                        enumeration = declared->declaration;
-                    }
-                    numeric = unboxedPrimitiveType(symbol.canonicalName);
-                    string = symbol.canonicalName == JAVA_LANG_STRING;
-                } else if (const PrimitiveType* primitive = std::get_if<PrimitiveType>(&type))
-                {
-                    numeric = *primitive;
-                }
-                if (numeric != PrimitiveType::Byte && numeric != PrimitiveType::Short
-                    && numeric != PrimitiveType::Char && numeric != PrimitiveType::Int)
-                {
-                    numeric = std::nullopt;
-                }
-                if (!numeric && !string && enumeration == SymbolId::Invalid)
-                {
-                    noticeError(SemanticErrorKind::InvalidSwitchSelector, sourceUnitId, switchStmt->selectorExpr->range,
-                                {}, {selector});
-                }
-            }
-
-            if (enumeration != SymbolId::Invalid)
-            {
-                const SymbolId base = resolveTypeSymbol(JAVA_LANG_ENUM, sourceUnitId);
-                if (base != SymbolId::Invalid)
-                    loadExternalMembers(base);
-            }
-            if (enumeration != SymbolId::Invalid || string)
-            {
-                const SymbolId text = resolveTypeSymbol(JAVA_LANG_STRING, sourceUnitId);
-                if (text != SymbolId::Invalid)
-                    loadExternalMembers(text);
-            }
-
-            std::vector<ConstantValue> seenValues;
-            std::unordered_set<SymbolId> seenConstants;
-            bool sawDefault = false;
-            bool arrowRuleCompletes = false;
-            bool unknownArrowCompletion = false;
-            opt lastGroupCompletes = true;
-            const ScopeId switchScope = nestedScope(ScopeKind::Switch);
-            for (const ast::SwitchCase& branch : switchStmt->cases)
-            {
-                for (const ast::SwitchLabel& label : branch.labels)
-                {
-                    if (label.hasDefault && std::exchange(sawDefault, true))
-                    {
-                        noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, label.range);
-                    }
-                    for (const uptr<ast::Expr>& value : label.caseExprs)
-                    {
-                        if (enumeration != SymbolId::Invalid)
-                        {
-                            std::vector<SymbolId> fields;
-                            if (const auto* name = dynamic_cast<const ast::NameExpr*>(value.get()))
-                            {
-                                fields = findMembers(enumeration, name->name, MemberKind::Field);
-                            }
-                            if (fields.size() != 1 || queryAsVariableSymbol(fields.front()).kind !=
-                                VariableKind::EnumConstant)
-                            {
-                                noticeError(SemanticErrorKind::InvalidCaseLabel, sourceUnitId, value->range, {},
-                                            {selector});
-                            } else
-                            {
-                                result.references.emplace(value.get(), fields.front());
-                                result.expressions[value.get()].type = selector;
-                                if (!seenConstants.insert(fields.front()).second)
-                                {
-                                    noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, value->range);
-                                }
-                            }
-                            continue;
-                        }
-                        const TypeId actual = analyzeExpression(value.get(), sourceUnitId, switchScope);
-                        if (actual == TypeId::Invalid || (!numeric && !string))
-                        {
-                            continue;
-                        }
-                        opt<ConstantValue> constant = evalConstantValue(value.get(), sourceUnitId, switchScope);
-                        if (constant && numeric)
-                        {
-                            constant = implicitPrimitiveConvert(*constant, *numeric);
-                        }
-                        if (!constant || (string && !std::holds_alternative<ustr>(*constant)))
-                        {
-                            noticeError(SemanticErrorKind::InvalidCaseLabel, sourceUnitId, value->range, {},
-                                        {selector});
-                        } else if (jcutils::contains(seenValues, *constant))
-                        {
-                            noticeError(SemanticErrorKind::DuplicateCaseLabel, sourceUnitId, value->range);
-                        } else
-                        {
-                            result.expressions[value.get()].constantValue = constant;
-                            seenValues.push_back(std::move(*constant));
-                        }
-                    }
-                    analyzeCondition(label.guardExpr.get(), sourceUnitId, switchScope);
-                }
-                if (!branch.ruleStatement && !branch.ruleExpr)
-                {
-                    lastGroupCompletes = true;
-                    for (const uptr<ast::Statement>& child : branch.statements)
-                    {
-                        if (lastGroupCompletes == false)
-                        {
-                            noticeError(SemanticErrorKind::UnreachableStatement, sourceUnitId, child->range);
-                            break;
-                        }
-                        analyzeStatement(child.get(), sourceUnitId, switchScope);
-                        lastGroupCompletes = completesNormally(*child);
-                    }
-                }
-                else if (branch.ruleStatement)
-                {
-                    lastGroupCompletes = false;
-                    analyzeStatement(branch.ruleStatement.get(), sourceUnitId, switchScope);
-                    const opt<bool> rule = completesNormally(*branch.ruleStatement);
-                    arrowRuleCompletes |= rule.value_or(false);
-                    unknownArrowCompletion |= !rule.has_value();
-                }
-                else
-                {
-                    lastGroupCompletes = false;
-                    analyzeExpression(branch.ruleExpr.get(), sourceUnitId, switchScope);
-                    arrowRuleCompletes = true;
-                }
-            }
-            if (!sawDefault || arrowRuleCompletes || lastGroupCompletes == true || reachableBreaks.contains(switchStmt))
-            {
-                statementCompletion[switchStmt] = true;
-            }
-            else if (lastGroupCompletes == false && !unknownArrowCompletion)
-            {
-                statementCompletion[switchStmt] = false;
-            }
+            analyzeSwitch(switchStmt, nullptr, TypeId::Invalid, sourceUnitId, scopeId);
         } else if (const auto* assertion = dynamic_cast<const ast::AssertStatement*>(input))
         {
             for (ustr_view name : {JAVA_LANG_CLASS, JAVA_LANG_ASSERTION_ERROR})
@@ -2183,6 +2542,20 @@ namespace javac::semantic
         if (const auto* expr = dynamic_cast<const ast::InstanceOfExpr*>(&input))
         {
             const TypeId actual = analyzeExpression(expr->value.get(), sourceUnitId, scopeId);
+            if (expr->pattern)
+            {
+                const auto local = addScope(ScopeRecord{.kind = ScopeKind::Block, .parent = scopeId,
+                    .owner = queryScope(scopeId).owner});
+                analyzePattern(*expr->pattern, actual, sourceUnitId, local);
+                if (const auto* binding = dynamic_cast<const ast::TypePattern*>(expr->pattern.get());
+                    binding && actual != TypeId::Invalid && result.writtenTypes.contains(&binding->type))
+                {
+                    const auto target = result.writtenTypes.at(&binding->type);
+                    if (target != TypeId::Invalid && canInvokeWith(actual, target, false))
+                        noticeError(SemanticErrorKind::InvalidOperand, sourceUnitId, input.range,
+                            {}, {actual, target}, std::nullopt, u"unconditional instanceof pattern");
+                }
+            }
             if (expr->testType)
             {
                 const TypeId target = resolveType(*expr->testType, sourceUnitId, scopeId);
@@ -2209,7 +2582,9 @@ namespace javac::semantic
             else
             {
                 const TypeId target = simpleAssignment ? left : TypeId::Invalid;
-                right = analyzeExpression(expr->right.get(), sourceUnitId, scopeId, target);
+                const auto* logical = dynamic_cast<const ast::LogicalExpr*>(expr);
+                const auto rightScope = logical ? patternScope(expr->left.get(), logical->op == ast::LogicalOp::And, scopeId) : scopeId;
+                right = analyzeExpression(expr->right.get(), sourceUnitId, rightScope, target);
             }
             if (left == TypeId::Invalid || right == TypeId::Invalid)
             {
@@ -2366,6 +2741,8 @@ namespace javac::semantic
             }
             return type;
         }
+        if (const auto* selection = dynamic_cast<const ast::SwitchExpr*>(&input))
+            return analyzeSwitch(nullptr, selection, expected, sourceUnitId, scopeId);
         if (const auto* expr = dynamic_cast<const ast::ConditionalExpr*>(&input))
         {
             return analyzeConditional(*expr, expected, sourceUnitId, scopeId);

@@ -1,4 +1,5 @@
 #include "Parser.h"
+#include "main/lexer/Lexer.h"
 
 #include <algorithm>
 #include <utility>
@@ -349,11 +350,149 @@ namespace javac::ast
         return decl;
     }
 
+    // Build members before symbol registration so overload resolution, flow checking and
+    // generic signatures use the same declarations as an explicitly written class.
+    void Parser::synthesizeRecord(RecordDecl& decl, const std::vector<size_t>& typeStarts)
+    {
+        ConstructorDecl* compact = nullptr;
+        bool canonical = false;
+        for (const auto& member : decl.members)
+        {
+            if (auto* ctor = dynamic_cast<ConstructorDecl*>(member.get()))
+            {
+                if (ctor->isCompact)
+                    compact = ctor;
+                else if (ctor->parameters.size() == decl.components.size() && ctor->body)
+                {
+                    // A secondary constructor must delegate to the canonical one.
+                    const auto delegates = std::ranges::any_of(ctor->body->statements, [](const auto& statement)
+                    {
+                        const auto* call = dynamic_cast<const ConstructorCallStatement*>(statement.get());
+                        return call && !call->isSuper;
+                    });
+                    canonical |= !delegates;
+                }
+            }
+        }
+        const auto hasMethod = [&](ustr_view name, size_t arity)
+        {
+            return std::ranges::any_of(decl.members, [&](const auto& member)
+            {
+                const auto* method = dynamic_cast<const MethodDecl*>(member.get());
+                if (!method || method->name != name || method->parameters.size() != arity)
+                    return false;
+                if (name != u"equals" || !arity)
+                    return true;
+                const auto& parameter = *method->parameters.front();
+                return parameter.type && !parameter.varargs && parameter.dimensions.empty()
+                    && !parameter.type->nameParts.empty() && parameter.type->nameParts.back().name == u"Object";
+            });
+        };
+
+        // Only the implementation skeleton is synthetic. Reparse each actual type from
+        // its tokens, preserving nested generics, array dimensions and annotations.
+        ustr body = u"{", parameters, assignments;
+        ustr equal = u"true", hash = u"int h=0;", text = u"\"" + decl.name + u"[\"";
+        for (const auto& c : decl.components)
+        {
+            const auto& n = c.name;
+            body += u"private final int " + n + u";";
+            if (!hasMethod(n, 0))
+                body += u"public int " + n + u"(){return this." + n + u";}";
+            if (!parameters.empty())
+            {
+                parameters += u",";
+                text += u"+\", \"";
+            }
+            parameters += u"int " + n;
+            assignments += u"this." + n + u"=" + n + u";";
+            equal += u" && java.util.Objects.equals(this." + n + u", ((" + decl.name + u")other)." + n + u")";
+            hash += u"h=31*h+java.util.Objects.hashCode(this." + n + u");";
+            text += u"+\"" + n + u"=\"+this." + n;
+        }
+        if (!canonical || compact)
+        {
+            if (jcutils::haveModifier(decl.modifiers, FlagType::Public)) body += u"public ";
+            if (jcutils::haveModifier(decl.modifiers, FlagType::Private)) body += u"private ";
+            if (jcutils::haveModifier(decl.modifiers, FlagType::Protected)) body += u"protected ";
+            body += decl.name + u"(" + parameters + u"){" + assignments + u"}";
+        }
+        if (!hasMethod(u"equals", 1))
+            body += u"public final boolean equals(java.lang.Object other){return other instanceof "
+                + decl.name + u" && " + equal + u";}";
+        if (!hasMethod(u"hashCode", 0))
+            body += u"public final int hashCode(){" + hash + u"return h;}";
+        if (!hasMethod(u"toString", 0))
+            body += u"public final java.lang.String toString(){return " + text + u"+\"]\";}";
+        body += u"}";
+
+        lex::Lexer lexer(body, extensions, sourceLangLevel);
+        Parser generated(lexer.lex(nullptr), filePath, extensions, sourceLangLevel);
+        std::vector<uptr<Decl>> members;
+        generated.parseTypeBody(members, decl.name, jcutils::ClassDeclContext::StaticMember,
+            jcutils::MethodDeclContext::Normal);
+        for (auto& error : generated.errors)
+            noticeError(error);
+
+        const auto end = tokenPointer;
+        const auto componentType = [&](size_t index, opt<ArrayDimension>* ellipsis = nullptr)
+        {
+            tokenPointer = typeStarts[index];
+            opt<ArrayDimension> varargs;
+            auto type = parseTypeNode({}, &varargs);
+            tokenPointer = end;
+            if (ellipsis)
+                *ellipsis = smove(varargs);
+            else if (varargs)
+            {
+                if (type.objectType != ObjectType::Array)
+                {
+                    TypeNode array;
+                    array.objectType = ObjectType::Array;
+                    array.elementType = makeUniq<TypeNode>(smove(type));
+                    type = smove(array);
+                }
+                type.dimensions.push_back(smove(*varargs));
+            }
+            return type;
+        };
+        size_t index = 0;
+        for (auto& member : members)
+        {
+            member->range.reset();
+            if (auto* field = dynamic_cast<FieldDecl*>(member.get()))
+                field->type = componentType(index++);
+            else if (auto* method = dynamic_cast<MethodDecl*>(member.get()))
+            {
+                if (index && method->name == decl.components[index - 1].name && method->parameters.empty())
+                    method->returnType = componentType(index - 1);
+            }
+            else if (auto* ctor = dynamic_cast<ConstructorDecl*>(member.get()))
+            {
+                for (size_t i = 0; i < ctor->parameters.size(); ++i)
+                {
+                    ctor->parameters[i]->range.reset();
+                    ctor->parameters[i]->type = componentType(i, &ctor->parameters[i]->varargs);
+                }
+                if (compact)
+                {
+                    compact->parameters = smove(ctor->parameters);
+                    compact->isCompact = false;
+                    for (auto& statement : ctor->body->statements)
+                        compact->body->statements.push_back(smove(statement));
+                    continue;
+                }
+            }
+            decl.members.push_back(smove(member));
+        }
+    }
+
     RecordDecl Parser::parseRecordDecl(std::vector<ModifierFlag> modifiers)
     {
         expectKeyword(RECORD);
 
         RecordDecl decl;
+        std::vector<size_t> typeStarts;
         decl.modifiers = smove(modifiers);
         decl.name = expectIdentifier().content;
         if (checkSymbol(SymbolType::LAngleBracket))
@@ -370,6 +509,7 @@ namespace javac::ast
                 RecordComponent component;
                 component.annotations = parseAnnotations();
                 const Token typeStart = peek();
+                typeStarts.push_back(tokenPointer);
                 component.type = parseTypeNode({}, &component.varargs);
                 if (component.type.objectType == ObjectType::Void)
                 {
@@ -398,6 +538,7 @@ namespace javac::ast
         }
         parseTypeBody(decl.members, decl.name,
             jcutils::ClassDeclContext::WithinRecord, jcutils::MethodDeclContext::Normal);
+        synthesizeRecord(decl, typeStarts);
         return decl;
     }
 

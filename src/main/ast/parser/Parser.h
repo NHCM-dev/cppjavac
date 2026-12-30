@@ -224,6 +224,7 @@ namespace javac::ast
         InterfaceDecl parseInterfaceDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         AnnotationDecl parseAnnotationDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
         EnumDecl parseEnumDecl(std::vector<ModifierFlag> modifiers, jcutils::ClassDeclContext context);
+        void synthesizeRecord(RecordDecl& decl, const std::vector<size_t>& typeStarts);
         RecordDecl parseRecordDecl(std::vector<ModifierFlag> modifiers);
         std::vector<TypeNode> parseTypeList(ParserExceptionType invalidType, lex::SymbolType separator = lex::SymbolType::Comma);
         void parseTypeMembers(std::vector<uptr<Decl>>& members, ustr_view className,

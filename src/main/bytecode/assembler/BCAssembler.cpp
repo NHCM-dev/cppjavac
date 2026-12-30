@@ -78,6 +78,11 @@ namespace javac::bc
                 }
             }
         }
+        catch (const std::out_of_range&)
+        {
+            throw std::logic_error(EncodingTool::utf16ToUtf8(symbol.qualifiedName)
+                + ": internal compiler error during bytecode generation (missing binding or invalid index)");
+        }
         catch (const std::exception& error)
         {
             throw std::logic_error(EncodingTool::utf16ToUtf8(symbol.qualifiedName) + ": " + error.what());
@@ -177,6 +182,14 @@ namespace javac::bc
         addAnnotations(getAnnotations(constructor.modifiers, u"CONSTRUCTOR"), generator, attributes);
         addParameterAnnotations(constructor, generator, attributes);
         addExecutableTypeAnnotations(constructor, generator, attributes);
+        if (requireTypeSymbol(symbol.owner).kind == semantic::TypeDeclarationKind::Record)
+        {
+            std::vector<MethodParameterEntry> names;
+            for (const auto id : executable.parameters)
+                names.push_back({generator.addUtf8(requireSymbol(id).name), 0});
+            if (!names.empty())
+                attributes.push_back(generator.makeMethodParametersAttribute(names));
+        }
         auto flags = makeMethodAccessFlags(symbol.modifiers, targetLevel);
         if (executable.isVarargs)
             flags |= static_cast<uint16_t>(MethodAccessFlag::VARARGS);
@@ -255,6 +268,14 @@ namespace javac::bc
 
         ClassFileGenerator generator(targetLevel);
         generator.defineClass(name, flags, superName);
+        if (!type.permittedSubtypes.empty())
+        {
+            HexGenerator permitted;
+            permitted.writeU2(static_cast<uint16_t>(type.permittedSubtypes.size()));
+            for (const auto child : type.permittedSubtypes)
+                permitted.writeU2(generator.addClass(internalClassName(requireTypeSymbol(child))));
+            generator.addAttribute(generator.makeAttribute(AttributeType::PermittedSubclasses, permitted.bytes()));
+        }
         for (const semantic::TypeId interfaceType : type.interfaces)
         {
             generator.addInterface(getClassName(interfaceType));
@@ -288,6 +309,48 @@ namespace javac::bc
         {
             collectTypeParameters(typeAnnotations, declaration->typeParameters, false);
             addInterfaces(declaration->interfaces);
+            HexGenerator record;
+            record.writeU2(static_cast<uint16_t>(declaration->components.size()));
+            for (const auto& component : declaration->components)
+            {
+                const auto& componentName = component->symbol ? component->symbol->name : component->name;
+                const symbolic::VariableDeclarator* field = nullptr;
+                for (const auto& member : declaration->members)
+                    if (const auto* fields = dynamic_cast<const symbolic::FieldDecl*>(member.get()))
+                        for (const auto& variable : fields->declarators)
+                            if (variable->symbol->name == componentName)
+                                field = variable.get();
+                if (!field)
+                    throw std::logic_error("Missing record component field");
+                const auto fieldType = std::get<semantic::VariableSymbol>(field->symbol->data).type;
+                const auto descriptor = getDescriptor(fieldType);
+                const auto componentSignature = getSignature(fieldType);
+                record.writeU2(generator.addUtf8(componentName));
+                record.writeU2(generator.addUtf8(descriptor));
+                std::vector<AttributeInfo> attributes;
+                if (descriptor != componentSignature)
+                    attributes.push_back(generator.makeSignatureAttribute(componentSignature));
+                std::vector<const symbolic::Annotation*> applicable;
+                std::vector<TypeAnnotationEntry> uses;
+                for (const auto& annotation : component->annotations)
+                {
+                    if (canAnnotate(*annotation, u"RECORD_COMPONENT"))
+                        applicable.push_back(annotation.get());
+                    if (canAnnotate(*annotation, u"TYPE_USE"))
+                        uses.push_back({{TypeAnnotationKind::Field}, {}, annotation.get()});
+                }
+                collectTypeAnnotations(uses, {TypeAnnotationKind::Field}, component->declaredType.get());
+                addTypeAnnotations(uses, generator, attributes);
+                addAnnotations(applicable, generator, attributes);
+                record.writeU2(static_cast<uint16_t>(attributes.size()));
+                for (const auto& attribute : attributes)
+                {
+                    record.writeU2(attribute.nameIndex);
+                    record.writeU4(static_cast<uint32_t>(attribute.bytes().size()));
+                    record.writeBytes(attribute.bytes());
+                }
+            }
+            generator.addAttribute(generator.makeAttribute(AttributeType::Record, record.bytes()));
         }
         addTypeAnnotations(typeAnnotations, generator, annotations);
         for (auto& attribute : annotations)

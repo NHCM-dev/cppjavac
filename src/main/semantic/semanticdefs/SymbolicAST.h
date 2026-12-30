@@ -71,7 +71,7 @@ namespace javac::symbolic
 
     struct Decl : Node, NamedDeclaration {};
     struct Statement : Node {};
-    struct Pattern : Node {};
+    struct Pattern : Node { const Symbol* accessor = nullptr; };
 
     struct Expr : Node
     {

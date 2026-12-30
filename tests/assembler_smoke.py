@@ -309,7 +309,7 @@ def check_implicit_arrays(compiler, javac, env, root):
         }
     }""", encoding="utf-8")
     output = root / "arrays"
-    run(compiler, "--compile", "-ex:implicit-new-array", "-o", output, source, env=env)
+    run(compiler, "--compile", "-ext:implicit-new-array", "-o", output, source, env=env)
     actual = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "ImplicitArrays")
     if actual.splitlines() != ["true", "true", "3:String:y"]:
         raise AssertionError(f"Unexpected implicit-array results: {actual!r}")
@@ -319,8 +319,8 @@ def check_implicit_arrays(compiler, javac, env, root):
 
     for code, flags, expected in (
         ("int[] a; a = {1, 2};", [], "Expected an expression"),
-        ("int a; a = {1, 2};", ["-ex:implicit-new-array"], "array initializer cannot initialize"),
-        ('int[] a; a = {"x"};', ["-ex:implicit-new-array"], "cannot be converted"),
+        ("int a; a = {1, 2};", ["-ext:implicit-new-array"], "array initializer cannot initialize"),
+        ('int[] a; a = {"x"};', ["-ext:implicit-new-array"], "cannot be converted"),
     ):
         source.write_text(f"class ImplicitArrays {{ void test() {{ {code} }} }}", encoding="utf-8")
         rejected = subprocess.run([compiler, "--compile", "--no-extensions", *flags, "--no-output", source], env=env,
@@ -354,7 +354,7 @@ def check_implicit_collections(compiler, javac, env, root):
         }
     }""", encoding="utf-8")
     output = root / "collections"
-    flags = ["--compile", "--no-extensions", "-ex:implicit-new-collection"]
+    flags = ["--compile", "--no-extensions", "-ext:implicit-new-collection"]
     run(compiler, *flags, "-o", output, source, env=env)
     actual = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "ImplicitCollections")
     expected = ["true:[second, null]", "true:[3, 1]", "true:{b=3, a=2}",
@@ -415,7 +415,7 @@ def check_implicit_records(compiler, javac, env, root):
         }
     }""", encoding="utf-8")
     classes = root / "record-classes"
-    flags = ["--no-extensions", "-ex:implicit-new-record", "-cp", library]
+    flags = ["--no-extensions", "-ext:implicit-new-record", "-cp", library]
     run(compiler, *flags, "-o", classes, source, env=env)
     output = run(javac.with_stem("java"), "-Xverify:all", "-cp", os.pathsep.join(map(str, (classes, library))),
                  "ImplicitRecords")
@@ -486,7 +486,7 @@ def check_structure_bindings(compiler, javac, env, root):
                       else 'String label = "record"; long amount = 5L;')
     source.write_text(program.replace("RECORD_BINDING", record_binding), encoding="utf-8")
     output = root / "structure-bindings"
-    options = ["--compile", "--no-extensions", "-ex:structure-binding,auto-as-var", "-cp", dependency]
+    options = ["--compile", "--no-extensions", "-ext:structure-binding,auto-as-var", "-cp", dependency]
     run(compiler, *options, "-o", output, source, env=env)
     value = run(javac.with_stem("java"), "-Xverify:all", "-cp", os.pathsep.join(map(str, (output, dependency))),
                 "StructureBindings")
@@ -533,7 +533,7 @@ def check_variable_shadowing(compiler, javac, env, root):
         }
     }""", encoding="utf-8")
     output = root / "variable-shadowing"
-    options = ["--compile", "--no-extensions", "-ex:variable-shadowing"]
+    options = ["--compile", "--no-extensions", "-ext:variable-shadowing"]
     run(compiler, *options, "-o", output, source, env=env)
     value = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "VariableShadowing")
     if value.splitlines() != ["2", "5", "inner", "5", "2", "7", "1"]:
@@ -583,7 +583,7 @@ def check_local_functions_and_type_aliases(compiler, javac, env, root):
         }
     }""", encoding="utf-8")
     output = root / "local-extensions"
-    flags = ["--compile", "--no-extensions", "-ex:local-functions,type-aliases"]
+    flags = ["--compile", "--no-extensions", "-ext:local-functions,type-aliases"]
     run(compiler, *flags, "-o", output, source, env=env)
     result = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "LocalExtensions")
     if result.splitlines() != ["14", "10"]:
@@ -600,7 +600,7 @@ def check_local_functions_and_type_aliases(compiler, javac, env, root):
          "no applicable overload"),
     ):
         source.write_text(program, encoding="utf-8")
-        result = subprocess.run([compiler, "--no-extensions", f"-ex:{extension}", "--no-output", source], env=env,
+        result = subprocess.run([compiler, "--no-extensions", f"-ext:{extension}", "--no-output", source], env=env,
                                 capture_output=True, encoding="utf-8", errors="replace", timeout=60)
         if not result.returncode or message not in result.stderr:
             raise AssertionError(f"Expected {message!r}: {result.stderr}")

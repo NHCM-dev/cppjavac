@@ -40,6 +40,7 @@ namespace javac::semantic
         SemanticResult& result;
         SourceUnitId unitId;
         std::vector<JumpTarget*> targets;
+        std::vector<AssignmentState*> yields;
         std::unordered_set<const ast::Expr*> reported;
         std::unordered_set<const ast::Expr*> reportedWrites;
         std::unordered_set<SymbolId> reassigned;
@@ -416,6 +417,32 @@ namespace javac::semantic
             } else if (const auto* cast = dynamic_cast<const ast::CastExpr*>(input))
             {
                 expression(cast->value.get(), state);
+            } else if (const auto* selection = dynamic_cast<const ast::SwitchExpr*>(input))
+            {
+                expression(selection->selectorExpr.get(), state);
+                AssignmentState exits{.reachable = false}, previous{.reachable = false};
+                yields.push_back(&exits);
+                for (const auto& branch : selection->cases)
+                {
+                    auto entry = merge(state, previous);
+                    for (const auto& label : branch.labels)
+                        expression(label.guardExpr.get(), entry);
+                    if (branch.ruleExpr)
+                    {
+                        expression(branch.ruleExpr.get(), entry);
+                        exits = merge(smove(exits), entry);
+                    }
+                    else if (branch.ruleStatement)
+                        statement(branch.ruleStatement.get(), entry);
+                    else
+                    {
+                        for (const auto& child : branch.statements)
+                            statement(child.get(), entry);
+                        previous = smove(entry);
+                    }
+                }
+                yields.pop_back();
+                state = smove(exits);
             } else if (const auto* test = dynamic_cast<const ast::InstanceOfExpr*>(input))
             {
                 expression(test->value.get(), state);
@@ -610,6 +637,12 @@ namespace javac::semantic
             } else if (const auto* child = dynamic_cast<const ast::ExprStatement*>(input))
             {
                 expression(child->expression.get(), state);
+            } else if (const auto* yield = dynamic_cast<const ast::YieldStatement*>(input))
+            {
+                expression(yield->value.get(), state);
+                if (!yields.empty())
+                    *yields.back() = merge(smove(*yields.back()), state);
+                state.completeAbruptly();
             } else if (const auto* returned = dynamic_cast<const ast::ReturnStatement*>(input))
             {
                 expression(returned->value.get(), state);
@@ -824,6 +857,8 @@ namespace javac::semantic
                         hasDefault |= item.hasDefault;
                     }
                     AssignmentState entry = merge(state, previous);
+                    for (const auto& item : branch.labels)
+                        expression(item.guardExpr.get(), entry);
                     if (branch.ruleExpr || branch.ruleStatement)
                     {
                         expression(branch.ruleExpr.get(), entry);

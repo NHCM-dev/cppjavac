@@ -186,9 +186,17 @@ namespace javac::bc
         }
         if (const auto* instanceOf = dynamic_cast<const symbolic::InstanceOfExpr*>(&value))
         {
-            pushOrProcessExpr(*instanceOf->value);
             if (instanceOf->pattern)
-                throw std::logic_error("Pattern matching must be lowered before bytecode generation");
+            {
+                const auto failure = makeLabel(), end = makeLabel();
+                branchIfFalse(value, failure);
+                pushInt(1);
+                emitJump(end);
+                bindLabel(failure);
+                pushInt(0);
+                return bindLabel(end);
+            }
+            pushOrProcessExpr(*instanceOf->value);
             const auto classIndex = generator.addClass(assembler.getClassName(instanceOf->testType->type));
             assembler.collectTypeAnnotations(codeTypeAnnotations,
                 {TypeAnnotationKind::InstanceOf, static_cast<uint16_t>(position())}, instanceOf->testType.get());

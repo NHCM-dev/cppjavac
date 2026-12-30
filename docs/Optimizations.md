@@ -4,7 +4,7 @@ This document records the compiler optimizations available in cppjavac and how t
 The definitions is at [Optimization.h](../src/main/core/def/Optimization.h).  
 To list all the optimizations available for the compiler, use `javac --list-optimizations`. To enable any optimization, use `javac -opt:<optimization>`.
 
-All optimizations are enabled by default. Use `--no-optimization` to clear them. `--no-optimizations` also works. Put `-opt:` options after it to enable only those optimizations.
+All optimizations are enabled by default. Use `--no-optimization` to clear them. Put `-opt:` options after it to enable only those optimizations.
 
 ## Constant folding
 Default: **ON**  

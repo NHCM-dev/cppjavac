@@ -54,11 +54,12 @@ Options:
     @<arg file>                         Read compiler arguments from a UTF-8 file.
                                         Nested argument files are not expanded.
 
-    -ex, --extension:{<name[,name...]>:all}
+    -ext, --extension:{<name[,name...]>:all}
                                         Enable compiler extensions
     -opt, --optimization:{<name[,name...]>:all}
                                         Enable compiler optimizations
-    --no-extensions                     Clear enabled extensions
+    --no-extension, --no-extensions
+                                        Clear enabled extensions
     --no-optimization, --no-optimizations
                                         Clear enabled optimizations
 

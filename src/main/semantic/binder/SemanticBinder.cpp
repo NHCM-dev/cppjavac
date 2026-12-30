@@ -248,6 +248,8 @@ namespace javac
             tree.scope = semantics.findIntroducedScopeId(node).value_or(semantic::ScopeId::Invalid);
             const auto* declaration = symbol(semantics.findDeclarationId(node).value_or(SymbolId::Invalid));
             const auto* reference = symbol(semantics.findReferenceId(node).value_or(SymbolId::Invalid));
+            if (auto* pattern = dynamic_cast<Pattern*>(&tree))
+                pattern->accessor = reference;
             if (auto* named = dynamic_cast<NamedDeclaration*>(&tree))
                 named->symbol = declaration;
             if (auto* typed = dynamic_cast<VariableType*>(&tree); typed && declaration)
@@ -810,6 +812,39 @@ namespace javac
             tree.interfaces = bindAll(node.interfaces);
             tree.modifiers = bindAll(node.modifiers);
             tree.members = bindAll(node.members);
+
+            // Component annotations are checked once at the header. The assembler filters
+            // each copy by @Target and retention, including TYPE_USE on generated types.
+            for (const auto& component : node.components)
+            {
+                const auto propagate = [&](auto& modifiers)
+                {
+                    for (const auto& annotation : component.annotations)
+                    {
+                        auto modifier = makeUniq<ModifierFlag>();
+                        modifier->annotation = bindNode<Annotation>(annotation);
+                        modifiers.push_back(smove(modifier));
+                    }
+                };
+                for (const auto& member : tree.members)
+                {
+                    if (auto* ctor = dynamic_cast<ConstructorDecl*>(member.get()))
+                    {
+                        for (const auto& parameter : ctor->parameters)
+                            if (!parameter->range && parameter->symbol && parameter->symbol->name == component.name)
+                                propagate(parameter->modifiers);
+                    }
+                    else if (!member->range)
+                    {
+                        if (auto* field = dynamic_cast<FieldDecl*>(member.get());
+                            field && field->declarators.front()->symbol->name == component.name)
+                            propagate(field->modifiers);
+                        if (auto* method = dynamic_cast<MethodDecl*>(member.get());
+                            method && method->symbol->name == component.name && method->parameters.empty())
+                            propagate(method->modifiers);
+                    }
+                }
+            }
         }
 
         void TreeBinder::bindFields(BlockStatement& tree, const ast::BlockStatement& node)

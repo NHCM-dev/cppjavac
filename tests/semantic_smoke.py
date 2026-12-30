@@ -2371,10 +2371,11 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Test.java"
             path.write_text(source, encoding="utf-8")
-            actual = run(compiler, "--inspect", "--no-output", "--source", level, path, env=env)
+            # Standard Java comparisons must not inherit extensions such as unchecked-throws.
+            actual = run(compiler, "--no-extensions", "--inspect", "--no-output", "--source", level, path, env=env)
             reference = run(javac, "-Xlint:-options", "-encoding", "UTF-8", "--release", level, path)
             if actual.returncode == reference.returncode == 0 and not diagnostics:
-                lowered = run(compiler, "--compile", "--no-output", "--source", level, path, env=env)
+                lowered = run(compiler, "--no-extensions", "--compile", "--no-output", "--source", level, path, env=env)
                 if lowered.returncode:
                     return name, (name, lowered.stdout + lowered.stderr, reference.stderr)
         output = actual.stdout + actual.stderr

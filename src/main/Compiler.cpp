@@ -96,6 +96,11 @@ namespace javac
                 }
             }
         }
+        catch (const std::out_of_range&)
+        {
+            noticeError("Internal compiler error during bytecode generation (missing binding or invalid index)");
+            return false;
+        }
         catch (const std::exception& error)
         {
             noticeError(error.what());
@@ -249,6 +254,10 @@ namespace javac
             logVerboseDuration("Semantic analysis recorded "
                 + std::to_string(compileRtData->semanticResult.symbols.size()) + " symbol(s)", startedAt);
         }
+        catch (const std::out_of_range&)
+        {
+            noticeError("Internal compiler error during semantic analysis (missing binding or invalid index)");
+        }
         catch (const std::exception& error)
         {
             noticeError(error.what());
@@ -273,6 +282,11 @@ namespace javac
             logVerboseDuration("Bound " + std::to_string(compileRtData->symbolicAST.units.size())
                 + " compilation unit(s)", bindingStart);
             return true;
+        }
+        catch (const std::out_of_range&)
+        {
+            noticeError("Internal compiler error during lowering or symbol binding (missing binding or invalid index)");
+            return false;
         }
         catch (const std::exception& error)
         {
