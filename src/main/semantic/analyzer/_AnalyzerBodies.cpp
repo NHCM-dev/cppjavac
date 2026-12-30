@@ -367,8 +367,7 @@ namespace javac::semantic
                     if (const auto* add = dynamic_cast<const ast::ArithmeticExpr*>(input);
                         add && add->op == ast::ArithmeticOp::Add)
                     {
-                        if (!result.expressions[input].constantValue)
-                            stringConcatUnits.try_emplace(querySourceUnit(sourceUnitId).module, sourceUnitId);
+                        stringConcatUnits.try_emplace(querySourceUnit(sourceUnitId).module, sourceUnitId);
                     }
                     else if (const auto* assign = dynamic_cast<const ast::AssignExpr*>(input);
                         assign && assign->op == ast::AssignOp::PlusAssign)

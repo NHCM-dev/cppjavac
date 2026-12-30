@@ -350,7 +350,8 @@ namespace javac
             {
                 const auto id = semantics.findReferenceId(*expr);
                 const auto* variable = id ? semantics.findVariable(*id) : nullptr;
-                if (!variable || variable->kind != semantic::VariableKind::Field || !crossesPrivate(*id))
+                if (!variable || variable->kind != semantic::VariableKind::Field
+                    || variable->constantValue || !crossesPrivate(*id))
                     return;
                 auto [entry, inserted] = fields.try_emplace(*id);
                 if (inserted)

@@ -35,10 +35,8 @@ enum class JavacExtension : std::uint8_t
     AllowImplicitNewArray,              // Initialize array with only brace list and without assigning type
     AllowImplicitNewCollection,         // Initialize some collection types with only brace list and without assigning type
     AllowStructureBinding,              // Bind array elements or object components to local variables.
-    AllowUnsignedIntegers,              // Use int/long bit storage and unsigned comparison and division.
 
     // Methods and types.
-    AllowOperatorOverloading,           // Resolve supported operators to explicitly declared methods.
     AllowLocalFunctions,                // Lower local functions to synthetic methods with explicit captures.
     AllowTypeAliases,                   // Expand aliases during type resolution with cycle detection.
 };

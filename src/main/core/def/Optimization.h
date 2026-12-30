@@ -10,6 +10,14 @@
 
 enum class JavacOptimization : std::uint8_t
 {
+    ConstantFolding,
+    ConstantPropagation,
+    ConstantFieldInlining,
+    ControlFlow,
+    LocalUpdates,
+    StringConcatenation,
+    InlineDefaultArguments,
+    InlineImmediateLambdas,
 };
 
 namespace javac

@@ -1,6 +1,8 @@
 #include "ASTTransformer.h"
 #include "TypedLoweringWalker.h"
 
+#include <utility>
+
 namespace javac
 {
     namespace
@@ -8,11 +10,19 @@ namespace javac
         class ConstantFolding : public TypedLoweringWalker
         {
         public:
-            explicit ConstantFolding(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
+            ConstantFolding(semantic::SemanticResult& semantics, const std::set<JavacOptimization>& optimizations)
+                : TypedLoweringWalker(semantics), fold(optimizations.contains(JavacOptimization::ConstantFolding)),
+                  propagate(optimizations.contains(JavacOptimization::ConstantPropagation)),
+                  inlineFields(optimizations.contains(JavacOptimization::ConstantFieldInlining)) {}
 
         private:
             void expression(uptr<ast::Expr>& expr) override;
+            void rewrite(uptr<ast::Expr>& expr);
             void lvalue(uptr<ast::Expr>& expr);
+            const bool fold;
+            const bool propagate;
+            const bool inlineFields;
+            bool preserveRead = false;
         };
 
         void ConstantFolding::lvalue(uptr<ast::Expr>& expr)
@@ -24,6 +34,13 @@ namespace javac
         }
 
         void ConstantFolding::expression(uptr<ast::Expr>& expr)
+        {
+            const bool enclosingRead = std::exchange(preserveRead, false);
+            rewrite(expr);
+            preserveRead |= enclosingRead;
+        }
+
+        void ConstantFolding::rewrite(uptr<ast::Expr>& expr)
         {
             if (!expr)
                 return;
@@ -44,6 +61,19 @@ namespace javac
             const auto* info = semantics.findExpression(*expr);
             if (!info)
                 return;
+            const auto reference = semantics.findReferenceId(*expr);
+            const auto* variable = reference ? semantics.findVariable(*reference) : nullptr;
+            if (variable && info->constantValue)
+            {
+                const bool field = variable->kind == semantic::VariableKind::Field;
+                preserveRead |= field ? !inlineFields : !propagate;
+            }
+            else if (!fold)
+            {
+                return;
+            }
+            if (preserveRead)
+                return;
             auto folded = *info;
             const auto* type = semantics.findType(folded.type);
             const auto* primitive = type ? std::get_if<PrimitiveType>(type) : nullptr;
@@ -60,23 +90,8 @@ namespace javac
             if (!folded.constantValue)
                 return;
 
-            auto replacement = std::visit([&]<class Value>(const Value& value) -> uptr<ast::Expr>
-            {
-                using Literal = std::conditional_t<std::is_same_v<Value, ustr>, ast::StringExpr,
-                    std::conditional_t<std::is_same_v<Value, jboolean>, ast::BooleanExpr,
-                    std::conditional_t<std::is_same_v<Value, jchar>, ast::CharExpr,
-                    std::conditional_t<std::is_same_v<Value, jbyte>, ast::ByteExpr,
-                    std::conditional_t<std::is_same_v<Value, jshort>, ast::ShortExpr,
-                    std::conditional_t<std::is_same_v<Value, jint>, ast::IntExpr,
-                    std::conditional_t<std::is_same_v<Value, jlong>, ast::LongExpr,
-                    std::conditional_t<std::is_same_v<Value, jfloat>, ast::FloatExpr, ast::DoubleExpr>>>>>>>>;
-                if (dynamic_cast<const Literal*>(expr.get()))
-                    return nullptr;
-                auto literal = makeUniq<Literal>();
-                literal->value = value;
-                return literal;
-            }, *folded.constantValue);
-            if (!replacement)
+            auto replacement = constantLiteral(*folded.constantValue);
+            if (typeid(*replacement) == typeid(*expr))
                 return;
 
             replacement->range = expr->range;
@@ -88,6 +103,6 @@ namespace javac
 
     void ASTTransformer::foldConstants(ast::ParserResult& parserResult)
     {
-        ConstantFolding(semantics).walk(parserResult.compilationUnit);
+        ConstantFolding(semantics, optimizations).walk(parserResult.compilationUnit);
     }
 }

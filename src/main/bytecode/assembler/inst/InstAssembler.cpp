@@ -144,7 +144,10 @@ namespace javac::bc
         if (methodBody && reachable)
         {
             if (returnType != semantic::TypeId::Invalid && !assembler.isVoid(returnType))
+            {
+                requireVerifiableConstantEdges();
                 throw std::logic_error("Non-void method reached the end of its body");
+            }
             // The implicit return is still inside the method body's local scopes.
             emit(Opcode::RETURN);
         }

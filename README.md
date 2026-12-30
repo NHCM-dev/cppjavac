@@ -32,7 +32,8 @@ Options:
     -opt, --optimization:{<name[,name...]>:all}
                                         Enable compiler optimizations
     --no-extensions                     Clear enabled extensions
-    --no-optimizations                  Clear enabled optimizations
+    --no-optimization, --no-optimizations
+                                        Clear enabled optimizations
 
     -s, --source-path <path>            Add source files or directories
     -o, --output-path <path>            Set the output directory
@@ -79,7 +80,8 @@ Run the semantic regression suite with Python 3 and a JDK that supports
 python tests/semantic_smoke.py <cppjavac-executable> <jdk-javac-executable> --jobs 4
 ```
 
-See [Extensions](docs/Extensions.md) for extension syntax and
+See [Extensions](docs/Extensions.md) for extension syntax,
+[Optimizations](docs/Optimizations.md) for optimization options, and
 [Some compiler implementation](docs/Implmentations.md) for lowering examples.
 
 ## Build

@@ -5,13 +5,23 @@
 
 namespace javac
 {
-    // Add optimizations here to enable them by default.
-    const std::set<JavacOptimization> DefaultOptimization;
-
     std::span<const OptimizationInfo> listOptimizations()
     {
-        return {};
+        using enum JavacOptimization;
+        static constexpr OptimizationInfo optimizations[] = {
+            {ConstantFolding, "constant-folding"},
+            {ConstantPropagation, "constant-propagation"},
+            {ConstantFieldInlining, "constant-field-inlining"},
+            {ControlFlow, "control-flow"},
+            {LocalUpdates, "local-updates"},
+            {StringConcatenation, "string-concatenation"},
+            {InlineDefaultArguments, "inline-default-arguments"},
+            {InlineImmediateLambdas, "inline-immediate-lambdas"},
+        };
+        return optimizations;
     }
+
+    const std::set<JavacOptimization> DefaultOptimization = parseOptimizations("all");
 
     opt<JavacOptimization> parseOptimization(std::string_view name)
     {

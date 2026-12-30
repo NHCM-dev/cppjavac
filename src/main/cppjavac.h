@@ -59,7 +59,8 @@ Options:
     -opt, --optimization:{<name[,name...]>:all}
                                         Enable compiler optimizations
     --no-extensions                     Clear enabled extensions
-    --no-optimizations                  Clear enabled optimizations
+    --no-optimization, --no-optimizations
+                                        Clear enabled optimizations
 
     -s, --source-path <path>            Add source files or directories
     -o, --output-path <path>            Set the output directory

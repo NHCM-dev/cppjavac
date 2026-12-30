@@ -55,7 +55,8 @@ namespace javac
             {
                 noticeError(file.string() + ": " + error.what());
             };
-            bc::BCAssembler assembler(compileRtData->symbolicAST, std::nullopt, compilerConfig.debugs);
+            bc::BCAssembler assembler(compileRtData->symbolicAST, std::nullopt, compilerConfig.debugs,
+                compilerConfig.optimizations);
             for (auto& [path, classFile] : assembler.assemble(reportError))
             {
                 try
@@ -263,7 +264,7 @@ namespace javac
         {
             const auto loweringStart = jcutils::getMSTime();
             ASTTransformer transformer(smove(compileRtData->parserResults), smove(compileRtData->semanticResult),
-                compilerConfig.targetLangLevel);
+                compilerConfig.targetLangLevel, compilerConfig.optimizations);
             auto lowered = transformer.lower();
             logVerboseDuration("Finished lowering", loweringStart);
             const auto bindingStart = jcutils::getMSTime();

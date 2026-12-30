@@ -226,7 +226,7 @@ namespace javac
                 extensions.clear();
                 continue;
             }
-            if (arg == "--no-optimizations")
+            if (arg == "--no-optimization" || arg == "--no-optimizations")
             {
                 optimizations.clear();
                 continue;

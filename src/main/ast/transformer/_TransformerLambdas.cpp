@@ -89,7 +89,8 @@ namespace javac
         class LambdaLowering : public TypedLoweringWalker
         {
         public:
-            explicit LambdaLowering(semantic::SemanticResult& semantics) : TypedLoweringWalker(semantics) {}
+            LambdaLowering(semantic::SemanticResult& semantics, bool inlineImmediate)
+                : TypedLoweringWalker(semantics), inlineImmediate(inlineImmediate) {}
 
             void lower(std::map<Path, ast::ParserResult>& units);
 
@@ -100,6 +101,7 @@ namespace javac
 
             SymbolId owner = SymbolId::Invalid;
             bool staticContext = false;
+            const bool inlineImmediate;
             std::size_t count = 0;
             std::vector<uptr<ast::Decl>> classes;
             std::map<SymbolId, ast::TypeDecl*> owners;
@@ -801,7 +803,7 @@ namespace javac
 
         void LambdaLowering::expression(uptr<ast::Expr>& expr)
         {
-            if (immediate(expr))
+            if (inlineImmediate && immediate(expr))
                 return;
             LoweringWalker::expression(expr);
             if (!expr)
@@ -839,7 +841,7 @@ namespace javac
 
     void ASTTransformer::lowerLambdas()
     {
-        LambdaLowering lowering(semantics);
+        LambdaLowering lowering(semantics, optimizations.contains(JavacOptimization::InlineImmediateLambdas));
         lowering.lower(parserResults);
     }
 }

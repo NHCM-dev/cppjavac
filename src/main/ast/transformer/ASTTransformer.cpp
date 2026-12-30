@@ -33,8 +33,9 @@ namespace javac
     ASTTransformer::ASTTransformer(
             std::map<Path, ast::ParserResult> parserResults,
             semantic::SemanticResult semanticResult,
-            LangLevel targetLevel)
-    : parserResults(smove(parserResults)), semantics(smove(semanticResult)), targetLevel(targetLevel)
+            LangLevel targetLevel, std::set<JavacOptimization> optimizations)
+    : parserResults(smove(parserResults)), semantics(smove(semanticResult)), targetLevel(targetLevel),
+      optimizations(smove(optimizations))
     {
 
     }
@@ -400,7 +401,10 @@ namespace javac
             lowerAssertions(parserResult);
             castAndBoxNumbers(parserResult);
             promoteOperatorOperands(parserResult);
-            foldConstants(parserResult);
+            if (optimizations.contains(JavacOptimization::ConstantFolding)
+                || optimizations.contains(JavacOptimization::ConstantPropagation)
+                || optimizations.contains(JavacOptimization::ConstantFieldInlining))
+                foldConstants(parserResult);
             stringConcat(parserResult);
         }
         alterVarargs();

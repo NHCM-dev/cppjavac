@@ -204,6 +204,86 @@ def method_opcodes(disassembly, name, parameters="int"):
     return " ".join(instructions)
 
 
+def check_optimizations(compiler, javac, env, root):
+    source = root / "OptimizationCases.java"
+    source.write_text("""class ExternalConstant {
+        static { System.out.println("unexpected class initialization"); }
+        static final int VALUE = 17;
+    }
+    public class OptimizationCases {
+        static final int VALUE = 2 + 3;
+        static int visits;
+        static int arithmetic() { return (3 + 4) * 5; }
+        static int local() { final int value = 7; return value; }
+        static int field() { return VALUE; }
+        static int branch() { if (false) return 9; else return 2; }
+        static int localUpdate(int value) { value++; return value; }
+        static int definite() {
+            int value;
+            if (4 > 3) value = 11;
+            return value;
+        }
+        static int loop() { while (1 < 2) { if (visits == 0) return 21; } }
+        static ExternalConstant qualifier() { visits++; return null; }
+        static int external() { return qualifier().VALUE; }
+        static boolean stringIdentity() { return ("a" + "b") == "ab"; }
+        static String concat(String value) { return value + "a" + "b"; }
+        static int defaultValue(int n = 3 + 4) { return n; }
+        static int useDefault() { return defaultValue(); }
+        static int applyLambda() {
+            return ((java.util.function.IntSupplier) () -> 6).getAsInt();
+        }
+        public static void main(String[] args) {
+            new Object();
+            System.out.println(arithmetic() + local() + field() + branch() + localUpdate(1));
+            System.out.println(definite() + loop() + external() + visits);
+            System.out.println(stringIdentity() + concat("x"));
+            System.out.println(useDefault() + applyLambda());
+        }
+    }""", encoding="utf-8")
+    expected = ["51", "50", "truexab", "13"]
+    java, javap = javac.with_stem("java"), javac.with_stem("javap")
+    dumps = {}
+    for name, flags in (
+        ("default", []),
+        ("no-opt", ["--no-optimization"]),
+        ("no-opts", ["--no-optimizations"]),
+        ("fold-only", ["--no-optimization", "-opt:constant-folding"]),
+        ("all", ["--no-optimization", "-opt:all"]),
+    ):
+        output = root / name
+        run(compiler, "--compile", *flags, "-o", output, source, env=env)
+        result = run(java, "-Xverify:all", "-cp", output, "OptimizationCases").splitlines()
+        if result != expected:
+            raise AssertionError(f"{name}: expected {expected!r}, got {result!r}")
+        dumps[name] = run(javap, "-c", "-p", output / "OptimizationCases.class")
+
+    if dumps["default"] != dumps["all"] or dumps["no-opt"] != dumps["no-opts"]:
+        raise AssertionError("Optimization CLI aliases generated different bytecode")
+    for method, parameters, opcode in (
+        ("arithmetic", "", "imul"), ("local", "", "iload_0"), ("field", "", "getstatic"),
+        ("branch", "", "ifeq"), ("localUpdate", "int", "iadd"), ("applyLambda", "", "invokeinterface"),
+    ):
+        disabled = method_opcodes(dumps["no-opt"], method, parameters).split()
+        enabled = method_opcodes(dumps["default"], method, parameters).split()
+        if opcode not in disabled or opcode in enabled:
+            raise AssertionError(f"{method}: expected {opcode} only without optimization, got {disabled} and {enabled}")
+    if "imul" in method_opcodes(dumps["fold-only"], "arithmetic", ""):
+        raise AssertionError("Explicitly enabling constant folding did not remove multiplication")
+    if "getstatic" not in method_opcodes(dumps["fold-only"], "field", ""):
+        raise AssertionError("Constant folding also enabled constant field inlining")
+    if "getstatic" in method_opcodes(dumps["no-opt"], "external", ""):
+        raise AssertionError("Reading a constant initialized its declaring class")
+    if "cppjavac-default-" not in dumps["no-opt"] or "cppjavac-default-" in dumps["default"]:
+        raise AssertionError("Default arguments did not switch between forwarding and inlining")
+    if "intern" not in dumps["no-opt"] or "intern" in dumps["default"]:
+        raise AssertionError("Constant string identity was lost when disabling constant folding")
+    for name, allocations in (("default", 1), ("no-opt", 2)):
+        opcodes = method_opcodes(dumps[name], "concat", "java.lang.String").split()
+        if opcodes.count("new") != allocations:
+            raise AssertionError(f"{name}: expected {allocations} StringBuilder allocation(s), got {opcodes}")
+
+
 def check_implicit_arrays(compiler, javac, env, root):
     source = root / "ImplicitArrays.java"
     source.write_text("""public class ImplicitArrays {
@@ -530,10 +610,10 @@ def check_local_functions_and_type_aliases(compiler, javac, env, root):
         "class LocalExtensions { int f() { int g() { return 1; } return g(); } }",
     ):
         source.write_text(program, encoding="utf-8")
-        result = subprocess.run([compiler, "--no-output", source], env=env,
+        result = subprocess.run([compiler, "--no-extensions", "--no-output", source], env=env,
                                 capture_output=True, encoding="utf-8", errors="replace", timeout=60)
         if not result.returncode:
-            raise AssertionError(f"Expected the extension to be disabled by default: {program}")
+            raise AssertionError(f"Expected the extension to be disabled: {program}")
 
 
 def check_jni_headers(compiler, javac, env, root):
@@ -631,6 +711,7 @@ def main():
         check_structure_bindings(compiler, javac, env, root)
         check_variable_shadowing(compiler, javac, env, root)
         check_local_functions_and_type_aliases(compiler, javac, env, root)
+        check_optimizations(compiler, javac, env, root)
         check_jni_headers(compiler, javac, env, root)
     print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")
 

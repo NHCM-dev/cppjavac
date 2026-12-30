@@ -4,9 +4,11 @@
 
 #ifndef CPPJAVAC_ASTTRANSFORMER_H
 #define CPPJAVAC_ASTTRANSFORMER_H
+
 #include <map>
 #include <set>
 
+#include "main/core/def/Optimization.h"
 #include "main/ast/parser/Parser.h"
 #include "main/bytecode/defs/ClassFileDef.h"
 #include "main/semantic/semanticdefs/SemanticResult.h"
@@ -78,6 +80,7 @@ namespace javac
         std::map<Path, ast::ParserResult> parserResults;
         semantic::SemanticResult semantics;
         const LangLevel targetLevel;
+        const std::set<JavacOptimization> optimizations;
 
         void materializeLocalClasses();
         void lowerEnclosingInstances();
@@ -108,7 +111,8 @@ namespace javac
         ASTTransformer(
             std::map<Path, ast::ParserResult> parserResults,
             semantic::SemanticResult  semanticResult,
-            LangLevel targetLevel = LangLevel::Eight);
+            LangLevel targetLevel = LangLevel::Eight,
+            std::set<JavacOptimization> optimizations = DefaultOptimization);
 
         LoweringResult lower();
     };

@@ -235,7 +235,7 @@ for (auto [str, num] : map.entrySet())
 }
 ```
 ## Local function
-Default: **OFF**  
+Default: **ON**  
 Extensions: `AllowLocalFunctions`  
 CLI arguments: `-ex:local-functions`  
 
@@ -252,7 +252,7 @@ int sum(int start, int count) {
 }
 ```
 ## Type alias
-Default: **OFF**  
+Default: **ON**  
 Extensions: `AllowTypeAliases`  
 CLI arguments: `-ex:type-aliases`  
 

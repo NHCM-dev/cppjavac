@@ -10,8 +10,12 @@ namespace javac
         class DefaultParamLowering : public TypedLoweringWalker
         {
         public:
-            explicit DefaultParamLowering(semantic::SemanticResult& semantics)
-                : TypedLoweringWalker(semantics) {}
+            DefaultParamLowering(semantic::SemanticResult& semantics, const std::set<JavacOptimization>& optimizations)
+                : TypedLoweringWalker(semantics),
+                  inlineArguments(optimizations.contains(JavacOptimization::InlineDefaultArguments)),
+                  propagate(optimizations.contains(JavacOptimization::ConstantPropagation)),
+                  replaceConstantExpressions(propagate && optimizations.contains(JavacOptimization::ConstantFolding)
+                      && optimizations.contains(JavacOptimization::ConstantFieldInlining)) {}
 
             enum class Phase { Collect, Inline, Bridges, Rewrite };
             Phase phase = Phase::Collect;
@@ -20,6 +24,9 @@ namespace javac
 
         private:
             SymbolId currentType = SymbolId::Invalid;
+            const bool inlineArguments;
+            const bool propagate;
+            const bool replaceConstantExpressions;
             std::unordered_map<SymbolId, ast::MethodDecl*> methods;
             std::unordered_map<SymbolId, std::size_t> neededBridges;
             std::unordered_map<SymbolId, std::map<std::size_t, SymbolId>> bridges;
@@ -56,8 +63,16 @@ namespace javac
                 SymbolId reference = SymbolId::Invalid;
 
                 if (info->constantValue)
-                    clone = constantLiteral(*info->constantValue);
-                else if (dynamic_cast<const ast::NullExpr*>(&expression))
+                {
+                    auto literal = constantLiteral(*info->constantValue);
+                    if (replaceConstantExpressions || typeid(*literal) == typeid(expression))
+                    {
+                        literal->range = expression.range;
+                        bindings.push_back({literal.get(), *info, std::nullopt, SymbolId::Invalid});
+                        return literal;
+                    }
+                }
+                if (dynamic_cast<const ast::NullExpr*>(&expression))
                     clone = makeUniq<ast::NullExpr>();
                 else if (const auto* paren = dynamic_cast<const ast::ParenExpr*>(&expression))
                     return cloneDefault(*paren->expression, bindings, arguments);
@@ -135,7 +150,7 @@ namespace javac
                 const auto& method = *methods.at(target);
                 const auto& parameters = semantics.requireExecutable(target).parameters;
                 ConstantArguments arguments;
-                for (std::size_t i = 0; i < args.size(); ++i)
+                for (std::size_t i = 0; propagate && i < args.size(); ++i)
                 {
                     const auto* info = semantics.findExpression(*args[i]);
                     if (info && info->type == signature.parameterTypes[i]
@@ -175,7 +190,7 @@ namespace javac
                 const auto target = std::get<SymbolId>(invocation.target);
                 if (phase == Phase::Inline)
                 {
-                    if (inlineDefaults(target, invocation.signature, args))
+                    if (inlineArguments && inlineDefaults(target, invocation.signature, args))
                         invocation.usesDefaultArguments = false;
                     else
                     {
@@ -323,7 +338,7 @@ namespace javac
 
     void ASTTransformer::lowerDefaultParameters()
     {
-        DefaultParamLowering lowering(semantics);
+        DefaultParamLowering lowering(semantics, optimizations);
         for (const auto phase : {DefaultParamLowering::Phase::Collect, DefaultParamLowering::Phase::Inline,
             DefaultParamLowering::Phase::Bridges, DefaultParamLowering::Phase::Rewrite})
         {

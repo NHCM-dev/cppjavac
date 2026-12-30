@@ -229,7 +229,7 @@ namespace javac::ast
                 statement->range = statement->declaration->range;
                 return statement;
             }
-            if (extensionEnabled(JavacExtension::AllowLocalFunctions) && lookAhead([this]
+            if (extensionEnabled(JavacExtension::AllowLocalFunctions) && !startsNewExpression() && lookAhead([this]
             {
                 parseModifierFlags();
                 if (checkSymbol(SymbolType::LAngleBracket))

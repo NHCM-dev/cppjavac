@@ -10,16 +10,27 @@
 
 namespace javac::bc
 {
-    InstAssembler::InstAssembler(BCAssembler& assembler, ClassFileGenerator& generator, ustr_view receiverClass,
-        bool constructor, bool wideBranches)
+    InstAssembler::InstAssembler(BCAssembler& assembler, ClassFileGenerator& generator, semantic::SymbolId declaringClass,
+        ustr_view receiverClass, bool constructor, bool wideBranches, bool guardConstantEdges)
         : assembler(assembler), generator(generator), maxLocals(receiverClass.empty() ? 0 : 1),
-          wideBranches(wideBranches)
+          wideBranches(wideBranches), declaringClass(declaringClass), guardConstantEdges(guardConstantEdges)
     {
         if (!receiverClass.empty())
         {
             receiverType = objectFrameType(receiverClass);
             initializedLocals.push_back(constructor ? FrameValue{VerificationTypeTag::UninitializedThis} : receiverType);
         }
+    }
+
+    bool InstAssembler::optimize(JavacOptimization optimization) const
+    {
+        return assembler.optimizations.contains(optimization);
+    }
+
+    void InstAssembler::requireVerifiableConstantEdges() const
+    {
+        if (emittedConstantEdge && !guardConstantEdges)
+            throw ConstantEdgeNeedsGuard{};
     }
 
     InstAssembler::ValueKind InstAssembler::valueKind(semantic::TypeId type) const
@@ -101,6 +112,9 @@ namespace javac::bc
 
     void InstAssembler::emitLocalAccess(const Local& variable, bool store)
     {
+        if (!store && (variable.slot >= initializedLocals.size()
+            || initializedLocals[variable.slot].tag == VerificationTypeTag::Top))
+            requireVerifiableConstantEdges();
         const auto kind = static_cast<uint8_t>(variable.kind);
         // JVM load/store families both follow the Int, Long, Float, Double, Reference order.
         const auto base = static_cast<uint8_t>(store ? Opcode::ISTORE : Opcode::ILOAD);
@@ -447,7 +461,10 @@ namespace javac::bc
             if (label.locals[slot].tag != VerificationTypeTag::Top && label.locals[slot] != incoming)
             {
                 if (label.pc)
+                {
+                    requireVerifiableConstantEdges();
                     throw std::logic_error("Backward branch changes the bound label's local state");
+                }
                 label.locals[slot] = {};
             }
         }
@@ -598,27 +615,79 @@ namespace javac::bc
 
     void InstAssembler::branchIfTrue(const symbolic::Expr& expr, LabelId target)
     {
+        branchCondition(expr, target, true);
+    }
+
+    void InstAssembler::branchIfFalse(const symbolic::Expr& expr, LabelId target)
+    {
+        branchCondition(expr, target, false);
+    }
+
+    void InstAssembler::branchCondition(const symbolic::Expr& expr, LabelId target, bool whenTrue)
+    {
         if (!reachable)
             return;
         const auto& value = BCAssembler::unparenthesized(expr);
-        if (const auto* flag = value.constantValue ? std::get_if<jboolean>(&*value.constantValue) : nullptr)
+        const auto* constant = value.constantValue ? std::get_if<jboolean>(&*value.constantValue) : nullptr;
+        if (!constant)
+            return branchConditionValue(value, target, whenTrue);
+
+        const bool taken = *constant == whenTrue;
+        if (optimize(JavacOptimization::ControlFlow))
         {
-            if (*flag)
+            if (taken)
                 emitJump(target);
             return;
         }
+        if (!guardConstantEdges)
+        {
+            emittedConstantEdge = true;
+            return branchConditionValue(value, target, whenTrue);
+        }
+
+        // Evaluation stays in the bytecode. A verifier-only edge must not join a path
+        // where Java permits a different local state or requires abrupt completion.
+        if (taken)
+        {
+            branchConditionValue(value, target, whenTrue);
+            rejectImpossibleBranch();
+        }
+        else
+        {
+            const auto impossible = makeLabel();
+            const auto next = makeLabel();
+            branchConditionValue(value, impossible, whenTrue);
+            if (reachable)
+                emitJump(next);
+            bindLabel(impossible);
+            rejectImpossibleBranch();
+            bindLabel(next);
+        }
+    }
+
+    void InstAssembler::rejectImpossibleBranch()
+    {
+        if (!reachable)
+            return;
+        emit(Opcode::ACONST_NULL, 0, 1);
+        emit(Opcode::ATHROW, 1);
+        markUnreachable();
+    }
+
+    void InstAssembler::branchConditionValue(const symbolic::Expr& value, LabelId target, bool whenTrue)
+    {
         if (const auto* compare = dynamic_cast<const symbolic::CompareExpr*>(&value))
-            return branchCompare(*compare, target, true);
+            return branchCompare(*compare, target, whenTrue);
         if (const auto* logical = dynamic_cast<const symbolic::LogicalExpr*>(&value))
         {
-            if (logical->op == ast::LogicalOp::Or)
+            if ((logical->op == ast::LogicalOp::Or) == whenTrue)
             {
-                branchIfTrue(*logical->left, target);
-                return branchIfTrue(*logical->right, target);
+                branchCondition(*logical->left, target, whenTrue);
+                return branchCondition(*logical->right, target, whenTrue);
             }
             const auto skip = makeLabel();
-            branchIfFalse(*logical->left, skip);
-            branchIfTrue(*logical->right, target);
+            branchCondition(*logical->left, skip, !whenTrue);
+            branchCondition(*logical->right, target, whenTrue);
             return bindLabel(skip);
         }
         if (const auto* conditional = dynamic_cast<const symbolic::ConditionalExpr*>(&value))
@@ -626,18 +695,18 @@ namespace javac::bc
             const auto onFalse = makeLabel();
             const auto done = makeLabel();
             branchIfFalse(*conditional->condition, onFalse);
-            branchIfTrue(*conditional->whenTrue, target);
+            branchCondition(*conditional->whenTrue, target, whenTrue);
             if (reachable)
                 emitJump(done);
             bindLabel(onFalse);
-            branchIfTrue(*conditional->whenFalse, target);
+            branchCondition(*conditional->whenFalse, target, whenTrue);
             return bindLabel(done);
         }
         if (const auto* unary = dynamic_cast<const symbolic::UnaryExpr*>(&value);
             unary && unary->op == ast::UnaryOp::Not)
-            return branchIfFalse(*unary->operand, target);
+            return branchCondition(*unary->operand, target, !whenTrue);
         pushOrProcessExpr(value);
-        emitBranch(Opcode::IFNE, target);
+        emitBranch(whenTrue ? Opcode::IFNE : Opcode::IFEQ, target);
     }
 
     void InstAssembler::emitSwitch(const symbolic::SwitchBody& body, const std::vector<LabelId>& cases, LabelId fallback)
@@ -707,49 +776,6 @@ namespace javac::bc
                 static_cast<uint16_t>(position()), type});
     }
 
-    void InstAssembler::branchIfFalse(const symbolic::Expr& expr, LabelId target)
-    {
-        if (!reachable)
-            return;
-        const auto& value = BCAssembler::unparenthesized(expr);
-        if (const auto* flag = value.constantValue ? std::get_if<jboolean>(&*value.constantValue) : nullptr)
-        {
-            if (!*flag)
-                emitJump(target);
-            return;
-        }
-        if (const auto* compare = dynamic_cast<const symbolic::CompareExpr*>(&value))
-            return branchCompare(*compare, target, false);
-        if (const auto* logical = dynamic_cast<const symbolic::LogicalExpr*>(&value))
-        {
-            if (logical->op == ast::LogicalOp::And)
-            {
-                branchIfFalse(*logical->left, target);
-                return branchIfFalse(*logical->right, target);
-            }
-            const auto skip = makeLabel();
-            branchIfTrue(*logical->left, skip);
-            branchIfFalse(*logical->right, target);
-            return bindLabel(skip);
-        }
-        if (const auto* conditional = dynamic_cast<const symbolic::ConditionalExpr*>(&value))
-        {
-            const auto onFalse = makeLabel();
-            const auto done = makeLabel();
-            branchIfFalse(*conditional->condition, onFalse);
-            branchIfFalse(*conditional->whenTrue, target);
-            if (reachable)
-                emitJump(done);
-            bindLabel(onFalse);
-            branchIfFalse(*conditional->whenFalse, target);
-            return bindLabel(done);
-        }
-        if (const auto* unary = dynamic_cast<const symbolic::UnaryExpr*>(&value);
-            unary && unary->op == ast::UnaryOp::Not)
-            return branchIfTrue(*unary->operand, target);
-        pushOrProcessExpr(value);
-        emitBranch(Opcode::IFEQ, target);
-    }
 
     void InstAssembler::branchCompare(const symbolic::CompareExpr& expr, LabelId target, bool whenTrue)
     {

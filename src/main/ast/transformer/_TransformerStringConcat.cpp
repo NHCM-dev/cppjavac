@@ -10,12 +10,13 @@ namespace javac
     class StringLoweringWalker : public TypedLoweringWalker
     {
     public:
-        explicit StringLoweringWalker(semantic::SemanticResult& semantics, semantic::SymbolId builderClass)
-        : TypedLoweringWalker(semantics), builderClass(builderClass)
+        StringLoweringWalker(semantic::SemanticResult& semantics, semantic::SymbolId builderClass, bool combine)
+        : TypedLoweringWalker(semantics), builderClass(builderClass), combine(combine)
         {}
 
     protected:
         semantic::SymbolId builderClass;
+        bool combine;
 
         ast::ArithmeticExpr* stringAdd(ast::Expr* expr) const;
 
@@ -62,27 +63,23 @@ namespace javac
 
     void StringLoweringWalker::expression(uptr<ast::Expr>& expr)
     {
-        if (!stringAdd(expr.get()))
+        auto* add = stringAdd(expr.get());
+        if (!add)
         {
             LoweringWalker::expression(expr);
             return;
         }
 
         const auto info = semantics.requireExpression(*expr);
-        if (info.constantValue)
-        {
-            auto literal = makeUniq<ast::StringExpr>();
-            literal->value = std::get<ustr>(*info.constantValue);
-            literal->range = expr->range;
-            discardConstant(expr.get());
-            semantics.expressions.emplace(literal.get(), info);
-            expr = smove(literal);
-            return;
-        }
-
         std::vector<uptr<ast::Expr>*> slots;
         std::vector<const ast::Expr*> additions;
-        collectPartSlots(expr, slots, additions);
+        if (combine && !info.constantValue)
+            collectPartSlots(expr, slots, additions);
+        else
+        {
+            slots = {&add->left, &add->right};
+            additions.push_back(add);
+        }
 
         std::vector<uptr<ast::Expr>> parts;
         parts.reserve(slots.size());
@@ -93,6 +90,9 @@ namespace javac
         }
 
         auto replacement = buildConcat(parts, info.type);
+        // Java constant strings retain their identity even if the expression is evaluated at run time.
+        if (info.constantValue)
+            replacement = call(runtimeMethod(JAVA_LANG_STRING, u"intern", 0), smove(replacement), info.type);
         replacement->range = expr->range;
         semantics.expressions.insert_or_assign(replacement.get(), info);
         for (const auto* addition : additions)
@@ -203,7 +203,8 @@ namespace javac
             if (unit.tree != &parserResult.compilationUnit)
                 continue;
             if (const auto builder = semantics.stringBuilders.find(unit.module); builder != semantics.stringBuilders.end())
-                StringLoweringWalker(semantics, builder->second).walk(parserResult.compilationUnit);
+                StringLoweringWalker(semantics, builder->second,
+                    optimizations.contains(JavacOptimization::StringConcatenation)).walk(parserResult.compilationUnit);
             return;
         }
     }

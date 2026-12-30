@@ -11,6 +11,7 @@
 
 #include "ClassFileGenerator.h"
 #include "main/core/DataDef.h"
+#include "main/core/def/Optimization.h"
 #include "../../semantic/semanticdefs/SymbolicAST.h"
 
 namespace javac::bc
@@ -74,6 +75,7 @@ namespace javac::bc
         const LangLevel targetLevel;
         const symbolic::SymbolicAST& ast;
         const std::set<DebugInfo> debugInfo;
+        const std::set<JavacOptimization> optimizations;
         std::map<ustr, const symbolic::Symbol*, std::less<>> classes;
 
         std::map<Path, ClassFile> results;
@@ -141,7 +143,7 @@ namespace javac::bc
         [[nodiscard]] ustr getDescriptor(const semantic::ExecutableSymbol& executable) const;
 
         explicit BCAssembler(const symbolic::SymbolicAST& ast, opt<LangLevel> target = std::nullopt,
-            std::set<DebugInfo> debug = {});
+            std::set<DebugInfo> debug = {}, std::set<JavacOptimization> optimizations = DefaultOptimization);
 
         std::map<Path, ClassFile> assemble(
             const std::function<void(const Path&, const std::exception&)>& reportError = {});

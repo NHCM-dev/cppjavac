@@ -792,6 +792,9 @@ namespace javac::semantic
                 continue;
             }
             ensureConstructors(builder);
+            const auto string = resolveTypeSymbol(JAVA_LANG_STRING, origin);
+            if (string != SymbolId::Invalid)
+                loadExternalMembers(string);
             result.stringBuilders.emplace(module, builder);
         }
     }

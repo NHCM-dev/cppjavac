@@ -97,14 +97,7 @@ namespace javac::bc
             return emit(Opcode::ACONST_NULL, 0, 1);
         }
         if (const auto* str = dynamic_cast<const symbolic::StringExpr*>(&value))
-        {
-            uint16_t index = generator.addString(str->value);
-            if (index > 255)
-            {
-                return emitU2(Opcode::LDC_W, 0, 1, index);
-            }
-            return emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(index));
-        }
+            return pushString(str->value);
         if (const auto* conversion = dynamic_cast<const symbolic::ConversionExpr*>(&value))
         {
             return pushConversionExpr(*conversion);
@@ -361,6 +354,8 @@ namespace javac::bc
             return false;
 
         const auto slot = local(target.local).slot;
+        if (slot >= initializedLocals.size() || initializedLocals[slot].tag == VerificationTypeTag::Top)
+            requireVerifiableConstantEdges();
         const auto delta = arithmetic->op == ast::ArithmeticOp::Add
             ? static_cast<jlong>(amount->value) : -static_cast<jlong>(amount->value);
         if (slot > std::numeric_limits<uint8_t>::max()
@@ -865,6 +860,8 @@ namespace javac::bc
 
     void InstAssembler::pushNameGetExpr(const symbolic::NameExpr& nameExpr)
     {
+        if (useConstantField(*nameExpr.reference))
+            return pushConstant(*std::get<semantic::VariableSymbol>(nameExpr.reference->data).constantValue);
         auto var = std::get<semantic::VariableSymbol>(nameExpr.reference->data);
         switch (var.kind)
         {
@@ -909,6 +906,7 @@ namespace javac::bc
         const bool isTypeReceiver = dynamic_cast<const symbolic::TypeReference*>(&receiver) != nullptr;
         const uint16_t width = slotWidth(valueKind(var.type));
         const auto owner = BCAssembler::internalClassName(memberOwner(field, receiver.type));
+        const bool constant = useConstantField(field);
 
         if (!isTypeReceiver)
         {
@@ -924,9 +922,19 @@ namespace javac::bc
             {
                 emit(Opcode::POP, 1, 0);
             }
+            else if (constant)
+            {
+                // An instance field access checks the receiver even when its value is known.
+                const auto getClass = generator.addMethodRef(JVM_OBJECT_CLASS, u"getClass", u"()Ljava/lang/Class;");
+                emitU2(Opcode::INVOKEVIRTUAL, 1, 1, getClass);
+                emit(Opcode::POP, 1);
+            }
             else
                 coerceReference(owner);
         }
+
+        if (constant)
+            return pushConstant(*var.constantValue);
 
         if (const auto* accessor = memberExpr.readAccessor)
         {
@@ -956,6 +964,48 @@ namespace javac::bc
             emitU2(Opcode::GETFIELD, 1, width, fieldRef);
         }
         setStackType(valueKind(var.type), frameType(var.type));
+    }
+
+    bool InstAssembler::useConstantField(const symbolic::Symbol& symbol) const
+    {
+        const auto* variable = std::get_if<semantic::VariableSymbol>(&symbol.data);
+        if (!variable || variable->kind != semantic::VariableKind::Field || !variable->constantValue)
+            return false;
+
+        // GETSTATIC on a different class would initialize it. Reading a constant variable must not.
+        return symbol.owner != declaringClass || !jcutils::contains(symbol.modifiers, FlagType::Static)
+            || optimize(JavacOptimization::ConstantFieldInlining);
+    }
+
+    void InstAssembler::pushString(ustr_view value)
+    {
+        const auto index = generator.addString(value);
+        if (index > UINT8_MAX)
+            return emitU2(Opcode::LDC_W, 0, 1, index);
+        emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(index));
+    }
+
+    void InstAssembler::pushConstant(const ConstantValue& value)
+    {
+        std::visit([&]<class T>(const T& constant)
+        {
+            if constexpr (std::is_same_v<T, ustr>)
+                pushString(constant);
+            else if constexpr (std::is_same_v<T, jlong>)
+                emitU2(Opcode::LDC2_W, 0, 2, generator.addLong(constant));
+            else if constexpr (std::is_same_v<T, jdouble>)
+                emitU2(Opcode::LDC2_W, 0, 2, generator.addDouble(constant));
+            else if constexpr (std::is_same_v<T, jfloat>)
+            {
+                const auto index = generator.addFloat(constant);
+                if (index > UINT8_MAX)
+                    emitU2(Opcode::LDC_W, 0, 1, index);
+                else
+                    emit(Opcode::LDC, 0, 1, static_cast<uint8_t>(index));
+            }
+            else
+                pushInt(static_cast<jint>(constant));
+        }, value);
     }
 
     void InstAssembler::pushNumber(const symbolic::Expr& expr)

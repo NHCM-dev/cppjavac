@@ -27,6 +27,9 @@ namespace javac
         JavacExtension::AllowImplicitNewCollection,
         JavacExtension::AllowImplicitNewRecord,
         JavacExtension::AllowStructureBinding,
+
+        JavacExtension::AllowLocalFunctions,
+        JavacExtension::AllowTypeAliases,
     };
 
     std::span<const ExtensionInfo> listExtensions()
@@ -48,8 +51,6 @@ namespace javac
             {AllowImplicitNewCollection, "implicit-new-collection"},
             {AllowImplicitNewRecord, "implicit-new-record"},
             {AllowStructureBinding, "structure-binding"},
-            // {AllowUnsignedIntegers, "unsigned-integers"},
-            // {AllowOperatorOverloading, "operator-overloading"},
             {AllowLocalFunctions, "local-functions"},
             {AllowTypeAliases, "type-aliases"},
         };

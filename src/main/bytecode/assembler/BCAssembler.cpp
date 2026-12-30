@@ -22,8 +22,10 @@ namespace javac::bc
         }
     }
 
-    BCAssembler::BCAssembler(const symbolic::SymbolicAST& ast, opt<LangLevel> target, std::set<DebugInfo> debug)
-        : targetLevel(target.value_or(ast.targetLevel)), ast(ast), debugInfo(smove(debug))
+    BCAssembler::BCAssembler(const symbolic::SymbolicAST& ast, opt<LangLevel> target, std::set<DebugInfo> debug,
+        std::set<JavacOptimization> optimizations)
+        : targetLevel(target.value_or(ast.targetLevel)), ast(ast), debugInfo(smove(debug)),
+          optimizations(smove(optimizations))
     {
         for (const auto& [id, symbol] : ast.symbols)
             if (const auto* type = std::get_if<semantic::TypeSymbol>(&symbol.data))
@@ -37,10 +39,10 @@ namespace javac::bc
         const bool isStatic = jcutils::contains(symbol.modifiers, FlagType::Static);
         const bool constructor = executable.kind == semantic::ExecutableKind::Constructor;
         const auto receiverClass = isStatic ? ustr{} : internalClassName(requireTypeSymbol(symbol.owner));
-        const auto generate = [&](bool wideBranches)
+        const auto generate = [&](bool wideBranches, bool guardConstantEdges)
         {
-            InstAssembler assembler(*this, generator, receiverClass,
-                constructor && receiverClass != JVM_OBJECT_CLASS, wideBranches);
+            InstAssembler assembler(*this, generator, symbol.owner, receiverClass,
+                constructor && receiverClass != JVM_OBJECT_CLASS, wideBranches, guardConstantEdges);
             assembler.returnType = constructor ? semantic::TypeId::Invalid : executable.returnType;
             for (const semantic::SymbolId parameter : executable.parameters)
             {
@@ -58,13 +60,22 @@ namespace javac::bc
         };
         try
         {
-            try
+            bool wideBranches = false;
+            bool guardConstantEdges = false;
+            for (;;)
             {
-                return generate(false);
-            }
-            catch (const InstAssembler::WideBranchRequired&)
-            {
-                return generate(true);
+                try
+                {
+                    return generate(wideBranches, guardConstantEdges);
+                }
+                catch (const InstAssembler::WideBranchRequired&)
+                {
+                    wideBranches = true;
+                }
+                catch (const InstAssembler::ConstantEdgeNeedsGuard&)
+                {
+                    guardConstantEdges = true;
+                }
             }
         }
         catch (const std::exception& error)

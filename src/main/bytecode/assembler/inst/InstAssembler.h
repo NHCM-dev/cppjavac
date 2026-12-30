@@ -5,6 +5,8 @@
 #ifndef CPPJAVAC_INSTASSEMBLER_H
 #define CPPJAVAC_INSTASSEMBLER_H
 
+#include "main/core/def/Optimization.h"
+
 #include <concepts>
 #include <stdexcept>
 #include <unordered_map>
@@ -136,10 +138,16 @@ namespace javac::bc
         std::vector<semantic::SymbolId> activeDebugLocals;
         std::vector<std::size_t> debugLocalStarts;
         bool wideBranches;
+        const semantic::SymbolId declaringClass;
+        const bool guardConstantEdges;
+        bool emittedConstantEdge = false;
         struct WideBranchRequired {};
+        struct ConstantEdgeNeedsGuard {};
 
-        explicit InstAssembler(BCAssembler& assembler, ClassFileGenerator& generator, ustr_view receiverClass,
-            bool constructor, bool wideBranches);
+        explicit InstAssembler(BCAssembler& assembler, ClassFileGenerator& generator, semantic::SymbolId declaringClass,
+            ustr_view receiverClass, bool constructor, bool wideBranches, bool guardConstantEdges);
+        [[nodiscard]] bool optimize(JavacOptimization optimization) const;
+        void requireVerifiableConstantEdges() const;
 
         [[nodiscard]] ValueKind valueKind(semantic::TypeId type) const;
         [[nodiscard]] static ValueKind valueKind(PrimitiveType type);
@@ -186,6 +194,9 @@ namespace javac::bc
         // Consume a boolean condition and preserve short-circuit evaluation.
         void branchIfTrue(const symbolic::Expr& expr, LabelId target);
         void branchIfFalse(const symbolic::Expr& expr, LabelId target);
+        void branchCondition(const symbolic::Expr& expr, LabelId target, bool whenTrue);
+        void branchConditionValue(const symbolic::Expr& expr, LabelId target, bool whenTrue);
+        void rejectImpossibleBranch();
         void branchCompare(const symbolic::CompareExpr& expr, LabelId target, bool whenTrue);
         // Patch offsets and serialize verifier frames after all targets are bound.
         void finishJumps();
@@ -274,6 +285,9 @@ namespace javac::bc
         void pushMemberGetExpr(const symbolic::MemberAccessExpr& memberExpr);
 
         void pushNumber(const symbolic::Expr& expr);
+        void pushString(ustr_view value);
+        void pushConstant(const ConstantValue& value);
+        [[nodiscard]] bool useConstantField(const symbolic::Symbol& symbol) const;
 
         void pushConversionExpr(const symbolic::ConversionExpr& conversion);
         void pushCastExpr(const symbolic::CastExpr& cast);
