@@ -76,6 +76,13 @@ CASES = [
         [],
     ),
     (
+        "inherited-platform-member-and-canonical-name",
+        "import java.util.*; class Test extends HashMap<String, Integer> {"
+        "SimpleEntry<String, Integer> copy(Map.Entry<String, Integer> e) {return new SimpleEntry<>(e);}"
+        "java.util.AbstractMap.SimpleEntry<String, Integer> again(SimpleEntry<String, Integer> e) {return e;}}",
+        [],
+    ),
+    (
         "inherited-generic-field-and-covariant-abstract-method",
         "class Base<T>{T value;} interface A{Number get(String s);} interface B{Integer get(String s);} "
         "interface Both extends A,B {} class Test extends Base<String>{Integer f(Both both){return both.get(value);}}",
@@ -2426,6 +2433,7 @@ def check_release(compiler, javac, env):
             ("release-8-rejects-list-of", "8", "java.util.List.of(1)", None),
             ("release-8-accepts-arrays-as-list", "8", "java.util.Arrays.asList(1)", 52),
             ("release-9-accepts-list-of", "9", "java.util.List.of(1)", 53),
+            ("release-9-nested-type-in-platform-module", "9", "java.awt.geom.Point2D.Double.class", 53),
         ):
             source.write_text(
                 f"class ReleaseApi {{ static Object values() {{ return {expression}; }} }}", encoding="utf-8")

@@ -247,23 +247,22 @@ namespace javac::semantic
             return existing;
         }
 
-        ustr binaryName(canonicalName);
+        ustr internalName(canonicalName);
+        std::ranges::replace(internalName, u'.', u'/');
         while (true)
         {
-            ustr internalName = binaryName;
-            std::ranges::replace(internalName, u'.', u'/');
             const SymbolId id = loadExternalType(internalName, unit);
             if (id != SymbolId::Invalid && queryAsTypeSymbol(id).canonicalName == canonicalName)
             {
                 return id;
             }
 
-            const auto separator = binaryName.rfind(u'.');
+            const auto separator = internalName.rfind(u'/');
             if (separator == ustr::npos)
             {
                 return SymbolId::Invalid;
             }
-            binaryName[separator] = u'$';
+            internalName[separator] = u'$';
         }
     }
 
@@ -812,13 +811,13 @@ namespace javac::semantic
             return symbol;
         };
 
-        std::unordered_set<SymbolId> path;
+        // This is the current ancestry, not a visited set. Reuse its storage across sibling interfaces.
+        std::vector<SymbolId> path;
         const auto lookup = [&](auto&& self, SymbolId current) -> std::vector<SymbolId>
         {
-            if (!path.insert(current).second)
-            {
+            if (jcutils::contains(path, current))
                 return {};
-            }
+            path.push_back(current);
 
             const TypeSymbol& type = queryAsTypeSymbol(current);
             const ScopeNames& names = queryScope(type.memberScope).types;
@@ -836,8 +835,13 @@ namespace javac::semantic
             }
             if (found.empty() && std::holds_alternative<ClassFileDeclaration>(querySymbol(current).origin))
             {
-                const SymbolId direct = resolveTypeSymbol(type.canonicalName + u'.' + name, unitId);
-                if (direct != SymbolId::Invalid && querySymbol(direct).owner == current)
+                // The declaring type already fixes the package and every enclosing class.
+                ustr internalName = type.binaryName;
+                std::ranges::replace(internalName, u'.', u'/');
+                internalName += u'$';
+                internalName += name;
+                const SymbolId direct = loadExternalType(internalName, unitId);
+                if (direct != SymbolId::Invalid && querySymbol(direct).owner == current && querySymbol(direct).name == name)
                 {
                     found.push_back(direct);
                 }
@@ -881,7 +885,7 @@ namespace javac::semantic
                     visitParent(interface);
                 }
             }
-            path.erase(current);
+            path.pop_back();
             return found;
         };
         return lookup(lookup, owner);

@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
+#include "main/ast/astdefs/ASTVisitor.h"
 #include "main/util/DataUtil.h"
 
 namespace javac
@@ -37,7 +39,8 @@ namespace javac
         private:
             const semantic::SemanticResult& semantics;
             const SymbolicAST& result;
-            std::unordered_map<const ast::ASTNode*, NodeId> nodeIds;
+            std::uint32_t nextNode = 1;
+            std::unordered_map<const ast::Statement*, NodeId> statementIds;
             std::unordered_map<const ast::BlockStatement*, BlockStatement*> blocks;
             std::vector<std::pair<InstanceInitStatement*, const ast::BlockStatement*>> sharedInitializers;
             NodeId breakTarget = NodeId::Invalid;
@@ -45,10 +48,13 @@ namespace javac
             NodeId yieldTarget = NodeId::Invalid;
             NodeId updateTarget = NodeId::Invalid;
 
-            NodeId id(const ast::ASTNode* node);
+            NodeId statementId(const ast::Statement* node);
             NodeId labeledTarget(const ast::ASTNode& node, bool continueLoop);
             const Symbol* symbol(SymbolId id) const;
-            void metadata(Node& tree, const ast::ASTNode& node);
+            template<class Target, class Source>
+            void metadata(Target& tree, const Source& node);
+            void bindInvocation(Invocable& tree, const ast::ASTNode& node);
+            void bindExpression(Expr& tree, const ast::Expr& node);
             uptr<Expr> bind(const ast::Expr& node);
             uptr<Statement> bind(const ast::Statement& node);
             uptr<Decl> bind(const ast::Decl& node);
@@ -202,11 +208,14 @@ namespace javac
             uptr<ArrayInitializerExpr> bind(const ast::ArrayInitializerExpr& node) { return bindNode<ArrayInitializerExpr>(node); }
         };
 
-        NodeId TreeBinder::id(const ast::ASTNode* node)
+        NodeId TreeBinder::statementId(const ast::Statement* node)
         {
             if (!node)
                 return NodeId::Invalid;
-            return nodeIds.try_emplace(node, NodeId{static_cast<std::uint32_t>(nodeIds.size() + 1)}).first->second;
+            const auto [entry, inserted] = statementIds.try_emplace(node, NodeId{nextNode});
+            if (inserted)
+                ++nextNode;
+            return entry->second;
         }
 
         const Symbol* TreeBinder::symbol(SymbolId id) const
@@ -241,68 +250,79 @@ namespace javac
                 ? Dispatch::Interface : Dispatch::Virtual;
         }
 
-        void TreeBinder::metadata(Node& tree, const ast::ASTNode& node)
+        void TreeBinder::bindInvocation(Invocable& tree, const ast::ASTNode& node)
         {
-            tree.id = id(&node);
+            const auto* invocation = semantics.findInvocation(node);
+            if (!invocation)
+                return;
+            Invocation resolved;
+            if (const auto* target = std::get_if<SymbolId>(&invocation->target))
+                resolved.target = symbol(*target);
+            else
+                resolved.arrayType = std::get<semantic::ArrayConstructorTarget>(invocation->target).arrayType;
+            resolved.receiverType = invocation->receiverType;
+            resolved.signature = invocation->signature;
+            resolved.dispatch = dispatch(semantics, node, *invocation);
+            tree.invocation = smove(resolved);
+        }
+
+        void TreeBinder::bindExpression(Expr& tree, const ast::Expr& node)
+        {
+            if (const auto* info = semantics.findExpression(node))
+            {
+                tree.type = info->type;
+                tree.targetType = info->targetType;
+                tree.constantValue = info->constantValue;
+            }
+            if (const auto lookup = semantics.lookupContexts.find(&node); lookup != semantics.lookupContexts.end())
+                tree.lookup = lookup->second;
+        }
+
+        // bindNode knows the concrete target. Only query the semantic tables used by that node.
+        template<class Target, class Source>
+        void TreeBinder::metadata(Target& tree, const Source& node)
+        {
+            // Only statements can be referenced by label, including forward jumps.
+            if constexpr (std::is_base_of_v<ast::Statement, Source>)
+                tree.id = statementId(&node);
+            else
+                tree.id = NodeId{nextNode++};
             tree.range = node.range;
             tree.scope = semantics.findIntroducedScopeId(node).value_or(semantic::ScopeId::Invalid);
-            const auto* declaration = symbol(semantics.findDeclarationId(node).value_or(SymbolId::Invalid));
-            const auto* reference = symbol(semantics.findReferenceId(node).value_or(SymbolId::Invalid));
-            if (auto* pattern = dynamic_cast<Pattern*>(&tree))
-                pattern->accessor = reference;
-            if (auto* named = dynamic_cast<NamedDeclaration*>(&tree))
-                named->symbol = declaration;
-            if (auto* typed = dynamic_cast<VariableType*>(&tree); typed && declaration)
-                if (const auto* variable = std::get_if<semantic::VariableSymbol>(&declaration->data))
-                    typed->type = variable->type;
-            if (auto* bound = dynamic_cast<Reference*>(&tree))
-                bound->reference = reference;
-            if (auto* type = dynamic_cast<TypeDecl*>(&tree))
+            if constexpr (std::is_base_of_v<NamedDeclaration, Target>)
             {
-                type->implicitSuperConstructor = reference;
-                if (declaration)
-                    if (const auto enclosing = semantics.enclosingClasses.find(declaration->id);
+                tree.symbol = symbol(semantics.findDeclarationId(node).value_or(SymbolId::Invalid));
+                if constexpr (std::is_base_of_v<VariableType, Target>)
+                    if (tree.symbol)
+                        if (const auto* variable = std::get_if<semantic::VariableSymbol>(&tree.symbol->data))
+                            tree.type = variable->type;
+            }
+            if constexpr (std::is_base_of_v<Pattern, Target>)
+                tree.accessor = symbol(semantics.findReferenceId(node).value_or(SymbolId::Invalid));
+            if constexpr (std::is_base_of_v<Reference, Target> || std::is_base_of_v<Invocable, Target>)
+                tree.reference = symbol(semantics.findReferenceId(node).value_or(SymbolId::Invalid));
+            if constexpr (std::is_base_of_v<TypeDecl, Target>)
+            {
+                tree.implicitSuperConstructor = symbol(semantics.findReferenceId(node).value_or(SymbolId::Invalid));
+                if (tree.symbol)
+                    if (const auto enclosing = semantics.enclosingClasses.find(tree.symbol->id);
                         enclosing != semantics.enclosingClasses.end())
                     {
-                        type->outerField = symbol(enclosing->second.outerField);
+                        tree.outerField = symbol(enclosing->second.outerField);
                         for (const auto& [variable, field] : enclosing->second.captures)
-                            type->captures.push_back({symbol(variable), symbol(field)});
+                            tree.captures.push_back({symbol(variable), symbol(field)});
                     }
             }
-            if (auto* call = dynamic_cast<Invocable*>(&tree))
-            {
-                call->reference = reference;
-                if (const auto* invocation = semantics.findInvocation(node))
+            if constexpr (std::is_base_of_v<Invocable, Target>)
+                bindInvocation(tree, node);
+            if constexpr (std::is_base_of_v<Expr, Target>)
+                bindExpression(tree, node);
+            if constexpr (std::is_base_of_v<ValueReferenceExpr, Target>)
+                if (const auto found = semantics.privateFieldAccesses.find(&node); found != semantics.privateFieldAccesses.end())
                 {
-                    Invocation resolved;
-                    if (const auto* target = std::get_if<SymbolId>(&invocation->target))
-                        resolved.target = symbol(*target);
-                    else
-                        resolved.arrayType = std::get<semantic::ArrayConstructorTarget>(invocation->target).arrayType;
-                    resolved.receiverType = invocation->receiverType;
-                    resolved.signature = invocation->signature;
-                    resolved.dispatch = dispatch(semantics, node, *invocation);
-                    call->invocation = smove(resolved);
+                    tree.readAccessor = symbol(found->second.read);
+                    tree.writeAccessor = symbol(found->second.write);
                 }
-            }
-            if (auto* expr = dynamic_cast<Expr*>(&tree))
-            {
-                const auto& syntax = static_cast<const ast::Expr&>(node);
-                if (const auto* info = semantics.findExpression(syntax))
-                {
-                    expr->type = info->type;
-                    expr->targetType = info->targetType;
-                    expr->constantValue = info->constantValue;
-                }
-                if (const auto lookup = semantics.lookupContexts.find(&node); lookup != semantics.lookupContexts.end())
-                    expr->lookup = lookup->second;
-                if (auto* access = dynamic_cast<ValueReferenceExpr*>(expr))
-                    if (const auto found = semantics.privateFieldAccesses.find(&syntax); found != semantics.privateFieldAccesses.end())
-                    {
-                        access->readAccessor = symbol(found->second.read);
-                        access->writeAccessor = symbol(found->second.write);
-                    }
-            }
         }
 
         NodeId TreeBinder::labeledTarget(const ast::ASTNode& node, bool continueLoop)
@@ -310,7 +330,7 @@ namespace javac
             const auto* symbol = semantics.findSymbol(semantics.findReferenceId(node).value_or(SymbolId::Invalid));
             const auto* source = symbol ? std::get_if<semantic::SourceDeclaration>(&symbol->origin) : nullptr;
             const auto* label = source ? dynamic_cast<const ast::LabeledStatement*>(source->node) : nullptr;
-            return id(continueLoop && label ? label->statement.get() : label);
+            return statementId(continueLoop && label ? label->statement.get() : label);
         }
 
         void TreeBinder::linkInitializers()
@@ -337,145 +357,97 @@ namespace javac
             return unit;
         }
 
-        uptr<Expr> TreeBinder::bind(const ast::Expr& node)
+        uptr<Expr> TreeBinder::bind(const ast::Expr& syntax)
         {
-            if (dynamic_cast<const ast::NameExpr*>(&node) || dynamic_cast<const ast::MemberAccessExpr*>(&node))
+            return ast::visitExpr(syntax, [this]<class T>(const T& node) -> uptr<Expr>
             {
-                const auto reference = semantics.findReferenceId(node).value_or(SymbolId::Invalid);
-                if (semantics.findTypeSymbol(reference))
-                    return bindNode<TypeReference>(node);
-                if (const auto* member = dynamic_cast<const ast::MemberAccessExpr*>(&node);
-                    member && reference == SymbolId::Invalid && member->name == u"length")
+                if constexpr (std::is_base_of_v<ast::NameExpr, T> || std::is_same_v<ast::MemberAccessExpr, T>)
                 {
-                    const auto* receiver = semantics.findExpression(*member->receiver);
-                    const auto* type = receiver ? semantics.findType(receiver->type) : nullptr;
-                    if (type && std::holds_alternative<semantic::ArrayType>(*type))
+                    const auto reference = semantics.findReferenceId(node).value_or(SymbolId::Invalid);
+                    if (semantics.findTypeSymbol(reference))
+                        return bindNode<TypeReference>(node);
+                    if constexpr (std::is_same_v<ast::MemberAccessExpr, T>)
                     {
-                        auto length = bindNode<ArrayLength>(node);
-                        length->receiver = bindOptional(member->receiver);
-                        return length;
+                        if (reference == SymbolId::Invalid && node.name == u"length")
+                        {
+                            const auto* receiver = semantics.findExpression(*node.receiver);
+                            const auto* type = receiver ? semantics.findType(receiver->type) : nullptr;
+                            if (type && std::holds_alternative<semantic::ArrayType>(*type))
+                            {
+                                auto length = bindNode<ArrayLength>(node);
+                                length->receiver = bindOptional(node.receiver);
+                                return length;
+                            }
+                        }
+                        return bindNode<MemberAccessExpr>(node);
                     }
+                    else
+                        return bindNode<NameExpr>(node);
                 }
-            }
-
-            if (const auto* syntax = dynamic_cast<const ast::Annotation*>(&node))
-                return bindNode<Annotation>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ArithmeticExpr*>(&node))
-                return bindNode<ArithmeticExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::AssignExpr*>(&node))
-                return bindNode<AssignExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::UpdateExpr*>(&node))
-                return bindNode<UpdateExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::CompareExpr*>(&node))
-                return bindNode<CompareExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::LogicalExpr*>(&node))
-                return bindNode<LogicalExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::BitwiseExpr*>(&node))
-                return bindNode<BitwiseExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ShiftExpr*>(&node))
-                return bindNode<ShiftExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::UnaryExpr*>(&node))
-                return bindNode<UnaryExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ConditionalExpr*>(&node))
-                return bindNode<ConditionalExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::NameExpr*>(&node))
-                return bindNode<NameExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ParenExpr*>(&node))
-                return bindNode<ParenExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ThisExpr*>(&node))
-                return bindNode<ThisExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::SuperExpr*>(&node))
-                return bindNode<SuperExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::MemberAccessExpr*>(&node))
-                return bindNode<MemberAccessExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ArrayAccessExpr*>(&node))
-                return bindNode<ArrayAccessExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::CallExpr*>(&node))
-                return bindNode<CallExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::NewExpr*>(&node))
-                return bindNode<NewExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ArrayInitializerExpr*>(&node))
-                return bindNode<ArrayInitializerExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::NewArrayExpr*>(&node))
-                return bindNode<NewArrayExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ClassLiteralExpr*>(&node))
-                return bindNode<ClassLiteralExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::CastExpr*>(&node))
-                return bindNode<CastExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::InstanceOfExpr*>(&node))
-                return bindNode<InstanceOfExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::SwitchExpr*>(&node))
-                return bindNode<SwitchExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::IntExpr*>(&node))
-                return bindNode<IntExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::LongExpr*>(&node))
-                return bindNode<LongExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::FloatExpr*>(&node))
-                return bindNode<FloatExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::DoubleExpr*>(&node))
-                return bindNode<DoubleExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::CharExpr*>(&node))
-                return bindNode<CharExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ShortExpr*>(&node))
-                return bindNode<ShortExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ByteExpr*>(&node))
-                return bindNode<ByteExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::BooleanExpr*>(&node))
-                return bindNode<BooleanExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::StringExpr*>(&node))
-                return bindNode<StringExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::NullExpr*>(&node))
-                return bindNode<NullExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ConversionExpr*>(&node))
-                return bindNode<ConversionExpr>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::UpdateValueExpr*>(&node))
-                return bindNode<UpdateValueExpr>(*syntax);
-            throw std::logic_error("AST expr reached SemanticBinder without lowering: " + std::string(typeid(node).name()));
+                if constexpr (std::is_same_v<T, ast::Annotation>) return bindNode<Annotation>(node);
+                if constexpr (std::is_same_v<T, ast::ArithmeticExpr>) return bindNode<ArithmeticExpr>(node);
+                if constexpr (std::is_same_v<T, ast::AssignExpr>) return bindNode<AssignExpr>(node);
+                if constexpr (std::is_same_v<T, ast::UpdateExpr>) return bindNode<UpdateExpr>(node);
+                if constexpr (std::is_same_v<T, ast::CompareExpr>) return bindNode<CompareExpr>(node);
+                if constexpr (std::is_same_v<T, ast::LogicalExpr>) return bindNode<LogicalExpr>(node);
+                if constexpr (std::is_same_v<T, ast::BitwiseExpr>) return bindNode<BitwiseExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ShiftExpr>) return bindNode<ShiftExpr>(node);
+                if constexpr (std::is_same_v<T, ast::UnaryExpr>) return bindNode<UnaryExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ConditionalExpr>) return bindNode<ConditionalExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ParenExpr>) return bindNode<ParenExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ThisExpr>) return bindNode<ThisExpr>(node);
+                if constexpr (std::is_same_v<T, ast::SuperExpr>) return bindNode<SuperExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ArrayAccessExpr>) return bindNode<ArrayAccessExpr>(node);
+                if constexpr (std::is_same_v<T, ast::CallExpr>) return bindNode<CallExpr>(node);
+                if constexpr (std::is_same_v<T, ast::NewExpr>) return bindNode<NewExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ArrayInitializerExpr>) return bindNode<ArrayInitializerExpr>(node);
+                if constexpr (std::is_same_v<T, ast::NewArrayExpr>) return bindNode<NewArrayExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ClassLiteralExpr>) return bindNode<ClassLiteralExpr>(node);
+                if constexpr (std::is_same_v<T, ast::CastExpr>) return bindNode<CastExpr>(node);
+                if constexpr (std::is_same_v<T, ast::InstanceOfExpr>) return bindNode<InstanceOfExpr>(node);
+                if constexpr (std::is_same_v<T, ast::SwitchExpr>) return bindNode<SwitchExpr>(node);
+                if constexpr (std::is_same_v<T, ast::IntExpr>) return bindNode<IntExpr>(node);
+                if constexpr (std::is_same_v<T, ast::LongExpr>) return bindNode<LongExpr>(node);
+                if constexpr (std::is_same_v<T, ast::FloatExpr>) return bindNode<FloatExpr>(node);
+                if constexpr (std::is_same_v<T, ast::DoubleExpr>) return bindNode<DoubleExpr>(node);
+                if constexpr (std::is_same_v<T, ast::CharExpr>) return bindNode<CharExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ShortExpr>) return bindNode<ShortExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ByteExpr>) return bindNode<ByteExpr>(node);
+                if constexpr (std::is_same_v<T, ast::BooleanExpr>) return bindNode<BooleanExpr>(node);
+                if constexpr (std::is_same_v<T, ast::StringExpr>) return bindNode<StringExpr>(node);
+                if constexpr (std::is_same_v<T, ast::NullExpr>) return bindNode<NullExpr>(node);
+                if constexpr (std::is_same_v<T, ast::ConversionExpr>) return bindNode<ConversionExpr>(node);
+                if constexpr (std::is_same_v<T, ast::UpdateValueExpr>) return bindNode<UpdateValueExpr>(node);
+                throw std::logic_error("AST expr reached SemanticBinder without lowering: " + std::string(typeid(node).name()));
+            });
         }
 
-        uptr<Statement> TreeBinder::bind(const ast::Statement& node)
+        uptr<Statement> TreeBinder::bind(const ast::Statement& syntax)
         {
-            if (const auto* syntax = dynamic_cast<const ast::BlockStatement*>(&node))
-                return bindNode<BlockStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::DeclStatement*>(&node))
-                return bindNode<DeclStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ExprStatement*>(&node))
-                return bindNode<ExprStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ConstructorCallStatement*>(&node))
-                return bindNode<ConstructorCallStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ReturnStatement*>(&node))
-                return bindNode<ReturnStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::IfStatement*>(&node))
-                return bindNode<IfStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::WhileStatement*>(&node))
-                return bindNode<WhileStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::DoWhileStatement*>(&node))
-                return bindNode<DoWhileStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ForStatement*>(&node))
-                return bindNode<ForStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::LabeledStatement*>(&node))
-                return bindNode<LabeledStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::BreakStatement*>(&node))
-                return bindNode<BreakStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ContinueStatement*>(&node))
-                return bindNode<ContinueStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::GotoStatement*>(&node))
-                return bindNode<GotoStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::EmptyStatement*>(&node))
-                return bindNode<EmptyStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::SynchronizedStatement*>(&node))
-                return bindNode<SynchronizedStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::TryStatement*>(&node))
-                return bindNode<TryStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::ThrowStatement*>(&node))
-                return bindNode<ThrowStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::SwitchStatement*>(&node))
-                return bindNode<SwitchStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::YieldStatement*>(&node))
-                return bindNode<YieldStatement>(*syntax);
-            if (const auto* syntax = dynamic_cast<const ast::InstanceInitStatement*>(&node))
-                return bindNode<InstanceInitStatement>(*syntax);
-            throw std::logic_error("AST statement reached SemanticBinder without lowering: " + std::string(typeid(node).name()));
+            return ast::visitStatement(syntax, [this]<class T>(const T& node) -> uptr<Statement>
+            {
+                if constexpr (std::is_same_v<T, ast::BlockStatement>) return bindNode<BlockStatement>(node);
+                if constexpr (std::is_same_v<T, ast::DeclStatement>) return bindNode<DeclStatement>(node);
+                if constexpr (std::is_same_v<T, ast::ExprStatement>) return bindNode<ExprStatement>(node);
+                if constexpr (std::is_same_v<T, ast::ConstructorCallStatement>) return bindNode<ConstructorCallStatement>(node);
+                if constexpr (std::is_same_v<T, ast::ReturnStatement>) return bindNode<ReturnStatement>(node);
+                if constexpr (std::is_same_v<T, ast::IfStatement>) return bindNode<IfStatement>(node);
+                if constexpr (std::is_same_v<T, ast::WhileStatement>) return bindNode<WhileStatement>(node);
+                if constexpr (std::is_same_v<T, ast::DoWhileStatement>) return bindNode<DoWhileStatement>(node);
+                if constexpr (std::is_same_v<T, ast::ForStatement>) return bindNode<ForStatement>(node);
+                if constexpr (std::is_same_v<T, ast::LabeledStatement>) return bindNode<LabeledStatement>(node);
+                if constexpr (std::is_same_v<T, ast::BreakStatement>) return bindNode<BreakStatement>(node);
+                if constexpr (std::is_same_v<T, ast::ContinueStatement>) return bindNode<ContinueStatement>(node);
+                if constexpr (std::is_same_v<T, ast::GotoStatement>) return bindNode<GotoStatement>(node);
+                if constexpr (std::is_same_v<T, ast::EmptyStatement>) return bindNode<EmptyStatement>(node);
+                if constexpr (std::is_same_v<T, ast::SynchronizedStatement>) return bindNode<SynchronizedStatement>(node);
+                if constexpr (std::is_same_v<T, ast::TryStatement>) return bindNode<TryStatement>(node);
+                if constexpr (std::is_same_v<T, ast::ThrowStatement>) return bindNode<ThrowStatement>(node);
+                if constexpr (std::is_same_v<T, ast::SwitchStatement>) return bindNode<SwitchStatement>(node);
+                if constexpr (std::is_same_v<T, ast::YieldStatement>) return bindNode<YieldStatement>(node);
+                if constexpr (std::is_same_v<T, ast::InstanceInitStatement>) return bindNode<InstanceInitStatement>(node);
+                throw std::logic_error("AST statement reached SemanticBinder without lowering: " + std::string(typeid(node).name()));
+            });
         }
 
         uptr<Decl> TreeBinder::bind(const ast::Decl& node)
@@ -936,7 +908,7 @@ namespace javac
 
         void TreeBinder::bindFields(GotoStatement& tree, const ast::GotoStatement& node)
         {
-            tree.destination = id(semantics.gotoTargets.at(&node).target);
+            tree.destination = statementId(semantics.gotoTargets.at(&node).target);
             tree.label = node.label;
         }
 
@@ -1262,12 +1234,12 @@ namespace javac
         }
     }
 
-    symbolic::SymbolicAST SemanticBinder::bind(const LoweringResult& lowered)
+    symbolic::SymbolicAST SemanticBinder::bind(LoweringResult&& lowered)
     {
         const auto& semantics = lowered.semanticResult;
-        symbolic::SymbolicAST result{
-            .types = semantics.types, .targetLevel = lowered.targetLevel
-        };
+        symbolic::SymbolicAST result{.targetLevel = lowered.targetLevel};
+        result.symbols.reserve(semantics.symbols.size());
+        result.scopes.reserve(semantics.scopes.size());
         for (const auto& [id, record] : semantics.symbols)
         {
             symbolic::Symbol symbol{.id = id, .name = record.name, .qualifiedName = qualifiedName(semantics, id),
@@ -1287,6 +1259,7 @@ namespace javac
                 scope.suppressesExceptions, scope.caughtExceptions, scope.thrownExceptions});
 
         std::unordered_map<const ast::CompilationUnit*, const semantic::SourceUnit*> units;
+        units.reserve(semantics.sourceUnits.size());
         for (const auto& [id, unit] : semantics.sourceUnits)
             units.emplace(unit.tree, &unit);
 
@@ -1294,6 +1267,7 @@ namespace javac
         for (const auto& [file, parsed] : lowered.parserResults)
             result.units.emplace(file, binder.bindUnit(parsed.compilationUnit, *units.at(&parsed.compilationUnit)));
         binder.linkInitializers();
+        result.types = smove(lowered.semanticResult.types);
         return result;
     }
 }

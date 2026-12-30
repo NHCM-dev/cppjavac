@@ -3,6 +3,7 @@
 
 #include <fstream>
 #include <map>
+#include <ranges>
 #include <span>
 #include <unordered_map>
 
@@ -35,6 +36,10 @@ namespace javac::semantic
     public:
         explicit RuntimeImage(const Path& path);
         [[nodiscard]] std::vector<ustr> moduleNames() const;
+        [[nodiscard]] auto classNames(const ustr& module) const
+        {
+            return std::views::keys(modules.at(module));
+        }
         opt<ByteArray> readClass(const ustr& module, const std::string& entry);
     };
 }

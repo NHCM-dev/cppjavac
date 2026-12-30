@@ -312,7 +312,7 @@ namespace javac
             logVerboseDuration("Finished lowering", loweringStart);
             const auto bindingStart = jcutils::getMSTime();
             logVerbose("Binding the lowered AST");
-            compileRtData->symbolicAST = SemanticBinder::bind(lowered);
+            compileRtData->symbolicAST = SemanticBinder::bind(smove(lowered));
             logVerboseDuration("Bound " + std::to_string(compileRtData->symbolicAST.units.size())
                 + " compilation unit(s)", bindingStart);
             return true;

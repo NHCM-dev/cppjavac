@@ -6,7 +6,7 @@
 #define CPPJAVAC_CLASSPATHREADER_H
 #include <functional>
 #include <map>
-#include <set>
+#include <unordered_map>
 
 #include "main/bytecode/defs/ClassFileDef.h"
 #include "main/core/DataDef.h"
@@ -45,13 +45,24 @@ namespace javac::semantic
         std::map<Path, ustr> imageModules;
         opt<Path> signatureArchive;
         std::map<Path, std::map<std::string, std::string, std::less<>>> platformSignatures;
-        std::map<std::pair<Path, ustr>, uptr<LocatedClassFile>> classFiles;
-        std::set<std::pair<Path, ustr>> missingClasses;
+        // Package views borrow the immutable entry names in runtimeImage or platformSignatures.
+        std::unordered_map<std::string_view, std::vector<std::size_t>> platformPackages;
+        std::vector<std::size_t> otherRoots;
+
+        struct ClassNameHash
+        {
+            using is_transparent = void;
+            std::size_t operator()(ustr_view name) const noexcept { return std::hash<ustr_view>{}(name); }
+        };
+        // A null entry is a cached miss. An empty path denotes an unrestricted search.
+        using ClassCache = std::unordered_map<ustr, uptr<LocatedClassFile>, ClassNameHash, std::equal_to<>>;
+        std::map<Path, ClassCache> classFiles;
 
         static opt<Path> runtimeArchive(const Path& home);
         static opt<Path> findRuntimeArchive();
         bool loadPlatformSignatures(const Path& archive);
         opt<ByteArray> readPlatformSignature(const Path& container, const std::string& name);
+        void indexClasspath(std::size_t index);
         void appendClasspath(const Path& path);
         opt<Path> addRuntimeModule(ustr_view name);
         opt<bc::ClassFile> readModule(const Path& archive);

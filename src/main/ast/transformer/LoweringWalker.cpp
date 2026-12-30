@@ -1,5 +1,7 @@
 #include "LoweringWalker.h"
 
+#include "main/ast/astdefs/ASTVisitor.h"
+
 namespace javac
 {
     void LoweringWalker::walk(ast::CompilationUnit& unit)
@@ -57,163 +59,171 @@ namespace javac
     {
         if (!expr)
             return;
-        if (auto* conversion = dynamic_cast<ast::ConversionExpr*>(expr.get()))
+        ast::visitExpr(*expr, [this]<class T>(T& node)
         {
-            expression(conversion->value);
-        } else if (auto* call = dynamic_cast<ast::CallExpr*>(expr.get()))
-        {
-            expression(call->callee);
-            arguments(*call, call->arguments);
-        } else if (auto* update = dynamic_cast<ast::UpdateExpr*>(expr.get()))
-        {
-            expression(update->target);
-            expression(update->value);
-        } else if (auto* paren = dynamic_cast<ast::ParenExpr*>(expr.get()))
-        {
-            expression(paren->expression);
-        } else if (auto* binary = dynamic_cast<ast::BinaryExpr*>(expr.get()))
-        {
-            expression(binary->left);
-            expression(binary->right);
-        } else if (auto* member = dynamic_cast<ast::MemberAccessExpr*>(expr.get()))
-        {
-            expression(member->receiver);
-        } else if (auto* access = dynamic_cast<ast::ArrayAccessExpr*>(expr.get()))
-        {
-            expression(access->arrayExpr);
-            arrayIndex(access->indexExpr);
-        } else if (auto* conditional = dynamic_cast<ast::ConditionalExpr*>(expr.get()))
-        {
-            condition(conditional->condition);
-            expression(conditional->whenTrue);
-            expression(conditional->whenFalse);
-        } else if (auto* creation = dynamic_cast<ast::NewExpr*>(expr.get()))
-        {
-            expression(creation->qualifier);
-            arguments(*creation, creation->arguments);
-            if (creation->members)
-                for (auto& member : *creation->members)
-                    declaration(*member);
-        } else if (auto* array = dynamic_cast<ast::NewArrayExpr*>(expr.get()))
-        {
-            for (auto& dimension : array->dimensions)
-                if (dimension.sizeExpr)
-                    arrayIndex(dimension.sizeExpr);
-            if (array->initializer)
-                for (auto& element : array->initializer->elements)
+            if constexpr (std::is_same_v<ast::ConversionExpr, T>)
+            {
+                expression(node.value);
+            } else if constexpr (std::is_same_v<ast::CallExpr, T>)
+            {
+                expression(node.callee);
+                arguments(node, node.arguments);
+            } else if constexpr (std::is_same_v<ast::UpdateExpr, T>)
+            {
+                expression(node.target);
+                expression(node.value);
+            } else if constexpr (std::is_same_v<ast::ParenExpr, T>)
+            {
+                expression(node.expression);
+            } else if constexpr (std::is_base_of_v<ast::BinaryExpr, T>)
+            {
+                expression(node.left);
+                expression(node.right);
+            } else if constexpr (std::is_same_v<ast::MemberAccessExpr, T>)
+            {
+                expression(node.receiver);
+            } else if constexpr (std::is_same_v<ast::ArrayAccessExpr, T>)
+            {
+                expression(node.arrayExpr);
+                arrayIndex(node.indexExpr);
+            } else if constexpr (std::is_same_v<ast::ConditionalExpr, T>)
+            {
+                condition(node.condition);
+                expression(node.whenTrue);
+                expression(node.whenFalse);
+            } else if constexpr (std::is_same_v<ast::NewExpr, T>)
+            {
+                expression(node.qualifier);
+                arguments(node, node.arguments);
+                if (node.members)
+                    for (auto& member : *node.members)
+                        declaration(*member);
+            } else if constexpr (std::is_same_v<ast::NewArrayExpr, T>)
+            {
+                for (auto& dimension : node.dimensions)
+                    if (dimension.sizeExpr)
+                        arrayIndex(dimension.sizeExpr);
+                if (node.initializer)
+                    for (auto& element : node.initializer->elements)
+                        expression(element);
+            } else if constexpr (std::is_same_v<ast::ArrayInitializerExpr, T>)
+            {
+                for (auto& element : node.elements)
                     expression(element);
-        } else if (auto* initializer = dynamic_cast<ast::ArrayInitializerExpr*>(expr.get()))
-        {
-            for (auto& element : initializer->elements)
-                expression(element);
-        } else if (auto* cast = dynamic_cast<ast::CastExpr*>(expr.get()))
-        {
-            expression(cast->value);
-        } else if (auto* instanceOf = dynamic_cast<ast::InstanceOfExpr*>(expr.get()))
-        {
-            expression(instanceOf->value);
-        } else if (auto* unary = dynamic_cast<ast::UnaryExpr*>(expr.get()))
-        {
-            expression(unary->operand);
-        } else if (auto* inc = dynamic_cast<ast::IncDecExpr*>(expr.get()))
-        {
-            expression(inc->operand);
-        } else if (auto* lambda = dynamic_cast<ast::LambdaExpr*>(expr.get()))
-        {
-            parameters(lambda->parameters);
-            expression(lambda->exprBody);
-            statement(lambda->blockBody.get());
-        } else if (auto* ref = dynamic_cast<ast::MethodRefExpr*>(expr.get()))
-        {
-            expression(ref->exprQualifier);
-        } else if (auto* selection = dynamic_cast<ast::SwitchExpr*>(expr.get()))
-        {
-            expression(selection->selectorExpr);
-            switchCases(selection->cases);
-        }
+            } else if constexpr (std::is_same_v<ast::CastExpr, T>)
+            {
+                expression(node.value);
+            } else if constexpr (std::is_same_v<ast::InstanceOfExpr, T>)
+            {
+                expression(node.value);
+            } else if constexpr (std::is_same_v<ast::UnaryExpr, T>)
+            {
+                expression(node.operand);
+            } else if constexpr (std::is_same_v<ast::IncDecExpr, T>)
+            {
+                expression(node.operand);
+            } else if constexpr (std::is_same_v<ast::LambdaExpr, T>)
+            {
+                parameters(node.parameters);
+                expression(node.exprBody);
+                statement(node.blockBody.get());
+            } else if constexpr (std::is_same_v<ast::MethodRefExpr, T>)
+            {
+                expression(node.exprQualifier);
+            } else if constexpr (std::is_same_v<ast::SwitchExpr, T>)
+            {
+                expression(node.selectorExpr);
+                switchCases(node.cases);
+            }
+        });
     }
 
     void LoweringWalker::statement(ast::Statement* node)
     {
-        if (auto* block = dynamic_cast<ast::BlockStatement*>(node))
+        if (!node)
+            return;
+        ast::visitStatement(*node, [this]<class T>(T& node)
         {
-            for (auto& child : block->statements)
-                rewriteStatement(child);
-        } else if (auto* decl = dynamic_cast<ast::DeclStatement*>(node))
-        {
-            declaration(*decl->declaration);
-        } else if (auto* expr = dynamic_cast<ast::ExprStatement*>(node))
-        {
-            expression(expr->expression);
-        } else if (auto* call = dynamic_cast<ast::ConstructorCallStatement*>(node))
-        {
-            expression(call->qualifier);
-            arguments(*call, call->arguments);
-        } else if (auto* ret = dynamic_cast<ast::ReturnStatement*>(node))
-        {
-            expression(ret->value);
-        } else if (auto* yield = dynamic_cast<ast::YieldStatement*>(node))
-        {
-            expression(yield->value);
-        } else if (auto* branch = dynamic_cast<ast::IfStatement*>(node))
-        {
-            condition(branch->condition);
-            rewriteStatement(branch->thenBranch);
-            rewriteStatement(branch->elseBranch);
-        } else if (auto* loop = dynamic_cast<ast::WhileStatement*>(node))
-        {
-            condition(loop->condition);
-            rewriteStatement(loop->body);
-        } else if (auto* loop = dynamic_cast<ast::DoWhileStatement*>(node))
-        {
-            rewriteStatement(loop->body);
-            condition(loop->condition);
-        } else if (auto* loop = dynamic_cast<ast::ForStatement*>(node))
-        {
-            if (loop->initializerDecl)
-                declaration(*loop->initializerDecl);
-            for (auto& expr : loop->initializerExprs)
-                expression(expr);
-            if (loop->condition)
-                condition(loop->condition);
-            for (auto& expr : loop->updateExprs)
-                expression(expr);
-            rewriteStatement(loop->body);
-        } else if (auto* loop = dynamic_cast<ast::EnhancedForStatement*>(node))
-        {
-            expression(loop->iterableExpr);
-            rewriteStatement(loop->body);
-        } else if (auto* labeled = dynamic_cast<ast::LabeledStatement*>(node))
-        {
-            rewriteStatement(labeled->statement);
-        } else if (auto* selection = dynamic_cast<ast::SwitchStatement*>(node))
-        {
-            expression(selection->selectorExpr);
-            switchCases(selection->cases);
-        } else if (auto* guarded = dynamic_cast<ast::TryStatement*>(node))
-        {
-            for (auto& resource : guarded->resources)
+            if constexpr (std::is_same_v<ast::BlockStatement, T>)
             {
-                if (resource.resourceDecl)
-                    declaration(*resource.resourceDecl);
-                expression(resource.referenceExpr);
+                for (auto& child : node.statements)
+                    rewriteStatement(child);
+            } else if constexpr (std::is_same_v<ast::DeclStatement, T>)
+            {
+                declaration(*node.declaration);
+            } else if constexpr (std::is_same_v<ast::ExprStatement, T>)
+            {
+                expression(node.expression);
+            } else if constexpr (std::is_same_v<ast::ConstructorCallStatement, T>)
+            {
+                expression(node.qualifier);
+                arguments(node, node.arguments);
+            } else if constexpr (std::is_same_v<ast::ReturnStatement, T>)
+            {
+                expression(node.value);
+            } else if constexpr (std::is_same_v<ast::YieldStatement, T>)
+            {
+                expression(node.value);
+            } else if constexpr (std::is_same_v<ast::IfStatement, T>)
+            {
+                condition(node.condition);
+                rewriteStatement(node.thenBranch);
+                rewriteStatement(node.elseBranch);
+            } else if constexpr (std::is_same_v<ast::WhileStatement, T>)
+            {
+                condition(node.condition);
+                rewriteStatement(node.body);
+            } else if constexpr (std::is_same_v<ast::DoWhileStatement, T>)
+            {
+                rewriteStatement(node.body);
+                condition(node.condition);
+            } else if constexpr (std::is_same_v<ast::ForStatement, T>)
+            {
+                if (node.initializerDecl)
+                    declaration(*node.initializerDecl);
+                for (auto& expr : node.initializerExprs)
+                    expression(expr);
+                if (node.condition)
+                    condition(node.condition);
+                for (auto& expr : node.updateExprs)
+                    expression(expr);
+                rewriteStatement(node.body);
+            } else if constexpr (std::is_same_v<ast::EnhancedForStatement, T>)
+            {
+                expression(node.iterableExpr);
+                rewriteStatement(node.body);
+            } else if constexpr (std::is_same_v<ast::LabeledStatement, T>)
+            {
+                rewriteStatement(node.statement);
+            } else if constexpr (std::is_same_v<ast::SwitchStatement, T>)
+            {
+                expression(node.selectorExpr);
+                switchCases(node.cases);
+            } else if constexpr (std::is_same_v<ast::TryStatement, T>)
+            {
+                for (auto& resource : node.resources)
+                {
+                    if (resource.resourceDecl)
+                        declaration(*resource.resourceDecl);
+                    expression(resource.referenceExpr);
+                }
+                statement(node.tryBlock.get());
+                for (auto& handler : node.catches)
+                    statement(handler.body.get());
+                statement(node.finallyBlock.get());
+            } else if constexpr (std::is_same_v<ast::ThrowStatement, T>)
+            {
+                expression(node.value);
+            } else if constexpr (std::is_same_v<ast::SynchronizedStatement, T>)
+            {
+                expression(node.monitorExpr);
+                statement(node.body.get());
+            } else if constexpr (std::is_same_v<ast::AssertStatement, T>)
+            {
+                condition(node.condition);
+                expression(node.message);
             }
-            statement(guarded->tryBlock.get());
-            for (auto& handler : guarded->catches)
-                statement(handler.body.get());
-            statement(guarded->finallyBlock.get());
-        } else if (auto* thrown = dynamic_cast<ast::ThrowStatement*>(node))
-        {
-            expression(thrown->value);
-        } else if (auto* sync = dynamic_cast<ast::SynchronizedStatement*>(node))
-        {
-            expression(sync->monitorExpr);
-            statement(sync->body.get());
-        } else if (auto* check = dynamic_cast<ast::AssertStatement*>(node))
-        {
-            condition(check->condition);
-            expression(check->message);
-        }
+        });
     }
 
     void LoweringWalker::declaration(ast::Decl& node)

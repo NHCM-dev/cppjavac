@@ -9,7 +9,7 @@ namespace javac
     class SemanticBinder
     {
     public:
-        [[nodiscard]] static symbolic::SymbolicAST bind(const LoweringResult& lowered);
+        [[nodiscard]] static symbolic::SymbolicAST bind(LoweringResult&& lowered);
     };
 }
 

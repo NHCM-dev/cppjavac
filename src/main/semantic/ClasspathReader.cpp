@@ -12,7 +12,9 @@
 #include <charconv>
 #include <stdexcept>
 #include <set>
+#include <ranges>
 #include <regex>
+#include <span>
 #include <cstdlib>
 
 #include "main/bytecode/ClassFileReader.h"
@@ -222,6 +224,9 @@ namespace javac::semantic
             if (const auto& platform = signatureArchive ? signatureArchive : runtime)
                 this->logVerbose("JDK platform \"" + displayPath(*platform) + "\"");
         }
+        for (std::size_t i = 0; i < this->classpaths.size(); ++i)
+            indexClasspath(i);
+
         const auto discover = [&](const Path& candidate)
         {
             if (const opt<bc::ClassFile> file = readModule(candidate))
@@ -380,12 +385,45 @@ namespace javac::semantic
         return archive;
     }
 
+    static std::string_view packagePath(std::string_view entry)
+    {
+        const auto slash = entry.rfind('/');
+        return slash == std::string_view::npos ? std::string_view{} : entry.substr(0, slash);
+    }
+
+    void ClasspathReader::indexClasspath(std::size_t index)
+    {
+        const auto addPackage = [&](std::string_view entry)
+        {
+            auto& roots = platformPackages[packagePath(entry)];
+            if (roots.empty() || roots.back() != index)
+                roots.push_back(index);
+        };
+        const Path& path = classpaths[index];
+        if (const auto image = imageModules.find(path); image != imageModules.end())
+        {
+            for (const auto& entry : runtimeImage->classNames(image->second))
+                addPackage(entry);
+        }
+        else if (const auto platform = platformSignatures.find(path); platform != platformSignatures.end())
+        {
+            for (const auto& entry : std::views::keys(platform->second))
+                addPackage(entry);
+        }
+        else
+            otherRoots.push_back(index);
+    }
+
     void ClasspathReader::appendClasspath(const Path& path)
     {
         if (!jcutils::contains(classpaths, path))
         {
             classpaths.push_back(path);
-            missingClasses.clear();
+            indexClasspath(classpaths.size() - 1);
+            // Only unqualified lookups and those restricted to the new root can change.
+            for (auto& [root, cache] : classFiles)
+                if (root.empty() || root == path)
+                    std::erase_if(cache, [](const auto& entry) { return !entry.second; });
         }
     }
 
@@ -523,24 +561,21 @@ namespace javac::semantic
         const auto addClass = [&](ustr_view name)
         {
             constexpr ustr_view prefix = u"META-INF/versions/";
-            if (name.starts_with(prefix) && release >= 9)
+            if (name.starts_with(prefix))
             {
-                if (isMultiRelease(archive))
-                {
-                    name.remove_prefix(prefix.size());
-                    const std::size_t delimiter = name.find(u'/');
-                    const std::string version(name.begin(), name.end());
-                    unsigned level = 0;
-                    if (delimiter != ustr_view::npos && !name.empty() && name.front() != u'0')
-                    {
-                        const char* end = version.data() + delimiter;
-                        const auto parsed = std::from_chars(version.data(), end, level);
-                        if (parsed.ptr == end && parsed.ec == std::errc{} && level >= 9 && level <= release)
-                        {
-                            name.remove_prefix(delimiter + 1);
-                        }
-                    }
-                }
+                if (release < 9 || !isMultiRelease(archive))
+                    return;
+                name.remove_prefix(prefix.size());
+                const auto delimiter = name.find(u'/');
+                if (delimiter == ustr_view::npos || delimiter == 0 || name.front() == u'0')
+                    return;
+                const auto version = EncodingTool::utf16ToUtf8(name.substr(0, delimiter));
+                const char* end = version.data() + version.size();
+                unsigned level = 0;
+                const auto parsed = std::from_chars(version.data(), end, level);
+                if (parsed.ptr != end || parsed.ec != std::errc{} || level < 9 || level > release)
+                    return;
+                name.remove_prefix(delimiter + 1);
             }
             const std::size_t slash = name.rfind(u'/');
             if (slash != ustr_view::npos && name.ends_with(u".class") && !name.starts_with(u"META-INF/"))
@@ -580,24 +615,16 @@ namespace javac::semantic
 
     const LocatedClassFile* ClasspathReader::readClass(ustr_view internalName, const Path& preferred)
     {
-        auto key = std::pair{preferred, ustr(internalName)};
-        const auto entry = classFiles.find(key);
-        if (const auto* cached = entry == classFiles.end() ? nullptr : entry->second.get())
-        {
-            return cached;
-        }
+        auto& cache = classFiles[preferred];
+        if (const auto entry = cache.find(internalName); entry != cache.end())
+            return entry->second.get();
         if (!preferred.empty())
         {
             // Member loading asks for the same class again with its known origin.
-            const auto unqualified = classFiles.find({Path{}, key.second});
-            if (unqualified != classFiles.end() && unqualified->second->container == preferred)
-            {
-                return unqualified->second.get();
-            }
-        }
-        if (missingClasses.contains(key))
-        {
-            return nullptr;
+            const auto& unqualified = classFiles[Path{}];
+            if (const auto entry = unqualified.find(internalName); entry != unqualified.end() && entry->second
+                && entry->second->container == preferred)
+                return entry->second.get();
         }
 
         if (!isValidJvmInternalClassName(internalName)
@@ -607,9 +634,7 @@ namespace javac::semantic
             return nullptr;
         }
 
-        const Path relativePath(fs::path(ustr(internalName) + u".class"));
-        const auto utf8Name = relativePath.generic_u8string();
-        const std::string entryName(utf8Name.begin(), utf8Name.end());
+        const std::string entryName = EncodingTool::utf16ToUtf8(internalName) + ".class";
         const auto startedAt = logVerbose ? jcutils::getMSTime() : 0;
 
         const auto read = [&](const Path& path, const Path& container, const auto& input,
@@ -624,7 +649,7 @@ namespace javac::semantic
                     logVerbose("Loaded class " + entryName + " from \"" + displayPath(path) + "\""
                         + jcutils::verboseDurationSuffix(jcutils::getMSTime() - startedAt));
                 auto located = makeUniq<LocatedClassFile>(path, smove(file), container, smove(archiveEntry));
-                return classFiles.try_emplace(key, smove(located)).first->second.get();
+                return cache.try_emplace(ustr(internalName), smove(located)).first->second.get();
             } catch (const bc::bytecode_exception& error)
             {
                 throw std::runtime_error(path.string() + ": " + entryName + ", byte " + std::to_string(error.offset)
@@ -632,8 +657,17 @@ namespace javac::semantic
             }
         };
 
-        for (const auto& path : classpaths)
+        // Merge the candidate platform modules with ordinary roots in classpath order.
+        std::span<const std::size_t> platformRoots;
+        if (const auto found = platformPackages.find(packagePath(entryName)); found != platformPackages.end())
+            platformRoots = found->second;
+        std::span<const std::size_t> ordinaryRoots = otherRoots;
+        while (!platformRoots.empty() || !ordinaryRoots.empty())
         {
+            auto& roots = ordinaryRoots.empty() || (!platformRoots.empty() && platformRoots.front() < ordinaryRoots.front())
+                ? platformRoots : ordinaryRoots;
+            const auto& path = classpaths[roots.front()];
+            roots = roots.subspan(1);
             if (!preferred.empty() && path != preferred)
             {
                 continue;
@@ -659,7 +693,7 @@ namespace javac::semantic
             const auto archive = archives.find(path);
             if (archive == archives.end() && fs::is_directory(path.fsPath()))
             {
-                const Path candidate = path / relativePath;
+                const Path candidate = path / Path(fs::path(ustr(internalName) + u".class"));
                 if (fs::is_regular_file(candidate.fsPath()))
                 {
                     return read(candidate, path, candidate);
@@ -678,7 +712,7 @@ namespace javac::semantic
                 }
             }
         }
-        missingClasses.insert(smove(key));
+        cache.try_emplace(ustr(internalName), nullptr);
         return nullptr;
     }
 } // javac
