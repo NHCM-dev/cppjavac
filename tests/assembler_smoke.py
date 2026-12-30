@@ -9,6 +9,7 @@ import tempfile
 
 
 CASES = {
+    "private_static_outer_field": "hidden = n; return Reader.read();",
     "assign_int": "int x = 1; x = n; return x;",
     "assign_long": "long x = 1; x = n; return x;",
     "assign_reference": 'String x = ""; x = "ok"; return x;',
@@ -154,6 +155,8 @@ def source_text():
     calls = "\n".join(f'            System.out.println("{name}=" + {name}(n));' for name in CASES)
     return f"""class AssemblerCases {{
     static int counter;
+    private static long hidden;
+    static class Reader {{ static long read() {{ return hidden; }} }}
     static class Box {{ long value = 1; }}
     enum Kind {{ A, B }}
     static class Pair {{

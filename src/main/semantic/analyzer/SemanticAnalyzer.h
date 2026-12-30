@@ -430,7 +430,7 @@ namespace javac::semantic
 
 
         SymbolId resolveName(const ast::NameExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
-            bool reportErrors = false, bool assignmentTarget = false);
+            bool reportErrors = false, bool assignmentTarget = false, TypeId* fieldType = nullptr);
         bool isIllegalForwardReference(const ast::NameExpr& input, SymbolId field, SourceUnitId sourceUnitId,
             ScopeId scopeId);
         SymbolId resolveMember(const ast::MemberAccessExpr& input, SourceUnitId sourceUnitId, ScopeId scopeId,
@@ -514,6 +514,7 @@ namespace javac::semantic
             InvocationProbe* probe = nullptr, TypeId expectedReturn = TypeId::Invalid, bool inferReceiver = false);
         bool hidesMethod(SymbolId method, SymbolId inherited);
         std::unordered_map<SymbolId, TypeId> inheritedMethodBindings(SymbolId method, SymbolId inherited, SymbolId context = SymbolId::Invalid);
+        TypeId eraseType(TypeId type);
         bool sameInvocationType(TypeId left, TypeId right);
         bool canInvokeWith(TypeId argument, TypeId parameter, bool loose);
         TypeId commonReferenceType(TypeId left, TypeId right);

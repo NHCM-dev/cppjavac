@@ -9,6 +9,41 @@
 
 namespace javac::semantic
 {
+    TypeId SemanticAnalyzer::eraseType(TypeId type)
+    {
+        std::unordered_set<TypeId> visited;
+        while (type != TypeId::Invalid && visited.insert(type).second)
+        {
+            const auto& record = queryType(type);
+            if (const auto* declared = std::get_if<DeclaredType>(&record))
+            {
+                if (declared->arguments.empty() && declared->enclosingType == TypeId::Invalid)
+                    return type;
+                return addType(DeclaredType{.declaration = declared->declaration,
+                    .isRaw = !queryAsTypeSymbol(declared->declaration).typeParameters.empty()});
+            }
+            if (const auto* array = std::get_if<ArrayType>(&record))
+                return addType(ArrayType{.component = eraseType(array->component)});
+            if (const auto* variable = std::get_if<TypeVariable>(&record))
+            {
+                const auto& bounds = queryAsTypeParameterSymbol(variable->declaration).upperBounds;
+                if (bounds.empty())
+                {
+                    const auto object = resolveTypeSymbol(JAVA_LANG_OBJECT, SourceUnitId::Invalid);
+                    return object == SymbolId::Invalid ? TypeId::Invalid : addType(DeclaredType{.declaration = object});
+                }
+                type = bounds.front();
+            }
+            else if (const auto* capture = std::get_if<CapturedType>(&record))
+                type = capture->upperBound;
+            else if (const auto* intersection = std::get_if<IntersectionType>(&record); intersection && !intersection->bounds.empty())
+                type = intersection->bounds.front();
+            else
+                return type;
+        }
+        return TypeId::Invalid;
+    }
+
     bool SemanticAnalyzer::sameInvocationType(TypeId left, TypeId right)
     {
         if (left == TypeId::Invalid || right == TypeId::Invalid)
@@ -661,20 +696,7 @@ namespace javac::semantic
             {
                 for (SymbolId variable : variables)
                 {
-                    const auto& bounds = queryAsTypeParameterSymbol(variable).upperBounds;
-                    TypeId erased = bounds.empty() ? TypeId::Invalid : bounds.front();
-                    if (erased != TypeId::Invalid)
-                    {
-                        if (const auto* bound = std::get_if<DeclaredType>(&queryType(erased));
-                            bound && !bound->arguments.empty())
-                        {
-                            erased = addType(DeclaredType{.declaration = bound->declaration, .isRaw = true});
-                        }
-                    } else if (const SymbolId object = resolveTypeSymbol(JAVA_LANG_OBJECT, SourceUnitId::Invalid);
-                        object != SymbolId::Invalid)
-                    {
-                        erased = addType(DeclaredType{.declaration = object});
-                    }
+                    const auto erased = eraseType(addType(TypeVariable{.declaration = variable}));
                     if (erased != TypeId::Invalid)
                         result.try_emplace(variable, erased);
                 }
@@ -737,14 +759,7 @@ namespace javac::semantic
             {
                 if (parent == TypeId::Invalid)
                     return TypeId::Invalid;
-                if (declared->isRaw)
-                {
-                    if (const auto* generic = std::get_if<DeclaredType>(&queryType(parent)))
-                    {
-                        parent = addType(DeclaredType{.declaration = generic->declaration, .isRaw = true});
-                    }
-                }
-                return self(self, substituteType(parent, bindings));
+                return self(self, declared->isRaw ? eraseType(parent) : substituteType(parent, bindings));
             };
             if (const TypeId base = follow(type.superclass); base != TypeId::Invalid)
                 return base;
@@ -1114,8 +1129,15 @@ namespace javac::semantic
                 }
             }
 
-            std::unordered_map<SymbolId, TypeId> bindings = receiverBindings(
-                projectReceiver(receiver, symbol.owner, captureSite));
+            const TypeId projected = projectReceiver(receiver, symbol.owner, captureSite);
+            auto bindings = receiverBindings(projected);
+            // For raw receivers erase the whole instance member signature, not individual arguments (JLS 4.8).
+            const bool rawMember = projected != TypeId::Invalid && std::get<DeclaredType>(queryType(projected)).isRaw
+                && !jcutils::contains(symbol.modifiers, FlagType::Static);
+            const auto memberType = [&](TypeId type)
+            {
+                return rawMember ? eraseType(type) : substituteType(type, bindings);
+            };
 
             for (std::size_t i = 0; i < explicitTypes.size(); ++i)
             {
@@ -1345,13 +1367,13 @@ namespace javac::semantic
 
             for (TypeId& parameter : parameters)
             {
-                parameter = substituteType(parameter, bindings);
+                parameter = memberType(parameter);
             }
 
             const std::vector<TypeId> openParameters = effective;
             for (TypeId& parameter : effective)
             {
-                parameter = substituteType(parameter, bindings);
+                parameter = memberType(parameter);
             }
             bool compatible = true;
             std::vector<bool> projectedArguments(effective.size());
@@ -1392,11 +1414,20 @@ namespace javac::semantic
                 }
                 else
                 {
-                    returnType = substituteType(method->returnType, bindings);
+                    returnType = memberType(method->returnType);
+                    if (receiver != TypeId::Invalid && symbol.name == u"getClass" && parameters.empty()
+                        && queryAsTypeSymbol(symbol.owner).canonicalName == JAVA_LANG_OBJECT
+                        && returnType != TypeId::Invalid && isType(returnType, JAVA_LANG_CLASS))
+                    {
+                        auto resultClass = std::get<DeclaredType>(queryType(returnType));
+                        resultClass.arguments = {addType(WildcardType{.kind = WildcardKind::Extends,
+                            .bound = eraseType(receiver)})};
+                        returnType = addType(smove(resultClass));
+                    }
                     thrownTypes = method->thrownTypes;
                     for (TypeId& type : thrownTypes)
                     {
-                        type = substituteType(type, bindings);
+                        type = memberType(type);
                     }
                 }
                 return ApplicableMethod{
@@ -1466,6 +1497,29 @@ namespace javac::semantic
                 {
                     mostSpecific.push_back(candidate.symbol);
                     match = &candidate;
+                }
+            }
+            // Override-equivalent abstract methods inherited through unrelated interfaces (JLS 15.12.2.5).
+            if (mostSpecific.size() > 1 && receiver != TypeId::Invalid)
+            {
+                const auto* declared = std::get_if<DeclaredType>(&queryType(receiver));
+                const auto context = declared ? declared->declaration : SymbolId::Invalid;
+                for (const auto& candidate : applicable)
+                {
+                    if (!jcutils::contains(mostSpecific, candidate.symbol))
+                        continue;
+                    if (std::ranges::all_of(applicable, [&](const ApplicableMethod& other)
+                    {
+                        return !jcutils::contains(mostSpecific, other.symbol)
+                            || (jcutils::contains(querySymbol(other.symbol).modifiers, FlagType::Abstract)
+                                && isSubsignature(candidate.symbol, other.symbol, context)
+                                && canInvokeWith(candidate.returnType, other.returnType, false));
+                    }))
+                    {
+                        match = &candidate;
+                        mostSpecific = {candidate.symbol};
+                        break;
+                    }
                 }
             }
             if (mostSpecific.size() != 1)

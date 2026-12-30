@@ -235,6 +235,16 @@ namespace javac::semantic
     // The input AST nodes must stay alive at stable addresses while this result is in use.
     struct SemanticResult
     {
+        // Shared by all lowering passes and compilation units. Initialized once after analysis.
+        struct LoweringIndex
+        {
+            uint32_t lastType = 0, lastSymbol = 0, lastScope = 0;
+            std::unordered_map<PrimitiveType, TypeId> primitives;
+            std::unordered_map<SpecialType, TypeId> specials;
+            std::unordered_map<SymbolId, TypeId> declared;
+            std::unordered_map<TypeId, TypeId> arrays;
+        } lowering;
+
         SymbolTable symbols;
         TypeTable types;
         ScopeTable scopes;

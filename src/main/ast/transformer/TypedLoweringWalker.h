@@ -13,10 +13,6 @@ namespace javac
 {
     class TypedLoweringWalker : public LoweringWalker
     {
-        uint32_t lastTypeId = 0;
-        uint32_t lastScopeId = 0;
-        uint32_t lastSymbolId = 0;
-
     protected:
         using TypeId = semantic::TypeId;
         semantic::SemanticResult& semantics;
@@ -48,32 +44,23 @@ namespace javac
     template<class Record>
     semantic::TypeId TypedLoweringWalker::internType(Record record)
     {
-        for (const auto& [id, type] : semantics.types)
+        auto& index = semantics.lowering;
+        TypeId& id = [&]() -> TypeId&
         {
-            if (const auto* existing = std::get_if<Record>(&type))
-            {
-                if constexpr (std::is_same_v<Record, PrimitiveType>)
-                {
-                    if (*existing == record)
-                        return id;
-                } else if constexpr (std::is_same_v<Record, semantic::SpecialType>)
-                {
-                    if (*existing == record)
-                        return id;
-                } else if constexpr (std::is_same_v<Record, semantic::ArrayType>)
-                {
-                    if (existing->component == record.component)
-                        return id;
-                } else if (existing->declaration == record.declaration && existing->arguments.empty()
-                    && existing->enclosingType == TypeId::Invalid && !existing->isRaw)
-                {
-                    return id;
-                }
-            }
-        }
-        if (lastTypeId == std::numeric_limits<uint32_t>::max())
+            if constexpr (std::is_same_v<Record, PrimitiveType>)
+                return index.primitives[record];
+            else if constexpr (std::is_same_v<Record, semantic::SpecialType>)
+                return index.specials[record];
+            else if constexpr (std::is_same_v<Record, semantic::ArrayType>)
+                return index.arrays[record.component];
+            else
+                return index.declared[record.declaration];
+        }();
+        if (id != TypeId::Invalid)
+            return id;
+        if (index.lastType == std::numeric_limits<uint32_t>::max())
             throw std::length_error("No semantic type IDs available for conversion");
-        const TypeId id{++lastTypeId};
+        id = TypeId{++index.lastType};
         semantics.types.emplace(id, record);
         return id;
     }

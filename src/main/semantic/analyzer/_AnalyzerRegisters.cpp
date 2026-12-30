@@ -42,6 +42,13 @@ namespace javac::semantic
         const SymbolId typeSymbolId = addTypeDeclaration(names, *typeDecl, unitId, owner, ownerType.memberScope,
                                                          smove(type));
 
+        if (ownerType.kind == TypeDeclarationKind::Interface || ownerType.kind == TypeDeclarationKind::Annotation)
+        {
+            auto& modifiers = querySymbol(typeSymbolId).modifiers;
+            for (const auto flag : {FlagType::Public, FlagType::Static})
+                if (!jcutils::contains(modifiers, flag))
+                    modifiers.push_back(flag);
+        }
         registerMemberTypes(typeDecl->members, unitId, typeSymbolId);
     }
 

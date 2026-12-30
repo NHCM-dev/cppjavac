@@ -15,19 +15,25 @@
 namespace javac
 {
     template<class Table>
-    static typename Table::key_type nextId(const Table& table)
+    static typename Table::key_type nextId(const Table&, uint32_t& maximum)
     {
         using Id = typename Table::key_type;
-        uint32_t maximum = 0;
-        for (const auto& entry : table)
-        {
-            maximum = std::max(maximum, static_cast<uint32_t>(entry.first));
-        }
         if (maximum == std::numeric_limits<uint32_t>::max())
         {
             throw std::length_error("No semantic IDs available for a default constructor");
         }
-        return static_cast<Id>(maximum + 1);
+        return static_cast<Id>(++maximum);
+    }
+
+    static semantic::TypeId voidType(semantic::SemanticResult& semantics)
+    {
+        auto& id = semantics.lowering.specials[semantic::SpecialType::Void];
+        if (id == semantic::TypeId::Invalid)
+        {
+            id = nextId(semantics.types, semantics.lowering.lastType);
+            semantics.types.emplace(id, semantic::SpecialType::Void);
+        }
+        return id;
     }
 
     ASTTransformer::ASTTransformer(
@@ -37,7 +43,25 @@ namespace javac
     : parserResults(smove(parserResults)), semantics(smove(semanticResult)), targetLevel(targetLevel),
       optimizations(smove(optimizations))
     {
-
+        // Per-file walkers must not rescan the entire program for each synthetic type or ID.
+        auto& index = semantics.lowering;
+        for (const auto& [id, symbol] : semantics.symbols)
+            index.lastSymbol = std::max(index.lastSymbol, static_cast<uint32_t>(id));
+        for (const auto& [id, scope] : semantics.scopes)
+            index.lastScope = std::max(index.lastScope, static_cast<uint32_t>(id));
+        for (const auto& [id, type] : semantics.types)
+        {
+            index.lastType = std::max(index.lastType, static_cast<uint32_t>(id));
+            if (const auto* primitive = std::get_if<PrimitiveType>(&type))
+                index.primitives.try_emplace(*primitive, id);
+            else if (const auto* special = std::get_if<semantic::SpecialType>(&type))
+                index.specials.try_emplace(*special, id);
+            else if (const auto* array = std::get_if<semantic::ArrayType>(&type))
+                index.arrays.try_emplace(array->component, id);
+            else if (const auto* declared = std::get_if<semantic::DeclaredType>(&type);
+                declared && declared->arguments.empty() && declared->enclosingType == semantic::TypeId::Invalid && !declared->isRaw)
+                index.declared.try_emplace(declared->declaration, id);
+        }
     }
 
     void ASTTransformer::insertImplicitConstructor(ast::ParserResult& parserResult)
@@ -70,6 +94,11 @@ namespace javac
                 }
                 if (const auto owner = semantics.findDeclarationId(*classDecl))
                 {
+                    if (visibility.empty() && jcutils::contains(semantics.requireSymbol(*owner).modifiers, FlagType::Public))
+                    {
+                        constructor->modifiers.emplace_back().flagType = FlagType::Public;
+                        visibility.push_back(FlagType::Public);
+                    }
                     auto& typeSymbol = std::get<semantic::TypeSymbol>(semantics.symbols.at(*owner).data);
                     semantic::SymbolId id;
                     if (!typeSymbol.constructors.empty())
@@ -80,24 +109,14 @@ namespace javac
                     else
                     {
                         const auto origin = std::get<semantic::SourceDeclaration>(semantics.requireSymbol(*owner).origin);
-                        auto voidType = std::ranges::find_if(semantics.types, [](const auto& entry)
-                        {
-                            const auto* special = std::get_if<semantic::SpecialType>(&entry.second);
-                            return special && *special == semantic::SpecialType::Void;
-                        });
-                        if (voidType == semantics.types.end())
-                        {
-                            const auto typeId = nextId(semantics.types);
-                            voidType = semantics.types.emplace(typeId, semantic::SpecialType::Void).first;
-                        }
-                        id = nextId(semantics.symbols);
+                        id = nextId(semantics.symbols, semantics.lowering.lastSymbol);
                         semantics.symbols.emplace(id, semantic::SymbolRecord{
                             .name = constructor->name,
                             .owner = *owner,
                             .origin = origin,
                             .modifiers = smove(visibility),
                             .data = semantic::ExecutableSymbol{
-                                .kind = semantic::ExecutableKind::Constructor, .returnType = voidType->first
+                                .kind = semantic::ExecutableKind::Constructor, .returnType = voidType(semantics)
                             }
                         });
                         typeSymbol.constructors.push_back(id);
@@ -106,12 +125,12 @@ namespace javac
                     const auto unit = std::get<semantic::SourceDeclaration>(semantics.requireSymbol(*owner).origin).unit;
                     symbol.origin = semantic::SourceDeclaration{.unit = unit, .node = constructor.get()};
                     semantics.declarations.emplace(constructor.get(), id);
-                    const auto scope = nextId(semantics.scopes);
+                    const auto scope = nextId(semantics.scopes, semantics.lowering.lastScope);
                     semantics.scopes.emplace(scope, semantic::ScopeRecord{
                         .kind = semantic::ScopeKind::Executable, .parent = typeSymbol.memberScope, .owner = id
                     });
                     semantics.introducedScopes.emplace(constructor.get(), scope);
-                    const auto bodyScope = nextId(semantics.scopes);
+                    const auto bodyScope = nextId(semantics.scopes, semantics.lowering.lastScope);
                     semantics.scopes.emplace(bodyScope, semantic::ScopeRecord{
                         .kind = semantic::ScopeKind::Block, .parent = scope, .owner = id
                     });
@@ -238,7 +257,7 @@ namespace javac
 
                                 if (!receiverType)
                                 {
-                                    receiverType = nextId(semantics.types);
+                                    receiverType = nextId(semantics.types, semantics.lowering.lastType);
                                     semantics.types.emplace(*receiverType, semantic::DeclaredType{.declaration = owner});
                                 }
 
@@ -292,13 +311,13 @@ namespace javac
                     initializer->body = makeUniq<ast::BlockStatement>();
                     initializer->body->statements = smove(statements);
 
-                    const auto scope = nextId(semantics.scopes);
+                    const auto scope = nextId(semantics.scopes, semantics.lowering.lastScope);
                     semantics.scopes.emplace(scope, semantic::ScopeRecord{
                         .kind = semantic::ScopeKind::Initializer, .parent = typeSymbol.memberScope,
                         .owner = owner, .staticContext = isStatic
                     });
                     semantics.introducedScopes.emplace(initializer.get(), scope);
-                    const auto bodyScope = nextId(semantics.scopes);
+                    const auto bodyScope = nextId(semantics.scopes, semantics.lowering.lastScope);
                     semantics.scopes.emplace(bodyScope, semantic::ScopeRecord{
                         .kind = semantic::ScopeKind::Block, .parent = scope, .owner = owner,
                         .staticContext = isStatic
@@ -312,22 +331,13 @@ namespace javac
                 if (!staticStmt.empty())
                 {
                     auto* initializer = appendInitializer(smove(staticStmt), true);
-                    auto voidType = std::ranges::find_if(semantics.types, [](const auto& entry)
-                    {
-                        const auto* special = std::get_if<semantic::SpecialType>(&entry.second);
-                        return special && *special == semantic::SpecialType::Void;
-                    });
-                    if (voidType == semantics.types.end())
-                    {
-                        voidType = semantics.types.emplace(nextId(semantics.types), semantic::SpecialType::Void).first;
-                    }
-                    const auto id = nextId(semantics.symbols);
+                    const auto id = nextId(semantics.symbols, semantics.lowering.lastSymbol);
                     semantics.symbols.emplace(id, semantic::SymbolRecord{
                         .name = ustr(bc::CLINIT_METHOD),
                         .owner = owner,
                         .origin = semantic::SourceDeclaration{.unit = unit, .node = initializer},
                         .modifiers = {FlagType::Static},
-                        .data = semantic::ExecutableSymbol{.returnType = voidType->first}
+                        .data = semantic::ExecutableSymbol{.returnType = voidType(semantics)}
                     });
                     semantics.declarations.emplace(initializer, id);
                 }

@@ -212,7 +212,26 @@ namespace javac::semantic
             cached.emplace(id, found);
             return found;
         };
-        return collect(collect, owner);
+        auto members = collect(collect, owner);
+        const auto kind = queryAsTypeSymbol(owner).kind;
+        if (memberKind == MemberKind::Method
+            && (kind == TypeDeclarationKind::Interface || kind == TypeDeclarationKind::Annotation))
+        {
+            // Interfaces implicitly declare the public instance methods of Object (JLS 9.2).
+            const auto object = resolveTypeSymbol(JAVA_LANG_OBJECT, SourceUnitId::Invalid);
+            if (object != SymbolId::Invalid)
+            {
+                for (const auto method : collect(collect, object))
+                {
+                    const auto& modifiers = querySymbol(method).modifiers;
+                    if (jcutils::contains(modifiers, FlagType::Public)
+                        && !jcutils::contains(modifiers, FlagType::Static)
+                        && !std::ranges::any_of(members, [&](SymbolId m) { return isSubsignature(m, method); }))
+                        members.push_back(method);
+                }
+            }
+        }
+        return members;
     }
 
     static MemberVisibility methodVisibility(const SymbolRecord& method)
@@ -576,7 +595,7 @@ namespace javac::semantic
     }
 
     SymbolId SemanticAnalyzer::resolveName(const ast::NameExpr& input, SourceUnitId sourceUnitId,
-        ScopeId scopeId, bool reportErrors, bool assignmentTarget)
+        ScopeId scopeId, bool reportErrors, bool assignmentTarget, TypeId* fieldType)
     {
         const auto fail = [&](SemanticErrorKind kind, const std::vector<SymbolId>& symbols = {})
         {
@@ -619,6 +638,8 @@ namespace javac::semantic
                     {
                         return fail(SemanticErrorKind::IllegalForwardReference, fields);
                     }
+                    if (fieldType && querySymbol(fields.front()).owner != scope.owner)
+                        *fieldType = receiverFieldType(addType(DeclaredType{.declaration = scope.owner}), fields.front(), nullptr);
                     return fields.front();
                 }
                 requireStatic |= jcutils::contains(querySymbol(scope.owner).modifiers, FlagType::Static);
@@ -682,8 +703,12 @@ namespace javac::semantic
 
     TypeId SemanticAnalyzer::receiverFieldType(TypeId receiver, SymbolId field, const ast::Expr* captureSite)
     {
-        return substituteType(queryAsVariableSymbol(field).type,
-                              receiverBindings(projectReceiver(receiver, querySymbol(field).owner, captureSite)));
+        const auto projected = projectReceiver(receiver, querySymbol(field).owner, captureSite);
+        const auto type = queryAsVariableSymbol(field).type;
+        if (projected != TypeId::Invalid && std::get<DeclaredType>(queryType(projected)).isRaw
+            && !jcutils::contains(querySymbol(field).modifiers, FlagType::Static))
+            return eraseType(type);
+        return substituteType(type, receiverBindings(projected));
     }
 
     std::pair<TypeId, bool> SemanticAnalyzer::resolveMemberReceiver(const ast::Expr* input, SourceUnitId sourceUnitId,
@@ -797,7 +822,14 @@ namespace javac::semantic
             }
             else if (const TypeVariable* variable = std::get_if<TypeVariable>(&record))
             {
-                for (TypeId bound : queryAsTypeParameterSymbol(variable->declaration).upperBounds)
+                const auto& bounds = queryAsTypeParameterSymbol(variable->declaration).upperBounds;
+                if (bounds.empty())
+                {
+                    const auto object = resolveTypeSymbol(JAVA_LANG_OBJECT, SourceUnitId::Invalid);
+                    if (object != SymbolId::Invalid)
+                        self(self, addType(DeclaredType{.declaration = object}));
+                }
+                for (TypeId bound : bounds)
                 {
                     self(self, bound);
                 }

@@ -6,18 +6,11 @@ namespace javac
 {
     TypedLoweringWalker::TypedLoweringWalker(semantic::SemanticResult& semantics) : semantics(semantics)
     {
-        for (const auto& entry : semantics.types)
-            lastTypeId = std::max(lastTypeId, static_cast<uint32_t>(entry.first));
     }
 
     template<class Table>
     static typename Table::key_type nextId(const Table& table, uint32_t& last)
     {
-        if (last == 0)
-        {
-            for (const auto& entry : table)
-                last = std::max(last, static_cast<uint32_t>(entry.first));
-        }
         if (last == std::numeric_limits<uint32_t>::max())
             throw std::length_error("No semantic IDs available for lowering");
         return typename Table::key_type{++last};
@@ -26,7 +19,7 @@ namespace javac
     semantic::ScopeId TypedLoweringWalker::addScope(const ast::ASTNode& node, semantic::ScopeKind kind,
         semantic::ScopeId parent, const ast::Statement* jumpTarget)
     {
-        const semantic::ScopeId id = nextId(semantics.scopes, lastScopeId);
+        const semantic::ScopeId id = nextId(semantics.scopes, semantics.lowering.lastScope);
         const auto& enclosing = semantics.requireScope(parent);
         semantics.scopes.emplace(id, semantic::ScopeRecord{
             .kind = kind, .parent = parent, .owner = enclosing.owner,
@@ -58,7 +51,7 @@ namespace javac
 
     semantic::SymbolId TypedLoweringWalker::bindSymbol(const ast::ASTNode& node, semantic::SymbolRecord symbol)
     {
-        const semantic::SymbolId id = nextId(semantics.symbols, lastSymbolId);
+        const semantic::SymbolId id = nextId(semantics.symbols, semantics.lowering.lastSymbol);
         semantics.symbols.emplace(id, smove(symbol));
         semantics.declarations.emplace(&node, id);
         return id;

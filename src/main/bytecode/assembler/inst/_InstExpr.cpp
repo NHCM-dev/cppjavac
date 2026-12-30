@@ -880,20 +880,18 @@ namespace javac::bc
                 const auto& field = *nameExpr.reference;
                 const auto thisType = nameExpr.lookup ? nameExpr.lookup->thisType : semantic::TypeId::Invalid;
                 const auto& owner = memberOwner(field, thisType);
-                uint16_t fieldRef = generator.addFieldRef(
-                    BCAssembler::internalClassName(owner),
-                    field.name,
-                    assembler.getDescriptor(var.type));
-                uint16_t width = slotWidth(valueKind(var.type));
-                if (var.kind == semantic::VariableKind::EnumConstant
-                    || jcutils::contains(field.modifiers, FlagType::Static))
-                {
-                    emitU2(Opcode::GETSTATIC, 0, width, fieldRef);
-                }
+                const bool isStatic = var.kind == semantic::VariableKind::EnumConstant
+                    || jcutils::contains(field.modifiers, FlagType::Static);
+                const auto width = slotWidth(valueKind(var.type));
+                if (!isStatic)
+                    pushThis();
+                if (nameExpr.readAccessor)
+                    emitFieldAccessor(*nameExpr.readAccessor, isStatic ? 0 : 1, width);
                 else
                 {
-                    pushThis();
-                    emitU2(Opcode::GETFIELD, 1, width, fieldRef);
+                    const auto fieldRef = generator.addFieldRef(BCAssembler::internalClassName(owner),
+                        field.name, assembler.getDescriptor(var.type));
+                    emitU2(isStatic ? Opcode::GETSTATIC : Opcode::GETFIELD, isStatic ? 0 : 1, width, fieldRef);
                 }
                 setStackType(valueKind(var.type), frameType(var.type));
                 return;
@@ -946,17 +944,8 @@ namespace javac::bc
 
         if (const auto* accessor = memberExpr.readAccessor)
         {
-            const auto& method = std::get<semantic::ExecutableSymbol>(accessor->data);
-            const auto& owner = assembler.requireTypeSymbol(accessor->owner);
-            const bool isInterface = owner.kind == semantic::TypeDeclarationKind::Interface
-                || owner.kind == semantic::TypeDeclarationKind::Annotation;
-            const uint16_t methodRef = generator.addMethodRef(
-                BCAssembler::internalClassName(owner),
-                accessor->name,
-                assembler.getDescriptor(method),
-                isInterface);
-            emitU2(Opcode::INVOKESTATIC, isStatic ? 0 : 1, width, methodRef);
-            setStackType(valueKind(method.returnType), frameType(method.returnType));
+            emitFieldAccessor(*accessor, isStatic ? 0 : 1, width);
+            setStackType(valueKind(var.type), frameType(var.type));
             return;
         }
 

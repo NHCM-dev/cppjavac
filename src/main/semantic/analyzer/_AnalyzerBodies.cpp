@@ -2394,12 +2394,15 @@ namespace javac::semantic
         }
         if (const auto* expr = dynamic_cast<const ast::NameExpr*>(&input))
         {
-            const SymbolId variable = resolveName(*expr, sourceUnitId, scopeId, true, assignmentTarget);
+            TypeId fieldType = TypeId::Invalid;
+            const SymbolId variable = resolveName(*expr, sourceUnitId, scopeId, true, assignmentTarget, &fieldType);
             if (variable != SymbolId::Invalid)
             {
                 result.references.insert_or_assign(&input, variable);
             }
 
+            if (fieldType != TypeId::Invalid)
+                return fieldType;
             return variable == SymbolId::Invalid ? TypeId::Invalid : queryAsVariableSymbol(variable).type;
         }
         if (const auto* expr = dynamic_cast<const ast::MemberAccessExpr*>(&input))

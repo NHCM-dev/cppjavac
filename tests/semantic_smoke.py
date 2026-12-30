@@ -10,6 +10,59 @@ import zipfile
 
 CASES = [
     (
+        "implicit-object-methods-on-interface-and-type-variable",
+        "interface I { boolean equals(String x); } class Test<T> { "
+        "Class<? extends I> f(I i,T t){ if(i.equals(t)) t.toString(); i.hashCode(); return i.getClass(); } }",
+        [],
+    ),
+    (
+        "interface-does-not-inherit-protected-object-method",
+        "interface I {} class Test { Object f(I i) throws Exception {return i.clone();} }",
+        ["no applicable overload"],
+    ),
+    (
+        "qualified-interface-member-and-inner-type-equality",
+        "import java.util.*; interface Api {enum Flag{A} interface Token{Set<Flag> flags();}} "
+        "class Test implements Api.Token {class Entry{} List<Entry> entries; List<Test.Entry> all = entries; "
+        "public Set<Api.Flag> flags(){return null;} Set<Map.Entry<String,Integer>> f(Map<String,Integer> m){return m.entrySet();}}",
+        [],
+    ),
+    (
+        "inherited-generic-field-and-covariant-abstract-method",
+        "class Base<T>{T value;} interface A{Number get(String s);} interface B{Integer get(String s);} "
+        "interface Both extends A,B {} class Test extends Base<String>{Integer f(Both both){return both.get(value);}}",
+        [],
+    ),
+    (
+        "inherited-generic-field-rejects-wrong-value",
+        "class Base<T>{T value;} class Test extends Base<String>{void f(){value=42;}}",
+        ["incompatible types"],
+    ),
+    (
+        "raw-member-parameter-and-return-erasure",
+        "import java.util.*; class Box<T> { Box(T t,List<T> l){} Set<T> get(){return null;} } "
+        "class Test {Set<String> f(List<String> l){Box b=new Box(1,l);return b.get();}}",
+        [],
+    ),
+    (
+        "raw-receiver-does-not-erase-nongeneric-superclass-members",
+        "import java.util.*; class Base {List<String> values(){return null;}} class Box<T> extends Base {} "
+        "class Test {List<Integer> f(Box b){return b.values();}}",
+        ["cannot return"],
+    ),
+    (
+        "raw-field-erases-parameterized-type",
+        "import java.util.*; class Box<T> {List<T> values;} "
+        "class Test {List<String> f(Box b){return b.values;}}",
+        [],
+    ),
+    (
+        "parameterized-member-still-checks-type-arguments",
+        "import java.util.*; class Box<T>{void put(List<T> l){}} "
+        "class Test {void f(Box<Integer> b,List<String> l){b.put(l);}}",
+        ["no applicable overload"],
+    ),
+    (
         "annotation-override-matches-generic-and-object-methods",
         "interface Base<T> { void put(T x); } interface Other { @Override boolean equals(Object x); } "
         "class Test implements Base<String> { @java.lang.Override public void put(String x){} }",
@@ -2834,6 +2887,7 @@ import java.lang.annotation.*;
         ("protected-receiver-with-base-bound", "<T extends Public> int f(T p){return p.guard;}", False),
         ("protected-method-reference-with-subclass-qualifier", "java.util.function.ToIntFunction<Test> f=Test::guarded;", True),
         ("protected-method-reference-with-base-qualifier", "java.util.function.ToIntFunction<Test> f=Public::guarded;", False),
+        ("implicit-public-interface-member-constructor", "Object f(){return new Public.Api.Builder();}", True),
         ("protected-implicit-super-constructor", "Test(){}", True),
         ("protected-direct-constructor", "Public f(){return new Public();}", False),
     )
@@ -2842,6 +2896,7 @@ import java.lang.annotation.*;
         child = Path(directory) / "Test.java"
         base.write_text("package p; class Hidden { public int value; public int read(){return value;} } "
                         "public class Public extends Hidden { protected Public(){} protected int guard; "
+                        "public interface Api {class Builder {}} "
                         "protected int guarded(){return guard;} protected static class Node {} }",
                         encoding="utf-8")
         for name, body, success in access_cases:

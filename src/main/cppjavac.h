@@ -29,7 +29,7 @@ R"(
 cppjavac (C Plus Plus Java Compiler)
 Version 0.10
 Build b0.16
-Date 2026-12-29
+Date 2026-12-30
 )";
 
     inline std::string helpDoc =

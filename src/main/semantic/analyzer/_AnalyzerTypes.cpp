@@ -673,9 +673,31 @@ namespace javac::semantic
                 report(SemanticErrorKind::InvalidTypeArgument, part.range, {symbol});
                 return recordType(TypeId::Invalid);
             }
+            TypeId enclosingInstance = TypeId::Invalid;
+            if (requiresEnclosingInstance(symbol))
+            {
+                const auto owner = querySymbol(symbol).owner;
+                if (enclosingType != TypeId::Invalid)
+                    enclosingInstance = projectReceiver(enclosingType, owner);
+                else
+                {
+                    for (ScopeId s = scopeId; s != ScopeId::Invalid; s = queryScope(s).parent)
+                    {
+                        const auto& scope = queryScope(s);
+                        if (scope.kind != ScopeKind::Type)
+                            continue;
+                        DeclaredType open{.declaration = scope.owner};
+                        for (const auto parameter : queryAsTypeSymbol(scope.owner).typeParameters)
+                            open.arguments.push_back(addType(TypeVariable{.declaration = parameter}));
+                        enclosingInstance = projectReceiver(addType(smove(open)), owner);
+                        if (enclosingInstance != TypeId::Invalid)
+                            break;
+                    }
+                }
+            }
             DeclaredType declared{
                 .declaration = symbol,
-                .enclosingType = enclosingType,
+                .enclosingType = enclosingInstance,
                 .isRaw = part.typeArguments.empty() && !part.diamond && !type.typeParameters.empty()
             };
             result.references.emplace(&part, symbol);
