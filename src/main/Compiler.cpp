@@ -153,10 +153,6 @@ namespace javac
         {
             const Path& path = source.first;
             const ustr_view sourceCode = source.second;
-            const std::string displayPath = path.string();
-
-            logVerbose("Lexing file \"" + displayPath + "\"");
-
             std::function errorCallback = [&](uptr<lex::Token>& token)
             {
                 const auto message = lex::invalidTokenStr(token->invalidReason.value());
@@ -180,7 +176,7 @@ namespace javac
             }
             catch (const std::invalid_argument& error)
             {
-                noticeError(displayPath + ": " + error.what());
+                noticeError(path.string() + ": " + error.what());
             }
         }
         logVerboseDuration("Tokenized " + std::to_string(compileRtData->tokenStreams.size())
@@ -192,10 +188,6 @@ namespace javac
         const auto startedAt = jcutils::getMSTime();
         for (auto& [file, tokenStream] : compileRtData->tokenStreams)
         {
-            const std::string displayPath = file.string();
-
-            logVerbose("Parsing file \"" + displayPath + "\"");
-
             std::function errorCallback = [&](ast::ParsingError& error)
             {
                 auto message = error.message();
@@ -334,10 +326,6 @@ namespace javac
         const auto startedAt = jcutils::getMSTime();
         for (const auto& file : compileRtData->filesToCompile)
         {
-            const std::string displayPath = file.string();
-
-            logVerbose("Decoding source file \"" + displayPath + "\" into UTF16 encoding");
-
             ustr source;
             try
             {
@@ -345,7 +333,7 @@ namespace javac
             }
             catch (const std::invalid_argument& error)
             {
-                noticeError(displayPath + ": " + error.what());
+                noticeError(file.string() + ": " + error.what());
                 continue;
             }
             catch (const std::ios_base::failure& error)
@@ -408,10 +396,7 @@ namespace javac
                 }
                 if (is_regular_file(status) && absolutePath.extension() == inputExtension)
                 {
-                    if (compileRtData->filesToCompile.insert(absolutePath).second)
-                    {
-                        logVerbose("Adding file \"" + absolutePath.string() + "\"");
-                    }
+                    compileRtData->filesToCompile.insert(absolutePath);
                 }
                 else if (is_directory(status))
                 {
@@ -424,7 +409,6 @@ namespace javac
                             && compileRtData->filesToCompile.insert(entryPath).second)
                         {
                             addParentPath(entryPath, absolutePath);
-                            logVerbose("Adding file \"" + entryPath.string() + "\"");
                         }
                     }
                 }

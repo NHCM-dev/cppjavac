@@ -13,6 +13,7 @@
 #include "tool/compiler/SymbolicASTRenderTool.h"
 #include "tool/compiler/TokenStreamRenderTool.h"
 #include "util/ExceptionUtil.h"
+#include "util/MathUtil.h"
 #include "util/PrintUtil.h"
 
 namespace javac
@@ -88,15 +89,13 @@ namespace javac
 
     bool Compiler::lexDeprecated()
     {
+        const auto startedAt = jcutils::getMSTime();
+        std::size_t tokenized = 0;
         bool hasError = false;
         for (const auto& source : compileRtData->sourceCodes)
         {
             const Path& path = source.first;
             const ustr_view sourceCode = source.second;
-            const std::string displayPath = path.string();
-
-            logVerbose("Lexing file \"" + displayPath + "\"");
-
             std::function errorCallback = [&](uptr<lex::Token>& token)
             {
                 const auto message = lex::invalidTokenStr(token->invalidReason.value());
@@ -113,11 +112,12 @@ namespace javac
             }
             catch (const std::invalid_argument& error)
             {
-                noticeError(displayPath + ": " + error.what());
+                noticeError(path.string() + ": " + error.what());
                 hasError = true;
                 continue;
             }
 
+            ++tokenized;
             hasError |= !tokenStream.invalidTokens.empty();
             const auto output = TokenStreamRenderTool::renderListing(sourceCode, tokenStream);
             const auto* bytes = reinterpret_cast<const std::byte*>(output.data());
@@ -129,6 +129,7 @@ namespace javac
             }
         }
 
+        logVerboseDuration("Tokenized " + std::to_string(tokenized) + " source file(s)", startedAt);
         return !hasError;
     }
 
