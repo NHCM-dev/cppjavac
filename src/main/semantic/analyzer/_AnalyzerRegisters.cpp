@@ -27,13 +27,7 @@ namespace javac::semantic
         ScopeNames& names = packageScope(owner).types;
         const SymbolId typeSymbolId = addTypeDeclaration(names, *typeDecl, unitId, owner, parentScope, smove(type));
 
-        for (const auto& member : typeDecl->members)
-        {
-            if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
-            {
-                registerMemberType(nested, unitId, typeSymbolId);
-            }
-        }
+        registerMemberTypes(typeDecl->members, unitId, typeSymbolId);
     }
 
     void SemanticAnalyzer::registerMemberType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner)
@@ -48,13 +42,30 @@ namespace javac::semantic
         const SymbolId typeSymbolId = addTypeDeclaration(names, *typeDecl, unitId, owner, ownerType.memberScope,
                                                          smove(type));
 
-        for (const auto& member : typeDecl->members)
+        registerMemberTypes(typeDecl->members, unitId, typeSymbolId);
+    }
+
+    void SemanticAnalyzer::registerMemberTypes(std::span<const uptr<ast::Decl>> members, SourceUnitId unit,
+        SymbolId owner)
+    {
+        for (const auto& member : members)
         {
             if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
-            {
-                registerMemberType(nested, unitId, typeSymbolId);
-            }
+                registerMemberType(nested, unit, owner);
+            else if (const auto* alias = dynamic_cast<const ast::TypeAliasDecl*>(member.get()))
+                registerTypeAlias(*alias, unit, queryAsTypeSymbol(owner).memberScope);
         }
+    }
+
+    void SemanticAnalyzer::registerTypeAlias(const ast::TypeAliasDecl& declaration, SourceUnitId unit, ScopeId scope)
+    {
+        auto& record = queryScope(scope);
+        addDeclaration(record.types, declaration, SymbolRecord{
+            .name = declaration.name, .owner = record.owner,
+            .origin = SourceDeclaration{.unit = unit, .node = &declaration},
+            .data = TypeAliasSymbol{.scope = scope}
+        });
+        checkDuplicateDeclaration(record.types.at(declaration.name), unit, declaration.range);
     }
 
     SymbolId SemanticAnalyzer::enclosingType(ScopeId scope)
@@ -81,13 +92,7 @@ namespace javac::semantic
         const ustr binaryName = queryAsTypeSymbol(owner).binaryName + generated::LOCAL_CLASS_PREFIX + index + u'-' + declaration.name;
         const SymbolId id = addTypeDeclaration(queryScope(scope).types, declaration, unitId, owner, scope,
             TypeSymbol{.canonicalName = binaryName, .binaryName = binaryName});
-        for (const uptr<ast::Decl>& member : declaration.members)
-        {
-            if (const ast::TypeDecl* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
-            {
-                registerMemberType(nested, unitId, id);
-            }
-        }
+        registerMemberTypes(declaration.members, unitId, id);
 
         resolveTypeHeader(declaration, unitId);
         std::unordered_map<SymbolId, DfsState> visits;
@@ -152,11 +157,11 @@ namespace javac::semantic
             result.declarations.emplace(&node, id);
         result.introducedScopes.emplace(&node, classScope);
 
+        registerMemberTypes(members, unitId, id);
         for (const uptr<ast::Decl>& member : members)
         {
             if (const ast::TypeDecl* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
             {
-                registerMemberType(nested, unitId, id);
                 resolveTypeHeader(*nested, unitId);
             }
         }
@@ -217,7 +222,7 @@ namespace javac::semantic
 
     SymbolId SemanticAnalyzer::addExecutable(const ast::Decl& declaration, SourceUnitId unitId,
                                              SymbolId owner, const ustr& name, ExecutableKind kind,
-                                             std::span<const ast::ModifierFlag> writtenModifiers)
+                                             std::span<const ast::ModifierFlag> writtenModifiers, ScopeId localScope)
     {
         const TypeSymbol& type = queryAsTypeSymbol(owner);
         SymbolRecord symbol{
@@ -240,7 +245,20 @@ namespace javac::semantic
         {
             modifiers.push_back(FlagType::Private);
         }
-        if (type.kind == TypeDeclarationKind::Interface || type.kind == TypeDeclarationKind::Annotation)
+        if (localScope != ScopeId::Invalid)
+        {
+            for (ScopeId current = localScope; queryScope(current).kind != ScopeKind::Type;
+                 current = queryScope(current).parent)
+            {
+                if (isStaticContext(queryScope(current)))
+                {
+                    if (!jcutils::contains(modifiers, FlagType::Static))
+                        modifiers.push_back(FlagType::Static);
+                    break;
+                }
+            }
+        }
+        else if (type.kind == TypeDeclarationKind::Interface || type.kind == TypeDeclarationKind::Annotation)
         {
             const bool isPrivate = jcutils::contains(modifiers, FlagType::Private);
             if (!isPrivate && !jcutils::contains(modifiers, FlagType::Public))
@@ -255,6 +273,7 @@ namespace javac::semantic
             }
         }
 
+        const ScopeId parent = localScope == ScopeId::Invalid ? type.memberScope : localScope;
         SymbolId id;
         if (kind == ExecutableKind::Constructor)
         {
@@ -263,12 +282,12 @@ namespace javac::semantic
             queryAsTypeSymbol(owner).constructors.push_back(id);
         } else
         {
-            id = addDeclaration(queryScope(type.memberScope).methods, declaration, smove(symbol));
+            id = addDeclaration(queryScope(parent).methods, declaration, smove(symbol));
         }
 
         const ScopeId scope = addScope(ScopeRecord{
             .kind = ScopeKind::Executable,
-            .parent = type.memberScope,
+            .parent = parent,
             .owner = id
         });
         result.introducedScopes.emplace(&declaration, scope);
@@ -440,12 +459,13 @@ namespace javac::semantic
         }
     }
 
-    void SemanticAnalyzer::registerMethod(const ast::MethodDecl* methodDecl, SourceUnitId unitId, SymbolId owner)
+    void SemanticAnalyzer::registerMethod(const ast::MethodDecl* methodDecl, SourceUnitId unitId, SymbolId owner,
+        ScopeId localScope)
     {
         const TypeSymbol& type = queryAsTypeSymbol(owner);
 
         ExecutableKind kind;
-        if (type.kind == TypeDeclarationKind::Annotation)
+        if (localScope == ScopeId::Invalid && type.kind == TypeDeclarationKind::Annotation)
         {
             kind = ExecutableKind::AnnotationElement;
         } else
@@ -453,7 +473,10 @@ namespace javac::semantic
             kind = ExecutableKind::Method;
         }
 
-        SymbolId symbolId = addExecutable(*methodDecl, unitId, owner, methodDecl->name, kind, methodDecl->modifiers);
+        const SymbolId symbolId = addExecutable(*methodDecl, unitId, owner, methodDecl->name, kind,
+            methodDecl->modifiers, localScope);
+        if (localScope != ScopeId::Invalid)
+            result.localFunctionCaptures.try_emplace(symbolId);
         resolveExecutableParameters(symbolId, methodDecl->typeParameters, methodDecl->parameters,
                                     methodDecl->receiverParam, methodDecl->thrownTypes);
 
@@ -466,7 +489,8 @@ namespace javac::semantic
         queryAsExecutableSymbol(symbolId).returnType = returnType;
         queryAsExecutableSymbol(symbolId).hasAnnotationDefault = methodDecl->defaultValue != nullptr;
 
-        const std::vector<ScopeEntry>& entries = queryScope(type.memberScope).methods.at(methodDecl->name);
+        const auto parent = queryScope(scope).parent;
+        const std::vector<ScopeEntry>& entries = queryScope(parent).methods.at(methodDecl->name);
         std::vector<SymbolId> candidates;
         for (const auto& entry : entries)
         {

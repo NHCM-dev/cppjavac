@@ -71,3 +71,28 @@ Map.Entry<String, Integer> entry = readEntry();
 String key = entry.getKey();
 Integer value = entry.getValue();
 ```
+## Local function
+A local function is lowered to a synthetic method in the enclosing class. The compiler adds the captured variables before the written parameters and passes their values at each call. A call from another local function passes the captures required by the called function. The compiler checks that captured local variables are initialized before the call.
+
+Source:
+```java
+static int sum(int start, int count) {
+    int add(int n) {
+        if (n == 0) return start;
+        return n + add(n - 1);
+    }
+    return add(count);
+}
+```
+After lowering transforming:
+```java
+static int sum(int start, int count) {
+    return addImpl(start, count);
+}
+
+// The synthetic method name is shown as addImpl.
+private static int addImpl(int start, int n) {
+    if (n == 0) return start;
+    return n + addImpl(start, n - 1);
+}
+```

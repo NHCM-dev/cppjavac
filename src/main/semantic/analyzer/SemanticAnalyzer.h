@@ -366,6 +366,9 @@ namespace javac::semantic
         void registerTopLevelType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner, ScopeId parentScope);
         void registerMemberType(const ast::TypeDecl* typeDecl, SourceUnitId unitId, SymbolId owner);
         void registerLocalType(const ast::TypeDecl& declaration, SourceUnitId unitId, ScopeId scope);
+        void registerTypeAlias(const ast::TypeAliasDecl& declaration, SourceUnitId unit, ScopeId scope);
+        TypeId resolveTypeAlias(SymbolId id);
+        void registerMemberTypes(std::span<const uptr<ast::Decl>> members, SourceUnitId unit, SymbolId owner);
         TypeId analyzeAnonymousClass(const ast::NewExpr& expression, TypeId base, SourceUnitId unitId, ScopeId scope);
         SymbolId analyzeAnonymousBody(const ast::ASTNode& node, std::span<const uptr<ast::Decl>> members,
             TypeId base, SourceUnitId unitId, ScopeId scope);
@@ -375,11 +378,15 @@ namespace javac::semantic
         void readTypeMethods(std::span<const uptr<ast::Decl>> members, SymbolId owner, SourceUnitId unitId);
         void registerField(const ast::FieldDecl* fieldDecl, SourceUnitId unitId, SymbolId owner);
 
-        void registerMethod(const ast::MethodDecl* methodDecl, SourceUnitId unitId, SymbolId owner);
+        void registerMethod(const ast::MethodDecl* methodDecl, SourceUnitId unitId, SymbolId owner,
+            ScopeId localScope = ScopeId::Invalid);
+        void analyzeMethodBody(const ast::MethodDecl& method, SourceUnitId unitId);
+        void checkExecutableParameter(const ast::ParameterDecl& parameter, SourceUnitId unit, ScopeId scope);
         void registerMethod(const ast::ConstructorDecl* constructorDecl, SourceUnitId unitId, SymbolId owner);
         void registerMethod(const ast::InitializerDecl* initializerDecl, SourceUnitId unitId, SymbolId owner);
         SymbolId addExecutable(const ast::Decl& declaration, SourceUnitId unitId, SymbolId owner,
-            const ustr& name, ExecutableKind kind, std::span<const ast::ModifierFlag> modifiers);
+            const ustr& name, ExecutableKind kind, std::span<const ast::ModifierFlag> modifiers,
+            ScopeId localScope = ScopeId::Invalid);
         void resolveExecutableParameters(SymbolId id, std::span<const ast::GenericParameter> typeParameters,
             std::span<const uptr<ast::ParameterDecl>> parameters, const opt<ast::ReceiverParameter>& receiver,
             std::span<const ast::TypeNode> thrownTypes);

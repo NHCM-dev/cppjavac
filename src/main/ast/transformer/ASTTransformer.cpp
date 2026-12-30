@@ -378,6 +378,7 @@ namespace javac
 
     LoweringResult ASTTransformer::lower()
     {
+        lowerLocalFunctions();
         materializeLocalClasses();
         for (auto& [path, parserResult] : parserResults)
         {

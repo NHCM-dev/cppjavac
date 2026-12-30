@@ -471,6 +471,71 @@ def check_variable_shadowing(compiler, javac, env, root):
         raise AssertionError(f"Expected a duplicate declaration in the same scope: {rejected.stderr}")
 
 
+def check_local_functions_and_type_aliases(compiler, javac, env, root):
+    source = root / "LocalExtensions.java"
+    source.write_text("""using Numbers = java.util.ArrayList<Integer>;
+    public class LocalExtensions {
+        using Count = int;
+        using Values = Count[];
+        private Count offset = 3;
+
+        Count total(Values values) {
+            Count extra;
+            Count sum(Count index) {
+                if (index == values.length) return extra + offset;
+                return values[index] + sum(index + 1);
+            }
+            extra = 5;
+            Count call(Count index) { return sum(index); }
+            return call(0);
+        }
+
+        public static void main(String[] args) {
+            Numbers list = new Numbers();
+            list.add(2);
+            list.add(4);
+            using Ints = LocalExtensions.Values;
+            Ints values = new int[]{list.get(0), list.get(1)};
+            Count head(Count... values) { return values[0]; }
+            Count head(String text) { return text.length(); }
+            System.out.println(new LocalExtensions().total(values));
+            System.out.println(head(7, 8) + head("abc"));
+        }
+    }""", encoding="utf-8")
+    output = root / "local-extensions"
+    flags = ["--compile", "--no-extensions", "-ex:local-functions,type-aliases"]
+    run(compiler, *flags, "-o", output, source, env=env)
+    result = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "LocalExtensions")
+    if result.splitlines() != ["14", "10"]:
+        raise AssertionError(f"Unexpected local extension results: {result!r}")
+
+    for extension, program, message in (
+        ("type-aliases", "using A = B; using B = A; class LocalExtensions {}", "cyclic type alias"),
+        ("type-aliases", "class LocalExtensions { using A = int; using A = long; }", "duplicate declaration"),
+        ("local-functions", "class LocalExtensions { int f() { int n = 1; int g() { return n; } "
+                            "n++; return g(); } }", "effectively final"),
+        ("local-functions", "class LocalExtensions { int f() { int n; int g() { return n; } "
+                            "return g(); } }", "might not have been initialized"),
+        ("local-functions", "class LocalExtensions { int f() { { int g() { return 1; } } return g(); } }",
+         "no applicable overload"),
+    ):
+        source.write_text(program, encoding="utf-8")
+        result = subprocess.run([compiler, "--no-extensions", f"-ex:{extension}", "--no-output", source], env=env,
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        if not result.returncode or message not in result.stderr:
+            raise AssertionError(f"Expected {message!r}: {result.stderr}")
+
+    for program in (
+        "using A = int; class LocalExtensions { A value; }",
+        "class LocalExtensions { int f() { int g() { return 1; } return g(); } }",
+    ):
+        source.write_text(program, encoding="utf-8")
+        result = subprocess.run([compiler, "--no-output", source], env=env,
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+        if not result.returncode:
+            raise AssertionError(f"Expected the extension to be disabled by default: {program}")
+
+
 def check_jni_headers(compiler, javac, env, root):
     source = root / "NativeCases.java"
     source.write_text("""package jni_test;
@@ -565,6 +630,7 @@ def main():
         check_implicit_records(compiler, javac, env, root)
         check_structure_bindings(compiler, javac, env, root)
         check_variable_shadowing(compiler, javac, env, root)
+        check_local_functions_and_type_aliases(compiler, javac, env, root)
         check_jni_headers(compiler, javac, env, root)
     print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")
 

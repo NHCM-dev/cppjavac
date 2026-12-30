@@ -77,6 +77,10 @@ namespace javac::semantic
             {
                 registerTopLevelType(type, unitId, unit.package, unit.scope);
             }
+            else if (const auto* alias = dynamic_cast<const ast::TypeAliasDecl*>(declaration.get()))
+            {
+                registerTypeAlias(*alias, unitId, unit.scope);
+            }
         }
     }
 
@@ -888,10 +892,29 @@ namespace javac::semantic
         {
             analyzeBodies(unitId);
             reportErrors();
+        }
+        analyzeDefaultParameters();
+        reportErrors();
+        for (const auto& [unitId, unit] : result.sourceUnits)
+        {
             checkDefiniteAssignment(unitId);
             reportErrors();
         }
-        analyzeDefaultParameters();
+        std::vector<SymbolId> aliases;
+        for (const auto& [id, symbol] : result.symbols)
+        {
+            if (std::holds_alternative<TypeAliasSymbol>(symbol.data))
+            {
+                const auto& origin = std::get<SourceDeclaration>(symbol.origin);
+                const auto current = result.declarations.find(origin.node);
+                if (current == result.declarations.end() || current->second != id)
+                    continue;
+                aliases.push_back(id);
+            }
+        }
+        std::ranges::sort(aliases);
+        for (const SymbolId alias : aliases)
+            resolveTypeAlias(alias);
         reportErrors();
         if (result.errors.empty())
         {

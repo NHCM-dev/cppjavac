@@ -269,6 +269,8 @@ namespace javac::ast
             jcutils::VariableDeclContext context = jcutils::VariableDeclContext::Local);
 
         // Method declaration
+        bool checkTypeAlias();
+        uptr<TypeAliasDecl> parseTypeAlias();
         uptr<InitializerDecl> parseInitializerDecl();
         MethodDecl parseMethodDecl(std::vector<ModifierFlag> modifiers, jcutils::MethodDeclContext context,
             std::vector<GenericParameter> typeParameters, TypeNode returnType, const lex::Token& returnTypeStart,

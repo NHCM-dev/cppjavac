@@ -231,24 +231,55 @@ namespace javac::semantic
         return nullptr;
     }
 
+    void SemanticAnalyzer::checkExecutableParameter(const ast::ParameterDecl& parameter, SourceUnitId unit, ScopeId scope)
+    {
+        if (parameter.type && parameter.type->objectType != ast::ObjectType::Inferred)
+            checkAnnotations(parameter.modifiers, unit, scope, {u"PARAMETER", u"TYPE_USE"});
+        else
+            checkAnnotations(parameter.modifiers, unit, scope, {u"PARAMETER"});
+        for (const auto& dimension : parameter.dimensions)
+            checkAnnotations(dimension.annotations, unit, scope, {u"TYPE_USE"});
+        if (parameter.varargs)
+            checkAnnotations(parameter.varargs->annotations, unit, scope, {u"TYPE_USE"});
+    }
+
+    void SemanticAnalyzer::analyzeMethodBody(const ast::MethodDecl& method, SourceUnitId unitId)
+    {
+        const ScopeId scope = result.introducedScopes.at(&method);
+        const SymbolId id = result.declarations.at(&method);
+        const TypeId returnType = queryAsExecutableSymbol(id).returnType;
+        if (returnType == typeVoid())
+            checkAnnotations(method.modifiers, unitId, scope, {u"METHOD"}, id);
+        else
+            checkAnnotations(method.modifiers, unitId, scope, {u"METHOD", u"TYPE_USE"}, id);
+        for (const auto& parameter : method.parameters)
+            checkExecutableParameter(*parameter, unitId, scope);
+        for (const auto& dimension : method.returnDimensions)
+            checkAnnotations(dimension.annotations, unitId, scope, {u"TYPE_USE"});
+        if (queryAsExecutableSymbol(id).kind == ExecutableKind::AnnotationElement)
+            checkAnnotationElement(method, id, unitId, scope);
+        analyzeStatement(method.body.get(), unitId, scope);
+        if (method.body && returnType != TypeId::Invalid && returnType != typeVoid()
+            && completesNormally(*method.body).value_or(false))
+        {
+            opt<SourceRange> range = method.body->range;
+            if (range && range->end.offsetInFile > range->begin.offsetInFile)
+            {
+                range->begin = range->end;
+                --range->begin.offsetInFile;
+                if (range->begin.column > 1)
+                    --range->begin.column;
+            }
+            noticeError(SemanticErrorKind::MissingReturn, unitId, range, {id});
+        }
+    }
+
     void SemanticAnalyzer::analyzeMemberBodies(const ast::ASTNode& type, std::span<const uptr<ast::Decl>> members,
                                                SymbolId typeId, SourceUnitId unitId, bool implicitConstructor)
     {
         const TypeSymbol& typeSymbol = queryAsTypeSymbol(typeId);
         checkInheritedMethods(type, typeId, unitId);
         bool hasConstructor = false;
-        const auto checkParameter = [&](const ast::ParameterDecl& parameter, ScopeId scope)
-        {
-            if (parameter.type && parameter.type->objectType != ast::ObjectType::Inferred)
-                checkAnnotations(parameter.modifiers, unitId, scope, {u"PARAMETER", u"TYPE_USE"});
-            else
-                checkAnnotations(parameter.modifiers, unitId, scope, {u"PARAMETER"});
-            for (const auto& dimension : parameter.dimensions)
-                checkAnnotations(dimension.annotations, unitId, scope, {u"TYPE_USE"});
-            if (parameter.varargs)
-                checkAnnotations(parameter.varargs->annotations, unitId, scope, {u"TYPE_USE"});
-        };
-
         for (const uptr<ast::Decl>& member : members)
         {
             if (const auto* nested = dynamic_cast<const ast::TypeDecl*>(member.get()))
@@ -273,33 +304,7 @@ namespace javac::semantic
                 }
             } else if (const auto* method = dynamic_cast<const ast::MethodDecl*>(member.get()))
             {
-                const ScopeId scope = result.introducedScopes.at(method);
-                const SymbolId id = result.declarations.at(method);
-                const TypeId returnType = queryAsExecutableSymbol(id).returnType;
-                if (returnType == typeVoid())
-                    checkAnnotations(method->modifiers, unitId, scope, {u"METHOD"}, id);
-                else
-                    checkAnnotations(method->modifiers, unitId, scope, {u"METHOD", u"TYPE_USE"}, id);
-                for (const auto& parameter : method->parameters)
-                    checkParameter(*parameter, scope);
-                for (const auto& dimension : method->returnDimensions)
-                    checkAnnotations(dimension.annotations, unitId, scope, {u"TYPE_USE"});
-                if (typeSymbol.kind == TypeDeclarationKind::Annotation)
-                    checkAnnotationElement(*method, id, unitId, scope);
-                analyzeStatement(method->body.get(), unitId, scope);
-                if (method->body && returnType != TypeId::Invalid && returnType != typeVoid()
-                    && completesNormally(*method->body).value_or(false))
-                {
-                    opt<SourceRange> range = method->body->range;
-                    if (range && range->end.offsetInFile > range->begin.offsetInFile)
-                    {
-                        range->begin = range->end;
-                        --range->begin.offsetInFile;
-                        if (range->begin.column > 1)
-                            --range->begin.column;
-                    }
-                    noticeError(SemanticErrorKind::MissingReturn, unitId, range, {id});
-                }
+                analyzeMethodBody(*method, unitId);
             } else if (const auto* constructor =
                 dynamic_cast<const ast::ConstructorDecl*>(member.get()))
             {
@@ -308,7 +313,7 @@ namespace javac::semantic
                 checkAnnotations(constructor->modifiers, unitId, scope, {u"CONSTRUCTOR", u"TYPE_USE"},
                                  result.declarations.at(constructor));
                 for (const auto& parameter : constructor->parameters)
-                    checkParameter(*parameter, scope);
+                    checkExecutableParameter(*parameter, unitId, scope);
                 if (typeSymbol.kind == TypeDeclarationKind::Class && constructor->body
                     && !explicitConstructorCall(*constructor))
                 {
@@ -1198,6 +1203,13 @@ namespace javac::semantic
         if (const auto* block = dynamic_cast<const ast::BlockStatement*>(input))
         {
             const ScopeId blockScope = nestedScope(ScopeKind::Block);
+            for (const auto& child : block->statements)
+            {
+                const auto* declaration = dynamic_cast<const ast::DeclStatement*>(child.get());
+                if (const auto* alias = declaration
+                        ? dynamic_cast<const ast::TypeAliasDecl*>(declaration->declaration.get()) : nullptr)
+                    registerTypeAlias(*alias, sourceUnitId, blockScope);
+            }
             bool reachable = true;
             bool skipping = false;
             for (const uptr<ast::Statement>& child : block->statements)
@@ -1289,6 +1301,17 @@ namespace javac::semantic
             else if (const auto* local = dynamic_cast<const ast::TypeDecl*>(decl->declaration.get()))
             {
                 registerLocalType(*local, sourceUnitId, scopeId);
+            }
+            else if (const auto* alias = dynamic_cast<const ast::TypeAliasDecl*>(decl->declaration.get()))
+            {
+                if (!result.declarations.contains(alias))
+                    registerTypeAlias(*alias, sourceUnitId, scopeId);
+                resolveTypeAlias(result.declarations.at(alias));
+            }
+            else if (const auto* function = dynamic_cast<const ast::MethodDecl*>(decl->declaration.get()))
+            {
+                registerMethod(function, sourceUnitId, enclosingType(scopeId), scopeId);
+                analyzeMethodBody(*function, sourceUnitId);
             }
         } else if (const auto* expr = dynamic_cast<const ast::ExprStatement*>(input))
         {
@@ -1791,6 +1814,15 @@ namespace javac::semantic
             const DeclaredType* declared = std::get_if<DeclaredType>(&queryType(type));
             if (declared)
             {
+                if (std::ranges::any_of(declared->arguments, [&](const TypeId argument)
+                {
+                    return std::holds_alternative<WildcardType>(queryType(argument));
+                }))
+                {
+                    noticeError(SemanticErrorKind::InvalidTypeArgument, sourceUnitId, expression.type.range,
+                                {declared->declaration});
+                    return TypeId::Invalid;
+                }
                 const TypeSymbol& symbol = queryAsTypeSymbol(declared->declaration);
                 const SymbolRecord& classSymbol = querySymbol(declared->declaration);
                 const bool innerMember = requiresEnclosingInstance(declared->declaration);

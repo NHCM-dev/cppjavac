@@ -84,6 +84,7 @@ namespace javac
         void lowerPrivateAccess();
         void lowerGenericBridges();
         void lowerLambdas();
+        void lowerLocalFunctions();
         void insertImplicitConstructor(ast::ParserResult& parserResult);
         void insertImplicitSuper(ast::ParserResult& parserResult);
         void insertImplicitVarInit(ast::ParserResult& parserResult);

@@ -482,6 +482,8 @@ namespace javac
                 return bindNode<FieldDecl>(*syntax);
             if (const auto* syntax = dynamic_cast<const ast::EmptyDecl*>(&node))
                 return bindNode<EmptyDecl>(*syntax);
+            if (const auto* syntax = dynamic_cast<const ast::TypeAliasDecl*>(&node))
+                return bindNode<EmptyDecl>(*syntax);
             if (const auto* syntax = dynamic_cast<const ast::AnnotationDecl*>(&node))
                 return bindNode<AnnotationDecl>(*syntax);
             if (const auto* syntax = dynamic_cast<const ast::VariableDecl*>(&node))

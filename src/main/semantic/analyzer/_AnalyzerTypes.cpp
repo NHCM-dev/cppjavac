@@ -364,7 +364,7 @@ namespace javac::semantic
         for (; scopeId != ScopeId::Invalid; scopeId = queryScope(scopeId).parent)
         {
             const auto& scope = queryScope(scopeId);
-            if (scope.kind == ScopeKind::CompilationUnit || scope.kind == ScopeKind::Package)
+            if (scope.kind == ScopeKind::Package)
             {
                 break;
             }
@@ -374,6 +374,8 @@ namespace javac::semantic
             {
                 return matches;
             }
+            if (scope.kind == ScopeKind::CompilationUnit)
+                break;
             if (scope.kind == ScopeKind::Type)
             {
                 matches = findMemberTypes(scope.owner, name, unitId);
@@ -454,6 +456,25 @@ namespace javac::semantic
 
         addOnDemandMatch(resolveTypeSymbol(u"java.lang." + name, unitId));
         return matches;
+    }
+
+    TypeId SemanticAnalyzer::resolveTypeAlias(SymbolId id)
+    {
+        auto& alias = std::get<TypeAliasSymbol>(querySymbol(id).data);
+        if (alias.resolved)
+            return alias.target;
+        const auto& origin = std::get<SourceDeclaration>(querySymbol(id).origin);
+        const auto& declaration = static_cast<const ast::TypeAliasDecl&>(*origin.node);
+        if (alias.resolving)
+        {
+            noticeError(SemanticErrorKind::CyclicTypeAlias, origin.unit, declaration.range, {id});
+            return TypeId::Invalid;
+        }
+        alias.resolving = true;
+        alias.target = resolveType(declaration.target, origin.unit, alias.scope);
+        alias.resolved = true;
+        alias.resolving = false;
+        return alias.target;
     }
 
     TypeId SemanticAnalyzer::resolveType(const ast::TypeNode& typeNode, SourceUnitId unitId,
@@ -610,6 +631,34 @@ namespace javac::semantic
         for (; partIndex < parts.size(); ++partIndex)
         {
             const auto& part = parts[partIndex];
+            if (std::holds_alternative<TypeAliasSymbol>(querySymbol(symbol).data))
+            {
+                if (!part.typeArguments.empty() || part.diamond)
+                {
+                    report(SemanticErrorKind::InvalidTypeArgument, part.range, {symbol});
+                    return recordType(TypeId::Invalid);
+                }
+                const TypeId target = resolveTypeAlias(symbol);
+                if (target == TypeId::Invalid)
+                    return recordType(TypeId::Invalid);
+                enclosingType = enclosingType == TypeId::Invalid ? target
+                    : substituteType(target, receiverBindings(enclosingType));
+                const auto* declared = std::get_if<DeclaredType>(&queryType(enclosingType));
+                if (declared)
+                    result.references.emplace(&part, declared->declaration);
+                if (partIndex + 1 == parts.size())
+                {
+                    if (declared)
+                        result.references.emplace(&typeNode, declared->declaration);
+                    return recordType(enclosingType);
+                }
+                candidates = declared ? findMemberTypes(declared->declaration, parts[partIndex + 1].name, unitId)
+                                      : std::vector<SymbolId>{};
+                if (!checkCandidates(candidates))
+                    return recordType(TypeId::Invalid);
+                symbol = candidates.front();
+                continue;
+            }
             const auto& type = queryAsTypeSymbol(symbol);
             if (!isTypeAccessible(symbol, unitId, scopeId))
             {
@@ -749,7 +798,8 @@ namespace javac::semantic
             {
                 for (const ScopeEntry& candidate : entry->second)
                 {
-                    if (std::holds_alternative<TypeSymbol>(querySymbol(candidate.symbol).data))
+                    const auto& data = querySymbol(candidate.symbol).data;
+                    if (std::holds_alternative<TypeSymbol>(data) || std::holds_alternative<TypeAliasSymbol>(data))
                     {
                         found.push_back(candidate.symbol);
                     }

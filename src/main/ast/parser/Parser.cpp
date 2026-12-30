@@ -111,6 +111,11 @@ namespace javac::ast
                 {
                     continue;
                 }
+                if (checkTypeAlias())
+                {
+                    parseTypeAlias();
+                    continue;
+                }
                 parseModifierFlags();
                 if (!checkTypeDecl())
                 {
@@ -139,6 +144,11 @@ namespace javac::ast
             }
             try
             {
+                if (checkTypeAlias())
+                {
+                    compilationUnit.decls.push_back(parseTypeAlias());
+                    continue;
+                }
                 auto modifiers = parseModifierFlags();
                 uptr<Decl> decl = compact
                     ? parseNormalClassMember({}, jcutils::ClassDeclContext::Compact,

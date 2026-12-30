@@ -25,6 +25,7 @@ namespace javac::generated
     inline constexpr char16_t LAMBDA_PREFIX[] = u"cppjavac-lambda";
     inline constexpr char16_t LENGTH[] = u"cppjavac-length";
     inline constexpr char16_t LOCAL_CLASS_PREFIX[] = u"$cppjavac-local";
+    inline constexpr char16_t LOCAL_FUNCTION_PREFIX[] = u"cppjavac-local-function-";
     inline constexpr char16_t MARKER_PREFIX[] = u"cppjavac-marker";
     inline constexpr char16_t METHOD_REF_PREFIX[] = u"cppjavac-method-ref";
     inline constexpr char16_t OFFSET[] = u"cppjavac-offset";

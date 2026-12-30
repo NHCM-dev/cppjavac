@@ -211,6 +211,13 @@ namespace javac::ast
 
         if (context == jcutils::StatementContext::Block)
         {
+            if (checkTypeAlias())
+            {
+                auto statement = makeUniq<DeclStatement>();
+                statement->declaration = parseTypeAlias();
+                statement->range = statement->declaration->range;
+                return statement;
+            }
             if (checkTypeDecl() || lookAhead([this]
             {
                 parseModifierFlags();
@@ -220,6 +227,44 @@ namespace javac::ast
                 auto statement = makeUniq<DeclStatement>();
                 statement->declaration = parseTypeDecl(parseModifierFlags(), jcutils::ClassDeclContext::Local);
                 statement->range = statement->declaration->range;
+                return statement;
+            }
+            if (extensionEnabled(JavacExtension::AllowLocalFunctions) && lookAhead([this]
+            {
+                parseModifierFlags();
+                if (checkSymbol(SymbolType::LAngleBracket))
+                    parseGenericParameters();
+                parseTypeNode();
+                expectIdentifier();
+                return checkSymbol(SymbolType::LParen);
+            }))
+            {
+                const auto start = tokenPointer;
+                auto modifiers = parseModifierFlags();
+                for (const auto& modifier : modifiers)
+                {
+                    if (modifier.flagType && modifier.flagType != FlagType::Static)
+                    {
+                        throw ParsingError(ParserExceptionType::ModifierNotAllowedForMethod,
+                            ParserErrorFormat::ModifierNotAllowedForMethod, modifier.range);
+                    }
+                }
+                std::vector<GenericParameter> typeParameters;
+                if (checkSymbol(SymbolType::LAngleBracket))
+                    typeParameters = parseGenericParameters();
+                const Token& returnStart = peek();
+                auto returnType = parseTypeNode();
+                const Token& name = expectIdentifier();
+                auto method = makeUniq<MethodDecl>(parseMethodDecl(smove(modifiers), jcutils::MethodDeclContext::Normal,
+                    smove(typeParameters), smove(returnType), returnStart, name));
+                if (method->receiverParam)
+                {
+                    throw ParsingError(ParserExceptionType::ReceiverParameterNotAllowed,
+                        ParserErrorFormat::ReceiverParameterNotAllowed, method->receiverParam->range);
+                }
+                auto statement = makeUniq<DeclStatement>();
+                method->range = statement->range = rangeFrom(start);
+                statement->declaration = smove(method);
                 return statement;
             }
             if (checkVariableDecl() || (checkKeyword() && !checkIdentifier() && flagTypeFromKeyword(*peek().keyword)))

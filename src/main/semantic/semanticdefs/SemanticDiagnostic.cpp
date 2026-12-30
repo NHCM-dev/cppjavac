@@ -208,6 +208,10 @@ namespace javac::semantic
         using enum SemanticErrorKind;
         switch (kind)
         {
+            case CyclicTypeAlias:
+                return formatDiagnostic("cyclic type alias {}", {subject});
+            case InvalidLocalFunctionCapture:
+                return formatDiagnostic("local function cannot capture {} unless it is final or effectively final", {subject});
             case DuplicateDeclaration:
                 return formatDiagnostic("duplicate declaration of {}", {subject});
             case UnresolvedName:

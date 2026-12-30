@@ -101,6 +101,8 @@ namespace javac::semantic
     enum class SemanticErrorKind : std::uint8_t
     {
         DuplicateDeclaration,
+        CyclicTypeAlias,
+        InvalidLocalFunctionCapture,
         UnresolvedName,
         AmbiguousName,
         InaccessibleSymbol,
@@ -262,6 +264,7 @@ namespace javac::semantic
 
         std::unordered_map<const ast::EnhancedForStatement*, EnhancedForInvocations> enhancedForInvocations;
         std::unordered_map<const ast::Expr*, FunctionalTarget> functionalTargets;
+        std::unordered_map<SymbolId, std::vector<SymbolId>> localFunctionCaptures;
 
         std::vector<SemanticError> errors;
 

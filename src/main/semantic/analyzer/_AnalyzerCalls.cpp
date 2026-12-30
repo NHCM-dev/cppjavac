@@ -827,6 +827,13 @@ namespace javac::semantic
                     }
                     requireStatic |= jcutils::contains(querySymbol(scope.owner).modifiers, FlagType::Static);
                 }
+                else if (const auto local = scope.methods.find(expr->name); local != scope.methods.end())
+                {
+                    for (const auto& entry : local->second)
+                        candidates.push_back(entry.symbol);
+                    receiver = addType(DeclaredType{.declaration = querySymbol(candidates.front()).owner});
+                    break;
+                }
             }
             if (candidates.empty())
             {

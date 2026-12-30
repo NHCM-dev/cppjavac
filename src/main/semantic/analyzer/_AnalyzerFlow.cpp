@@ -50,6 +50,44 @@ namespace javac::semantic
         SymbolId capturingClass = SymbolId::Invalid;
         std::unordered_set<SymbolId> blankFields;
         JumpTarget* constructorExit = nullptr;
+        SymbolId localFunction = SymbolId::Invalid;
+        std::unordered_map<const ast::Expr*, SymbolId> localFunctionReads;
+
+        struct LocalFunctionCall
+        {
+            const ast::CallExpr* site;
+            SymbolId caller;
+            SymbolId callee;
+            std::unordered_set<SymbolId> assigned;
+            bool reachable;
+        };
+        std::vector<LocalFunctionCall> localFunctionCalls;
+
+        bool outsideLocalFunction(SymbolId function, SymbolId variable) const
+        {
+            if (function == SymbolId::Invalid || blankFields.contains(variable))
+                return false;
+            const auto& origin = std::get<SourceDeclaration>(result.requireSymbol(function).origin);
+            const auto owner = result.requireSymbol(variable).owner;
+            auto scope = result.requireScope(result.requireIntroducedScopeId(*origin.node)).parent;
+            for (; scope != ScopeId::Invalid; scope = result.requireScope(scope).parent)
+            {
+                if (result.requireScope(scope).owner == owner)
+                    return true;
+            }
+            return false;
+        }
+
+        bool addLocalFunctionCapture(SymbolId function, SymbolId variable)
+        {
+            if (!outsideLocalFunction(function, variable))
+                return false;
+            auto& variables = result.localFunctionCaptures.at(function);
+            if (jcutils::contains(variables, variable))
+                return false;
+            variables.push_back(variable);
+            return true;
+        }
 
         void reportRepeatedAssignment(const ast::Expr& input, SymbolId symbol)
         {
@@ -134,6 +172,11 @@ namespace javac::semantic
 
         void recordCapture(const ast::Expr& input, SymbolId symbol)
         {
+            if (outsideLocalFunction(localFunction, symbol))
+            {
+                addLocalFunctionCapture(localFunction, symbol);
+                localFunctionReads.try_emplace(&input, symbol);
+            }
             if (lambdaOwner != SymbolId::Invalid && !blankFields.contains(symbol) && result.symbols.at(symbol).owner != lambdaOwner)
             {
                 captures.try_emplace(&input, symbol);
@@ -154,6 +197,11 @@ namespace javac::semantic
             const bool isFinal = jcutils::contains(record.modifiers, FlagType::Final);
             const bool outerVariable = (lambdaOwner != SymbolId::Invalid && record.owner != lambdaOwner)
                 || capturedByClass(symbol);
+            if (outsideLocalFunction(localFunction, symbol) && reportedWrites.insert(&input).second)
+            {
+                result.errors.emplace_back(SemanticErrorKind::AssignmentToFinal, unitId, input.range,
+                                           std::vector<SymbolId>{symbol});
+            }
             if (compound || wasAssigned || outerVariable)
             {
                 reassigned.insert(symbol);
@@ -324,7 +372,8 @@ namespace javac::semantic
                 recordCapture(*input, symbol);
                 const VariableSymbol& variable = std::get<VariableSymbol>(result.symbols.at(symbol).data);
                 if (state.reachable && (variable.kind == VariableKind::Local || blankFields.contains(symbol))
-                    && !state.assigned.contains(symbol) && reported.insert(input).second)
+                    && !state.assigned.contains(symbol) && !outsideLocalFunction(localFunction, symbol)
+                    && reported.insert(input).second)
                 {
                     result.errors.emplace_back(SemanticErrorKind::UninitializedLocal, unitId, input->range,
                                                std::vector<SymbolId>{symbol}, std::vector<TypeId>{}, std::nullopt,
@@ -380,6 +429,12 @@ namespace javac::semantic
                 for (const auto& argument : call->arguments)
                 {
                     expression(argument.get(), state);
+                }
+                if (const auto* invocation = result.findInvocation(*call))
+                {
+                    if (const auto* target = std::get_if<SymbolId>(&invocation->target);
+                        target && result.localFunctionCaptures.contains(*target))
+                        localFunctionCalls.push_back({call, localFunction, *target, state.assigned, state.reachable});
                 }
             } else if (const auto* created = dynamic_cast<const ast::NewExpr*>(input))
             {
@@ -529,6 +584,28 @@ namespace javac::semantic
                 else if (const ast::TypeDecl* local = dynamic_cast<const ast::TypeDecl*>(declaration->declaration.get()))
                 {
                     analyzeScopedClass(*local, local->members, state);
+                }
+                else if (const auto* function = dynamic_cast<const ast::MethodDecl*>(declaration->declaration.get()))
+                {
+                    if (const auto id = result.findDeclarationId(*function))
+                    {
+                        auto enclosingTargets = std::exchange(targets, {});
+                        auto enclosingWrites = std::exchange(exceptionWrites, {});
+                        auto enclosingFields = std::exchange(blankFields, {});
+                        auto* enclosingExit = std::exchange(constructorExit, nullptr);
+                        const auto enclosingLambda = std::exchange(lambdaOwner, SymbolId::Invalid);
+                        const auto enclosingFunction = std::exchange(localFunction, *id);
+                        AssignmentState functionState;
+                        for (const auto& parameter : function->parameters)
+                            expression(parameter->defaultValue.get(), functionState);
+                        statement(function->body.get(), functionState);
+                        localFunction = enclosingFunction;
+                        lambdaOwner = enclosingLambda;
+                        constructorExit = enclosingExit;
+                        blankFields = smove(enclosingFields);
+                        exceptionWrites = smove(enclosingWrites);
+                        targets = smove(enclosingTargets);
+                    }
                 }
             } else if (const auto* child = dynamic_cast<const ast::ExprStatement*>(input))
             {
@@ -980,6 +1057,39 @@ namespace javac::semantic
 
         void checkCaptures()
         {
+            bool changed;
+            do
+            {
+                changed = false;
+                for (const auto& call : localFunctionCalls)
+                {
+                    if (call.caller == call.callee)
+                        continue;
+                    for (const auto variable : result.localFunctionCaptures.at(call.callee))
+                        changed |= addLocalFunctionCapture(call.caller, variable);
+                }
+            } while (changed);
+
+            for (const auto& call : localFunctionCalls)
+            {
+                if (!call.reachable)
+                    continue;
+                for (const auto variable : result.localFunctionCaptures.at(call.callee))
+                {
+                    if (result.requireVariable(variable).kind == VariableKind::Local
+                        && !outsideLocalFunction(call.caller, variable) && !call.assigned.contains(variable))
+                    {
+                        result.errors.emplace_back(SemanticErrorKind::UninitializedLocal, unitId, call.site->range,
+                            std::vector{variable}, std::vector<TypeId>{}, std::nullopt, result.requireSymbol(variable).name);
+                    }
+                }
+            }
+            for (const auto& [site, variable] : localFunctionReads)
+            {
+                if (reassigned.contains(variable))
+                    result.errors.emplace_back(SemanticErrorKind::InvalidLocalFunctionCapture, unitId, site->range,
+                        std::vector{variable});
+            }
             for (const auto& [site, symbol] : captures)
             {
                 const SymbolRecord& record = result.symbols.at(symbol);

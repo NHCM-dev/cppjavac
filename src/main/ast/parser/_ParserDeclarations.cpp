@@ -9,6 +9,33 @@
 
 namespace javac::ast
 {
+    bool Parser::checkTypeAlias()
+    {
+        return extensionEnabled(JavacExtension::AllowTypeAliases) && peek().content == u"using"
+            && peek(2).symbol == lex::SymbolType::Assign && lookAhead([this]
+            {
+                advance();
+                return checkIdentifier();
+            });
+    }
+
+    uptr<TypeAliasDecl> Parser::parseTypeAlias()
+    {
+        const auto start = tokenPointer;
+        advance();
+        auto declaration = makeUniq<TypeAliasDecl>();
+        declaration->name = expectIdentifier().content;
+        expectSymbol(lex::SymbolType::Assign);
+        declaration->target = parseTypeNode();
+        if (declaration->target.objectType == ObjectType::Void || declaration->target.objectType == ObjectType::Inferred)
+        {
+            throw ParsingError(ParserExceptionType::InvalidTypeDeclaration,
+                "Expected a primitive, reference or array type in a type alias", declaration->target.range);
+        }
+        expectSymbol(lex::SymbolType::Semicolon);
+        declaration->range = rangeFrom(start);
+        return declaration;
+    }
     using lex::SymbolType;
     using lex::Token;
 
@@ -382,6 +409,9 @@ namespace javac::ast
         const bool restrictAnonymousStatics = isAnonymous && !langLevelMeet(LangLevel::Sixteen);
         const bool compactUnit = classContext == jcutils::ClassDeclContext::Compact;
         const bool record = classContext == jcutils::ClassDeclContext::WithinRecord;
+
+        if (modifiers.empty() && checkTypeAlias())
+            return parseTypeAlias();
 
         // Try parse an initializer such as a static block.
         const bool isStatic = modifiers.empty() && checkKeyword(STATIC) && peek(1).symbol == SymbolType::LBrace;

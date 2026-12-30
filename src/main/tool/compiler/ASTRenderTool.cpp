@@ -847,6 +847,12 @@ namespace
 
     AstTree nodeTree(const Decl& node)
     {
+        if (const auto* alias = dynamic_cast<const TypeAliasDecl*>(&node))
+        {
+            auto tree = makeTree("Type alias declaration  " + EncodingTool::utf16ToUtf8(alias->name));
+            tree.add("Target", alias->target);
+            return tree;
+        }
         if (const auto* value = dynamic_cast<const FieldDecl*>(&node))
         {
             return nodeTree(*value);

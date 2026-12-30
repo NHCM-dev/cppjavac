@@ -50,8 +50,8 @@ namespace javac
             {AllowStructureBinding, "structure-binding"},
             // {AllowUnsignedIntegers, "unsigned-integers"},
             // {AllowOperatorOverloading, "operator-overloading"},
-            // {AllowLocalFunctions, "local-functions"},
-            // {AllowTypeAliases, "type-aliases"},
+            {AllowLocalFunctions, "local-functions"},
+            {AllowTypeAliases, "type-aliases"},
         };
         return extensions;
     }

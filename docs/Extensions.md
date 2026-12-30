@@ -113,8 +113,9 @@ public ClassC {}
 public ClassD {} // Legit
 ```
 ## Variable shadowing
-
-`AllowVariableShadowing` is off by default. Enable it with `-ex:variable-shadowing`.
+Default: **OFF**  
+Extensions: `AllowVariableShadowing`  
+CLI arguments: `-ex:variable-shadowing`  
 
 A local declaration in an inner scope can reuse the name of an enclosing local variable or parameter. References resolve to the inner variable from its declaration to the end of its scope. The two variables use separate JVM local slots. Declaring the same name twice in one scope still produces a duplicate declaration error.
 
@@ -126,7 +127,6 @@ int value = 1;
 }
 System.out.println(value); // 1
 ```
-
 ## Unchecked throws
 Default: **ON**  
 Extensions: `AllowUncheckedThrows`  
@@ -233,4 +233,36 @@ for (auto [str, num] : map.entrySet())
 {
     System.out.println("K: " + str + " | V: " + num);
 }
+```
+## Local function
+Default: **OFF**  
+Extensions: `AllowLocalFunctions`  
+CLI arguments: `-ex:local-functions`  
+
+This extension allows source code to define a function inside a block with the same syntax as a method. The function can be called from its declaration to the end of the enclosing block. It can call itself and use final or effectively final local variables and parameters from the enclosing scope. The compiler turns the function into a synthetic method and passes captured variables as arguments.
+
+Examples:  
+```java
+int sum(int start, int count) {
+    int add(int n) {
+        if (n == 0) return start;
+        return n + add(n - 1);
+    }
+    return add(count);
+}
+```
+## Type alias
+Default: **OFF**  
+Extensions: `AllowTypeAliases`  
+CLI arguments: `-ex:type-aliases`  
+
+This extension allows source code to define another name for a type using `using Name = Type;`. A type alias can be defined in a source file, a class body, or a block. The target can be a primitive type, reference type, array type, or another type alias. The compiler resolves the alias to its target type. A cycle between aliases is illegal.
+
+Examples:  
+```java
+using IntegerList = java.util.List<Integer>;
+using Size = int;
+
+IntegerList values = new java.util.ArrayList<Integer>();
+Size size = values.size();
 ```

@@ -133,6 +133,14 @@ namespace javac::semantic
         std::vector<TypeId> upperBounds; // Includes the implicit Object bound once known.
     };
 
+    struct TypeAliasSymbol
+    {
+        ScopeId scope = ScopeId::Invalid;
+        TypeId target = TypeId::Invalid;
+        bool resolving = false;
+        bool resolved = false;
+    };
+
     enum class VariableKind : std::uint8_t
     {
         Field,
@@ -178,7 +186,7 @@ namespace javac::semantic
     struct LabelSymbol {};
 
     using SymbolData = std::variant<std::monostate, PackageSymbol, ModuleSymbol, TypeSymbol, TypeParameterSymbol,
-        VariableSymbol, ExecutableSymbol, LabelSymbol>;
+        VariableSymbol, ExecutableSymbol, LabelSymbol, TypeAliasSymbol>;
 
     // A single declaration, stored under its SymbolId in the symbol table.
     struct SymbolRecord

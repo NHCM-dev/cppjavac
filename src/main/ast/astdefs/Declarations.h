@@ -111,6 +111,12 @@ namespace javac::ast
     };
 
     // A method or annotation element declaration.
+    struct TypeAliasDecl : Decl
+    {
+        ustr name;
+        TypeNode target;
+    };
+
     struct MethodDecl : Decl
     {
         std::vector<ModifierFlag> modifiers; // Keyword modifiers and annotations in source order.
