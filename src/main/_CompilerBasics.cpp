@@ -19,14 +19,6 @@ namespace javac
         compileRtData->errors.push_back(error);
         jcutils::printErrorBy(error);
     }
-    void Compiler::noticeWarning(const std::string& warning)
-    {
-        if (!compilerConfig.nowarn)
-        {
-            compileRtData->warnings.push_back(warning);
-            jcutils::printWarningBy(warning);
-        }
-    }
 
     size_t Compiler::errsWarnsCount()
     {

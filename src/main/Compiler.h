@@ -25,6 +25,7 @@ namespace javac
         std::map<Path, Path> parentPathRecord = {};
 
         std::map<Path, lex::TokenStream> tokenStreams = {};
+        std::map<Path, std::vector<SourceRange>> docComments;
         std::map<Path, ast::ParserResult> parserResults = {};
         semantic::SemanticResult semanticResult;
         symbolic::SymbolicAST symbolicAST;
@@ -55,7 +56,6 @@ namespace javac
         void printTerminate();
 
         void noticeError(const std::string& error);
-        void noticeWarning(const std::string& warning);
 
         size_t errsWarnsCount();
         std::string errsWarnsStr();

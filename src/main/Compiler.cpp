@@ -144,7 +144,15 @@ namespace javac
             try
             {
                 lex::Lexer lexer(sourceCode, compilerConfig.extensions, compilerConfig.sourceLangLevel);
-                compileRtData->tokenStreams.emplace(path, lexer.lex(&errorCallback));
+                const bool docs = compilerConfig.warnings.enabled(Warning::DepAnn)
+                    || compilerConfig.warnings.enabled(Warning::Deprecation)
+                    || compilerConfig.warnings.enabled(Warning::DanglingDocComments);
+                auto stream = lexer.lex(&errorCallback, false, docs);
+                if (docs)
+                    for (const auto& token : stream.tokens)
+                        if (token.tokenType == lex::TokenType::JavadocComment)
+                            compileRtData->docComments[path].push_back(token.range);
+                compileRtData->tokenStreams.emplace(path, smove(stream));
             }
             catch (const std::invalid_argument& error)
             {
@@ -251,6 +259,8 @@ namespace javac
                 compilerConfig.hasExtension(JavacExtension::AllowImplicitNewRecord),
                 compilerConfig.hasExtension(JavacExtension::AllowVariableShadowing));
             compileRtData->semanticResult = analyzer.analyze(&errorCallback);
+            if (compileRtData->errors.empty())
+                semantic::checkWarnings(compilerConfig, *compileRtData, analyzer.takeApiMetadata());
             logVerboseDuration("Semantic analysis recorded "
                 + std::to_string(compileRtData->semanticResult.symbols.size()) + " symbol(s)", startedAt);
         }

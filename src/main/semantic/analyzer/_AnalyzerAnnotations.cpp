@@ -123,6 +123,55 @@ namespace javac::semantic
         }
     }
 
+    void SemanticAnalyzer::readApiFlags(SymbolId id, const bc::ClassFile& file,
+        std::span<const bc::AttributeInfo> attributes)
+    {
+        ApiFlags flags;
+        flags.deprecated = file.findAttribute<bc::DeprecatedAttr>(attributes) != nullptr;
+        flags.preview = file.getMinorVersion() == 65535;
+        flags.malformed = file.getMajorVersion() >= 56 && file.getMinorVersion() != 0 && !flags.preview;
+        try
+        {
+            for (const auto name : {bc::RUNTIME_VISIBLE_ANNOTATIONS_ATTRIBUTE_NAME,
+                                    bc::RUNTIME_INVISIBLE_ANNOTATIONS_ATTRIBUTE_NAME})
+            {
+                const auto* attribute = file.findAttribute(attributes, name);
+                if (!attribute) continue;
+                HexReader input(attribute->bytes());
+                const auto count = input.readU2();
+                for (unsigned i = 0; i < count; ++i)
+                {
+                    const auto annotation = file.utf8At(input.readU2());
+                    const auto pairs = input.readU2();
+                    const bool deprecated = annotation == u"Ljava/lang/Deprecated;";
+                    flags.deprecated |= deprecated;
+                    flags.restricted |= annotation == u"Ljdk/internal/javac/Restricted;";
+                    flags.preview |= annotation == u"Ljdk/internal/javac/PreviewFeature;";
+                    flags.valueBased |= annotation == u"Ljdk/internal/ValueBased;";
+                    for (unsigned pair = 0; pair < pairs; ++pair)
+                    {
+                        const auto key = file.utf8At(input.readU2());
+                        if (deprecated && key == u"forRemoval")
+                        {
+                            if (input.readU1() != 'Z')
+                                throw std::invalid_argument("Invalid @Deprecated.forRemoval");
+                            const auto* value = file.constantAt<bc::IntegerConstantPoolObj>(input.readU2());
+                            if (!value) throw std::invalid_argument("Invalid annotation constant");
+                            flags.removal = value->value != 0;
+                        }
+                        else skipElementValue(input);
+                    }
+                }
+            }
+        }
+        catch (const std::exception&)
+        {
+            flags.malformed = true;
+        }
+        if (flags.deprecated || flags.restricted || flags.preview || flags.malformed || flags.valueBased)
+            apiMetadata.emplace(id, flags);
+    }
+
     SymbolId SemanticAnalyzer::resolveAnnotationType(const ast::Annotation& annotation, SourceUnitId unit,
                                                     ScopeId scope, bool diagnose)
     {

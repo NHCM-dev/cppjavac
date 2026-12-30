@@ -9,6 +9,7 @@
 #include "def/Extension.h"
 #include "def/JavaDef.h"
 #include "def/Optimization.h"
+#include "def/Warning.h"
 #include "def/TextEncoding.h"
 
 namespace javac
@@ -47,7 +48,7 @@ namespace javac
         bool useReleasePlatform;
 
         bool verbose; // Print debug information during compile or no
-        bool nowarn; // Disable warning
+        WarningOptions warnings;
         bool noOutput;
         std::set<JavacExtension> extensions;
         std::set<JavacOptimization> optimizations;

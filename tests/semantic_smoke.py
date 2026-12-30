@@ -2438,7 +2438,7 @@ def main():
             name = f"extension-{extension}"
             source.write_text(java, encoding="utf-8")
             out = root / extension
-            enabled = run(compiler, "--compile", f"-ex:{extension}", "-o", out, source, env=env)
+            enabled = run(compiler, "--compile", f"-ext:{extension}", "-o", out, source, env=env)
             disabled = run(compiler, "--compile", "--no-extensions", "--no-output", source, env=env)
             failed = enabled.returncode != 0 or not (out / "Test.class").is_file() or disabled.returncode == 0
             if failed:
@@ -2465,7 +2465,7 @@ def main():
         for name, java, extensions, expected, classes in public_type_cases:
             source.write_text(java, encoding="utf-8")
             out = root / name
-            flags = [f"-ex:{extensions}"] if extensions else []
+            flags = [f"-ext:{extensions}"] if extensions else []
             actual = run(compiler, "--compile", "--no-extensions", *flags, "-o", out, source, env=env)
             output = actual.stdout + actual.stderr
             emitted = {path.relative_to(out).with_suffix("").as_posix() for path in out.rglob("*.class")}
@@ -2512,7 +2512,7 @@ def main():
         source = root / "Test.java"
         for name, java, expected in default_parameter_cases:
             source.write_text(java, encoding="utf-8")
-            actual = run(compiler, "--compile", "-ex:default-parameters", "-o", root, source, env=env)
+            actual = run(compiler, "--compile", "-ext:default-parameters", "-o", root, source, env=env)
             output = actual.stdout + actual.stderr
             if expected is None:
                 checked = run(javac.with_stem("java"), "-Xverify:all", "-cp", root, "Test", env=env)
@@ -2541,7 +2541,7 @@ def main():
                 System.out.println(constant() + "," + runtime() + "," + runtime(4) + "," + calls + "," + dependent(8));
             }
         }""", encoding="utf-8")
-        actual = run(compiler, "--compile", "-ex:default-parameters", "-o", root, source, env=env)
+        actual = run(compiler, "--compile", "-ext:default-parameters", "-o", root, source, env=env)
         checked = run(javac.with_stem("java"), "-Xverify:all", "-cp", root, "Test", env=env)
         dump = run(javac.with_stem("javap"), "-c", "-p", root / "Test.class")
         failed = (actual.returncode != 0 or checked.returncode != 0 or checked.stdout.strip() != "7,11,4,1,9"
@@ -2589,7 +2589,7 @@ def main():
                               + ' static class Constructed { String value; Constructed() { goto FIRST; '
                                 '{ BACK: value = "ok"; goto END; } FIRST: goto BACK; END: ; } } }',
                               encoding="utf-8")
-            actual = run(compiler, "--compile", "-ex:goto,keyword-identifiers,default-parameters",
+            actual = run(compiler, "--compile", "-ext:goto,keyword-identifiers,default-parameters",
                          "-o", root, source, env=env)
             output = actual.stdout + actual.stderr
             if expected is None:

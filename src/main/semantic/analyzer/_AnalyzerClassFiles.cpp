@@ -100,6 +100,7 @@ namespace javac::semantic
                     .constantValue = field.getConstantValue(file, *parsed)
                 }
             });
+            readApiFlags(id, file, field.attributes);
             scope.variables[ustr(*name)].push_back({id});
         }
 
@@ -165,6 +166,7 @@ namespace javac::semantic
                 }
             });
 
+            readApiFlags(id, file, method.attributes);
             ExecutableSymbol& executable = queryAsExecutableSymbol(id);
             for (ustr_view name : method.getExceptionNames(file))
             {
@@ -368,6 +370,7 @@ namespace javac::semantic
         }
 
         const SymbolId id = addSymbol(smove(symbol));
+        readApiFlags(id, classFile, classFile.getClassAttributes());
         queryScope(memberScope).owner = id;
         queryScope(parentScope).types[simpleName].push_back({id});
         auto& registered = queryAsTypeSymbol(id);

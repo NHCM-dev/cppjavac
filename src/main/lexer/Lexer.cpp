@@ -4,6 +4,7 @@
 
 #include "Lexer.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "main/util/MathUtil.h"
@@ -53,6 +54,58 @@ namespace javac::lex
             sourceOffsets.push_back(start);
         }
         return translated;
+    }
+
+    // Text blocks normalize line endings and strip incidental whitespace before
+    // interpreting escapes. The final (possibly blank) line includes the closing indent.
+    static opt<ustr> decodeTextBlock(ustr_view body)
+    {
+        std::vector<ustr_view> lines;
+        size_t indent = body.size();
+        constexpr ustr_view spaces = u" \t\f";
+        for (;;)
+        {
+            const auto end = body.find_first_of(u"\r\n");
+            auto line = body.substr(0, end);
+            const auto first = line.find_first_not_of(spaces);
+            if (first != line.npos || end == body.npos)
+                indent = std::min(indent, std::min(first, line.size()));
+            lines.push_back(line);
+            if (end == body.npos) break;
+            body.remove_prefix(end + (body.substr(end).starts_with(u"\r\n") ? 2 : 1));
+        }
+        ustr result;
+        for (size_t i = 0; i < lines.size(); ++i)
+        {
+            auto line = lines[i];
+            line.remove_prefix(std::min(line.size(), indent));
+            line = line.substr(0, line.find_last_not_of(spaces) + 1);
+            bool continued = false;
+            for (size_t j = 0; j < line.size(); ++j)
+            {
+                const auto ch = line[j];
+                if (ch != u'\\') result += ch;
+                else if (++j == line.size()) continued = true;
+                else if (line[j] >= u'0' && line[j] <= u'7')
+                {
+                    auto n = line[j] - u'0';
+                    const size_t limit = j + (n <= 3 ? 3 : 2);
+                    while (j + 1 < line.size() && j + 1 < limit && line[j+1] >= u'0' && line[j+1] <= u'7')
+                        n = 8 * n + line[++j] - u'0';
+                    result += static_cast<char16_t>(n);
+                }
+                else
+                {
+                    constexpr ustr_view escapes = u"btnfr\"'\\s";
+                    constexpr ustr_view values = u"\b\t\n\f\r\"'\\ ";
+                    const auto pos = escapes.find(line[j]);
+                    if (pos == escapes.npos) return std::nullopt;
+                    result += values[pos];
+                }
+            }
+            if (!continued && i + 1 < lines.size()) result += u'\n';
+        }
+        return result;
     }
 
     Lexer::Lexer(ustr_view sourceCode, std::set<JavacExtension> extensions,
@@ -250,6 +303,10 @@ namespace javac::lex
                         appendRest(length);
                         literalValue += value;
                     }
+                    else if (currentChar == u's' && static_cast<int>(sourceLangLevel) >= 15)
+                    {
+                        literalValue += u' ';
+                    }
                     else if (const auto index = escapes.find(currentChar); index != escapes.npos)
                     {
                         literalValue += escapeValues[index];
@@ -321,6 +378,49 @@ namespace javac::lex
 
             if (currentChar == u'"' || currentChar == u'\'')
             {
+                if (static_cast<int>(sourceLangLevel) >= 15 && source.substr(offset).starts_with(u"\"\"\""))
+                {
+                    auto cursor = offset + 3;
+                    while (cursor < sourceSize && isWhitespace(source[cursor])) ++cursor;
+                    if (cursor < sourceSize && (source[cursor] == u'\n' || source[cursor] == u'\r'))
+                    {
+                        cursor += source.substr(cursor).starts_with(u"\r\n") ? 2 : 1;
+                        ++line;
+                        column = 0;
+                        const auto begin = cursor;
+                        bool escaped = false;
+                        while (cursor < sourceSize && (escaped || !source.substr(cursor).starts_with(u"\"\"\"")))
+                        {
+                            const auto ch = source[cursor++];
+                            escaped = !escaped && ch == u'\\';
+                            if (ch == u'\r' || ch == u'\n')
+                            {
+                                if (ch == u'\r' && cursor < sourceSize && source[cursor] == u'\n') ++cursor;
+                                ++line;
+                                column = 0;
+                            }
+                            else ++column;
+                        }
+                        const bool closed = cursor < sourceSize;
+                        auto value = decodeTextBlock(source.substr(begin, cursor - begin));
+                        const auto end = closed ? cursor + 3 : cursor;
+                        if (closed) column += 3;
+                        tokenRange.end = {originalOffset(end), line, column + 1};
+                        const bool badUnicode = invalidEscapeOffset != invalidEscapes.end() && *invalidEscapeOffset < end;
+                        while (invalidEscapeOffset != invalidEscapes.end() && *invalidEscapeOffset < end)
+                            ++invalidEscapeOffset;
+                        if (badUnicode) pushInvalid(InvalidTokenType::InvalidUnicodeEscape);
+                        else if (!closed) pushInvalid(InvalidTokenType::NoneFinishStringLiteral);
+                        else if (!value) pushInvalid(InvalidTokenType::InvalidEscapeSequence);
+                        else
+                        {
+                            tokenBuffer = smove(*value);
+                            pushToken(TokenType::StringLiteral);
+                        }
+                        offset = end - 1;
+                        continue;
+                    }
+                }
                 needEndString = currentChar == u'"';
                 needEndChar = currentChar == u'\'';
                 literalValue.clear();

@@ -54,6 +54,8 @@ Options:
     @<arg file>                         Read compiler arguments from a UTF-8 file.
                                         Nested argument files are not expanded.
 
+    --list-extensions                   List available compiler extensions
+    --list-optimizations                List available compiler optimizations
     -ext, --extension:{<name[,name...]>:all}
                                         Enable compiler extensions
     -opt, --optimization:{<name[,name...]>:all}
@@ -68,20 +70,25 @@ Options:
 
     -cp, --class-path, --classpath <path...>
                                         Add classpath entries
-    --module-path <path...>             Add module path entries
+    -mp, --module-path, --modulepath <path...>
+                                        Add module path entries
 
                                         Separate path entries with ; on Windows or : on Linux and macOS.
                                         Quote the list when required by the shell. These three options
                                         may also be repeated.
 
-    -h <path>                           Assign where to generate .h include files for native methods
+    -h, --header, --headers <path>      Assign where to generate .h include files for native methods
                                         implementation
 
     -g, --generate-debug:{lines,vars,source:none}
                                         Generate debug information
 
-    --list-extensions                   List available compiler extensions
-    --list-optimizations                List available compiler optimizations
+    --list-warnings                     List warning names, groups and defaults
+    -Wall, -Wextra, -Weverything        Enable standard, additional or all warnings
+    -W<name>, -Wno-<name>               Enable or disable a warning or group
+    -Werror, -Wno-error                 Treat warnings as errors or restore warnings
+    -Werror=<name>, -Wno-error=<name>   Promote or exempt a warning or group
+    -Wno-everything, -w                 Disable all warnings
 
     --source <8-25>                     Set the source language level
     --target <8-25>                     Set the target class file level
@@ -90,7 +97,6 @@ Options:
     --encoding <name>                   Set the source file encoding
 
     -noout, --no-output                 Disable writing results to files as output
-    --nowarn                            Suppress compiler warnings
     --version                           Print the compiler version
     --help                              Print this help message
     -v, --verbose                       Print debug information while compiling

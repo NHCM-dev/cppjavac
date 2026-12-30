@@ -214,6 +214,7 @@ namespace javac::ast
             {
                 StringExpr stringExpr;
                 stringExpr.value = token.content;
+                stringExpr.textBlock = token.range.begin.line != token.range.end.line;
                 stringExpr.range = advance().range;
                 return makeUniq<StringExpr>(stringExpr);
             }

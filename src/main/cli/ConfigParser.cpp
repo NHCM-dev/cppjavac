@@ -141,7 +141,7 @@ namespace javac
             throw std::invalid_argument("No arguments given");
         }
         if (jcutils::contains(args, "--help") || jcutils::contains(args, "--version")
-            || jcutils::contains(args, "--list-extensions")
+            || jcutils::contains(args, "--list-extensions") || jcutils::contains(args, "--list-warnings")
             || jcutils::contains(args, "--list-optimizations"))
         {
             return nullptr;
@@ -165,7 +165,7 @@ namespace javac
         LangLevel sourceLangLevel = LangLevel::Eight;
         LangLevel targetLangLevel = LangLevel::Eight;
         bool verbose = false;
-        bool nowarn = false;
+        WarningOptions warnings;
         bool noOutput = false;
         auto extensions = DefaultExtension;
         auto optimizations = DefaultOptimization;
@@ -266,7 +266,7 @@ namespace javac
                 i += !attached;
                 continue;
             }
-            if (argIs("-h"))
+            if (argIs("-h", "--header", "--headers"))
             {
                 if (!includePath.empty())
                     throw std::invalid_argument("Duplicate JNI header output path given");
@@ -286,7 +286,7 @@ namespace javac
                 i += !attached;
                 continue;
             }
-            if (argIs("--module-path"))
+            if (argIs("-mp", "--modulepath", "--module-path"))
             {
                 if (!hasNextArg)
                 {
@@ -316,9 +316,9 @@ namespace javac
                 continue;
             }
 
-            if (argIs("--nowarn"))
+            if (arg.starts_with("-W") || arg == "-w")
             {
-                nowarn = true;
+                warnings.parse(arg);
                 continue;
             }
 
@@ -438,7 +438,7 @@ namespace javac
             .useReleasePlatform = releaseGiven,
 
             .verbose = verbose,
-            .nowarn = nowarn,
+            .warnings = warnings,
             .noOutput = noOutput,
 
             .extensions = extensions,

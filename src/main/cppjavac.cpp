@@ -74,6 +74,18 @@ int main(int argc, char** argv)
         return 0;
     }
 
+    if (jcutils::contains(javac::args, "--list-warnings"))
+    {
+        jcutils::printInfoBy("Warnings (-Wall, -Wextra, -Weverything, -Wunused)");
+        for (const auto& warning : javac::warningList)
+        {
+            const auto group = warning.group == javac::WarningGroup::Default ? "(ON)  "
+                : warning.group == javac::WarningGroup::All ? "(all) " : "(extra) ";
+            jcutils::print(std::string(group) + "-W" + std::string(warning.name) + "  " + std::string(warning.description));
+        }
+        return 0;
+    }
+
     if (jcutils::contains(javac::args, "--list-extensions"))
     {
         jcutils::printInfoBy("List of currently supported compiler extensions");

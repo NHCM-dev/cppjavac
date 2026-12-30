@@ -17,6 +17,7 @@
 #include "main/ast/parser/Parser.h"
 #include "main/bytecode/defs/GenericSignature.h"
 #include "main/semantic/ClasspathReader.h"
+#include "main/semantic/WarningAnalysis.h"
 #include "main/semantic/semanticdefs/SemanticResult.h"
 #include "main/util/DataUtil.h"
 
@@ -638,7 +639,10 @@ namespace javac::semantic
 
 
         
+        ApiMetadata apiMetadata;
+        void readApiFlags(SymbolId id, const bc::ClassFile& file, std::span<const bc::AttributeInfo> attributes);
     public:
+        ApiMetadata takeApiMetadata() { return std::move(apiMetadata); }
         SemanticAnalyzer(
             const std::map<Path, ast::ParserResult>& results,
             const std::vector<Path>& classPaths = {}, const std::vector<Path>& modulePaths = {},
