@@ -11,6 +11,38 @@
 
 namespace javac::semantic
 {
+    static bool signaturePolymorphic(const SemanticResult& result, SymbolId method)
+    {
+        const auto& symbol = result.requireSymbol(method);
+        if (!jcutils::contains(symbol.modifiers, FlagType::Native))
+            return false;
+        const auto& owner = result.requireTypeSymbol(symbol.owner).binaryName;
+        return owner == u"java.lang.invoke.MethodHandle" || owner == u"java.lang.invoke.VarHandle";
+    }
+
+    // Only the immediately enclosing cast or expression statement changes the
+    // return descriptor of a signature-polymorphic Object-returning call.
+    static bool setPolymorphicReturn(SemanticResult& result, const ast::Expr* expr, TypeId type)
+    {
+        const auto* call = dynamic_cast<const ast::CallExpr*>(expr);
+        if (!call || type == TypeId::Invalid)
+            return false;
+        auto entry = result.invocations.find(call);
+        if (entry == result.invocations.end())
+            return false;
+        auto& invocation = entry->second;
+        const auto* target = std::get_if<SymbolId>(&invocation.target);
+        if (!target || !signaturePolymorphic(result, *target))
+            return false;
+        auto& method = std::get<ExecutableSymbol>(result.symbols.at(*target).data);
+        const auto* declared = std::get_if<DeclaredType>(&result.requireType(method.returnType));
+        if (method.isVarargs || !declared || result.requireTypeSymbol(declared->declaration).binaryName != JAVA_LANG_OBJECT)
+            return false;
+        method.returnType = invocation.signature.returnType = type;
+        result.expressions[expr].type = type;
+        return true;
+    }
+
     // A missing result leaves completion to a control-flow analysis pass.
     opt<bool> SemanticAnalyzer::completesNormally(const ast::Statement& statement) const
     {
@@ -1797,6 +1829,7 @@ namespace javac::semantic
         } else if (const auto* expr = dynamic_cast<const ast::ExprStatement*>(input))
         {
             expression(expr->expression);
+            setPolymorphicReturn(result, expr->expression.get(), typeVoid());
         } else if (const auto* ret = dynamic_cast<const ast::ReturnStatement*>(input))
         {
             const SymbolId owner = queryScope(scopeId).owner;
@@ -2390,7 +2423,36 @@ namespace javac::semantic
         if (const auto* expr = dynamic_cast<const ast::CallExpr*>(&input))
         {
             const SymbolId method = resolveMethod(*expr, sourceUnitId, scopeId, expected);
-            return method == SymbolId::Invalid ? TypeId::Invalid : result.invocations.at(expr).signature.returnType;
+            if (method == SymbolId::Invalid)
+                return TypeId::Invalid;
+            auto& invocation = result.invocations.at(expr);
+            if (!probingLambdaBody && queryAsExecutableSymbol(method).isVarargs && signaturePolymorphic(result, method))
+            {
+                // JLS 15.12.3: the JVM descriptor uses the actual argument types.
+                // Keep the declaration intact for other calls to the same handle.
+                const auto target = addSymbol(querySymbol(method));
+                auto& executable = queryAsExecutableSymbol(target);
+                executable.isVarargs = false;
+                executable.parameters.clear();
+                invocation.usesVariableArity = false;
+                invocation.signature.parameterTypes.clear();
+                for (const auto& argument : expr->arguments)
+                {
+                    const auto* info = result.findExpression(*argument);
+                    if (!info || info->type == TypeId::Invalid)
+                        return TypeId::Invalid;
+                    auto type = eraseType(info->type);
+                    if (const auto* special = std::get_if<SpecialType>(&queryType(type)); special && *special == SpecialType::Null)
+                        type = addType(DeclaredType{.declaration = resolveTypeSymbol(u"java.lang.Void", sourceUnitId)});
+                    invocation.signature.parameterTypes.push_back(type);
+                    executable.parameters.push_back(addSymbol(SymbolRecord{
+                        .owner = target, .data = VariableSymbol{.kind = VariableKind::Parameter, .type = type}
+                    }));
+                }
+                invocation.target = target;
+                result.references.insert_or_assign(expr->callee.get(), target);
+            }
+            return invocation.signature.returnType;
         }
         if (const auto* expr = dynamic_cast<const ast::NameExpr*>(&input))
         {
@@ -2464,6 +2526,8 @@ namespace javac::semantic
             {
                 return target;
             }
+            if (setPolymorphicReturn(result, expr->value.get(), target))
+                return target;
 
             const auto* primitive = std::get_if<PrimitiveType>(&queryType(target));
             const auto* source = std::get_if<PrimitiveType>(&queryType(actual));
@@ -2653,10 +2717,7 @@ namespace javac::semantic
                 const bool equality = compare->op == ast::CompareOp::Equal || compare->op == ast::CompareOp::NotEqual;
                 const bool references = !std::holds_alternative<PrimitiveType>(queryType(left))
                     && !std::holds_alternative<PrimitiveType>(queryType(right));
-                if (bothNumeric || (equality && (bothBoolean || (references
-                    && (canInvokeWith(left, right, false) || canInvokeWith(right, left, false)
-                        || (std::holds_alternative<DeclaredType>(queryType(left))
-                            && std::holds_alternative<DeclaredType>(queryType(right))))))))
+                if (bothNumeric || (equality && (bothBoolean || (references && canCastReference(left, right)))))
                 {
                     return typeBoolean();
                 }
@@ -2826,7 +2887,7 @@ namespace javac::semantic
                     }
                     if (thisExpr)
                     {
-                        return addType(DeclaredType{.declaration = scope.owner});
+                        return declarationType(scope.owner);
                     }
                     return queryAsTypeSymbol(scope.owner).superclass;
                 }

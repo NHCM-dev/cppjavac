@@ -686,10 +686,7 @@ namespace javac::semantic
                         const auto& scope = queryScope(s);
                         if (scope.kind != ScopeKind::Type)
                             continue;
-                        DeclaredType open{.declaration = scope.owner};
-                        for (const auto parameter : queryAsTypeSymbol(scope.owner).typeParameters)
-                            open.arguments.push_back(addType(TypeVariable{.declaration = parameter}));
-                        enclosingInstance = projectReceiver(addType(smove(open)), owner);
+                        enclosingInstance = projectReceiver(declarationType(scope.owner), owner);
                         if (enclosingInstance != TypeId::Invalid)
                             break;
                     }
@@ -773,6 +770,16 @@ namespace javac::semantic
                 }
             }
         }
+    }
+
+    TypeId SemanticAnalyzer::declarationType(SymbolId type)
+    {
+        DeclaredType open{.declaration = type};
+        if (requiresEnclosingInstance(type))
+            open.enclosingType = declarationType(querySymbol(type).owner);
+        for (const auto parameter : queryAsTypeSymbol(type).typeParameters)
+            open.arguments.push_back(addType(TypeVariable{.declaration = parameter}));
+        return addType(smove(open));
     }
 
     bool SemanticAnalyzer::requiresEnclosingInstance(SymbolId type)

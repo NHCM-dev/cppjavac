@@ -601,6 +601,7 @@ namespace javac::semantic
         ScopeId fieldInitializerScope(SymbolId field, const ast::ASTNode& declaration);
         bool isStaticContext(const ScopeRecord& scope);
         bool hasEnclosingInstance(SymbolId owner, ScopeId scope);
+        TypeId declarationType(SymbolId type);
         bool requiresEnclosingInstance(SymbolId type);
         opt<bool> constantCondition(const ast::Expr* expression) const;
         bool isUncheckedException(TypeId type, SourceUnitId sourceUnitId);

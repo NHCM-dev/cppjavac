@@ -639,7 +639,7 @@ namespace javac::semantic
                         return fail(SemanticErrorKind::IllegalForwardReference, fields);
                     }
                     if (fieldType && querySymbol(fields.front()).owner != scope.owner)
-                        *fieldType = receiverFieldType(addType(DeclaredType{.declaration = scope.owner}), fields.front(), nullptr);
+                        *fieldType = receiverFieldType(declarationType(scope.owner), fields.front(), nullptr);
                     return fields.front();
                 }
                 requireStatic |= jcutils::contains(querySymbol(scope.owner).modifiers, FlagType::Static);

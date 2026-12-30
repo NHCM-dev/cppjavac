@@ -473,6 +473,10 @@ namespace javac::bc
         {
             modifiers.push_back(FlagType::Abstract);
         }
+        if (hasFlag(accessFlags, MethodAccessFlag::NATIVE))
+        {
+            modifiers.push_back(FlagType::Native);
+        }
         return modifiers;
     }
 

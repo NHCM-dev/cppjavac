@@ -10,6 +10,54 @@ import zipfile
 
 CASES = [
     (
+        "generic-this-and-qualified-this",
+        "class Test<T> { Test<T> self(){return this;} class Inner { Test<T> parent(){return Test.this;} } }",
+        [],
+    ),
+    (
+        "generic-this-remains-invariant",
+        "class Test<T> { Test<String> self(){return this;} }",
+        ["cannot return"],
+    ),
+    (
+        "diamond-inside-own-generic-class",
+        "class Test<T> {Test(T[] a){} Test<T> copy(T[] a){return new Test<>(a);} "
+        "Test<String> other(String[] a){return new Test<>(a);}}",
+        [],
+    ),
+    (
+        "diamond-in-generic-class-can-change-argument",
+        "class Test<T> {Test(T x){} Test<Test<T>> nest(){return new Test<>(this);}}",
+        [],
+    ),
+    (
+        "recursive-method-with-captured-wildcard",
+        "import java.util.*; class Test { <T> void visit(List<T> xs, Comparator<? super T> c){visit(xs,c);} }",
+        [],
+    ),
+    (
+        "overload-specific-array-versus-inferred-type",
+        "class Test {static <T> String f(T x,T y){return null;} static int f(Object[] x,Object[] y){return 0;} "
+        "int call(Object[] a){return f(a,a);}}",
+        [],
+    ),
+    (
+        "recursive-overload-specific-list",
+        "import java.util.*; class Test {<T> String f(List<?> xs,T x){return null;} "
+        "<T> int f(Iterable<?> xs,T x){String s=f((List<?>)xs,x);return 1;}}",
+        [],
+    ),
+    (
+        "reference-equality-with-capture",
+        "import java.util.*; class Test<T> {boolean f(List<?> xs,T t){return xs.get(0)==t || t==this;}}",
+        [],
+    ),
+    (
+        "reference-equality-rejects-disjoint-bounds",
+        "class Test<T extends Number> {boolean f(T n,String s){return n==s;}}",
+        ["invalid operand types"],
+    ),
+    (
         "implicit-object-methods-on-interface-and-type-variable",
         "interface I { boolean equals(String x); } class Test<T> { "
         "Class<? extends I> f(I i,T t){ if(i.equals(t)) t.toString(); i.hashCode(); return i.getClass(); } }",

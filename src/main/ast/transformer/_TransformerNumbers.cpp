@@ -359,17 +359,27 @@ namespace javac
         if (!expr)
             return;
         const TypeId type = expressionType(*expr);
+        const auto checkRead = [&](TypeId runtime)
+        {
+            if (runtime == TypeId::Invalid || !needsCheckCast(runtime, type))
+                return;
+            // An erased generic result only needs to satisfy the receiving context.
+            // Unboxing and receiver expressions still need the resolved type.
+            const auto* context = semantics.findType(target);
+            const auto required = context && targetPhase == Phase::Context
+                && (std::holds_alternative<semantic::DeclaredType>(*context)
+                    || std::holds_alternative<semantic::ArrayType>(*context)) ? target : type;
+            if (needsCheckCast(runtime, required))
+                wrap(expr, ast::ConversionKind::CheckCast, required);
+        };
         if (auto* conversion = dynamic_cast<ast::ConversionExpr*>(expr.get()))
         {
             expression(conversion->value);
         } else if (auto* call = dynamic_cast<ast::CallExpr*>(expr.get()))
         {
             LoweringWalker::expression(expr);
-            if (const auto bound = semantics.findExecutableCall(*call);
-                phase == Phase::Context && bound && needsCheckCast(bound->executable.returnType, type))
-            {
-                wrap(expr, ast::ConversionKind::CheckCast, type);
-            }
+            if (const auto bound = semantics.findExecutableCall(*call); phase == Phase::Context && bound)
+                checkRead(bound->executable.returnType);
         } else if (auto* loweredUpdate = dynamic_cast<ast::UpdateExpr*>(expr.get()))
         {
             lvalue(loweredUpdate->target);
@@ -437,11 +447,7 @@ namespace javac
         {
             LoweringWalker::expression(expr);
             if (phase == Phase::Context)
-            {
-                const auto runtime = runtimeReadType(*expr);
-                if (runtime != TypeId::Invalid && needsCheckCast(runtime, type))
-                    wrap(expr, ast::ConversionKind::CheckCast, type);
-            }
+                checkRead(runtimeReadType(*expr));
         }
         if (phase == targetPhase && target != TypeId::Invalid)
             convert(expr, target);

@@ -177,12 +177,7 @@ namespace javac::semantic
         const SymbolId inheritedOwner = querySymbol(inherited).owner;
         const ExecutableSymbol& executable = queryAsExecutableSymbol(method);
         const ExecutableSymbol& inheritedExecutable = queryAsExecutableSymbol(inherited);
-        DeclaredType openOwner{.declaration = owner};
-        for (SymbolId parameter : queryAsTypeSymbol(owner).typeParameters)
-        {
-            openOwner.arguments.push_back(addType(TypeVariable{.declaration = parameter}));
-        }
-        auto inheritedBindings = receiverBindings(projectReceiver(addType(smove(openOwner)), inheritedOwner));
+        auto inheritedBindings = receiverBindings(projectReceiver(declarationType(owner), inheritedOwner));
         if (executable.typeParameters.size() == inheritedExecutable.typeParameters.size())
         {
             for (std::size_t i = 0; i < executable.typeParameters.size(); ++i)
@@ -837,7 +832,7 @@ namespace javac::semantic
                     if (!candidates.empty())
                     {
                         requireStatic |= scope.owner == constructing;
-                        receiver = addType(DeclaredType{.declaration = scope.owner});
+                        receiver = declarationType(scope.owner);
                         break;
                     }
                     requireStatic |= jcutils::contains(querySymbol(scope.owner).modifiers, FlagType::Static);
@@ -1161,6 +1156,36 @@ namespace javac::semantic
             }
             if (explicitTypes.empty() && !signature->typeParameters.empty())
             {
+                // Inside a generic declaration the caller's T is a proper type, even when
+                // the callee is the same method or a diamond constructor of the same class.
+                std::unordered_map<SymbolId, TypeId> fresh;
+                for (ScopeId scope = scopeId; scope != ScopeId::Invalid; scope = queryScope(scope).parent)
+                {
+                    const auto owner = queryScope(scope).owner;
+                    if (owner != candidate && !(inferReceiver && owner == symbol.owner))
+                        continue;
+                    if (signature == method)
+                        inferred = *method;
+                    for (auto& parameter : inferred.typeParameters)
+                    {
+                        const auto original = parameter;
+                        parameter = addSymbol(SymbolRecord{.name = querySymbol(original).name, .data = TypeParameterSymbol{}});
+                        fresh.emplace(original, addType(TypeVariable{.declaration = parameter}));
+                    }
+                    for (const auto& [original, replacement] : fresh)
+                    {
+                        const auto parameter = std::get<TypeVariable>(queryType(replacement)).declaration;
+                        for (const auto bound : queryAsTypeParameterSymbol(original).upperBounds)
+                            queryAsTypeParameterSymbol(parameter).upperBounds.push_back(substituteType(bound, fresh));
+                    }
+                    for (auto& parameter : effective)
+                        parameter = substituteType(parameter, fresh);
+                    inferred.returnType = substituteType(inferred.returnType, fresh);
+                    for (auto& thrown : inferred.thrownTypes)
+                        thrown = substituteType(thrown, fresh);
+                    signature = &inferred;
+                    break;
+                }
                 const auto receiverTypes = bindings;
                 std::vector<InferenceConstraint> constraints;
                 const TypeId returnType = substituteType(signature->returnType, bindings);
@@ -1339,6 +1364,8 @@ namespace javac::semantic
                 {
                     return std::nullopt;
                 }
+                for (const auto& [original, replacement] : fresh)
+                    bindings.insert_or_assign(original, substituteType(replacement, bindings));
                 for (const InferenceConstraint& constraint : constraints)
                 {
                     if (constraint.explicitLambdaParameter)
@@ -1465,10 +1492,36 @@ namespace javac::semantic
 
             const auto moreSpecific = [&](const ApplicableMethod& left, const ApplicableMethod& right)
             {
+                const auto& first = queryAsExecutableSymbol(left.symbol);
+                const auto& second = queryAsExecutableSymbol(right.symbol);
+                // A generic formal T does not become as specific as an overload's
+                // concrete parameter merely because this call inferred that type.
+                const auto genericFormal = [&](const ExecutableSymbol& method, std::size_t i)
+                {
+                    if (method.typeParameters.empty() || !explicitTypes.empty())
+                        return TypeId::Invalid;
+                    const auto index = std::min(i, method.parameters.size() - 1);
+                    TypeId type = queryAsVariableSymbol(method.parameters[index]).type;
+                    if (phase == InvocationPhase::VariableArity && index + 1 == method.parameters.size())
+                        type = std::get<ArrayType>(queryType(type)).component;
+                    const auto* variable = std::get_if<TypeVariable>(&queryType(type));
+                    return variable && jcutils::contains(method.typeParameters, variable->declaration)
+                        ? type : TypeId::Invalid;
+                };
                 for (std::size_t i = 0; i < left.effectiveParameters.size(); ++i)
                 {
-                    const TypeId a = left.effectiveParameters[i];
+                    const TypeId firstVariable = genericFormal(first, i);
+                    const TypeId secondVariable = genericFormal(second, i);
+                    const TypeId a = firstVariable == TypeId::Invalid ? left.effectiveParameters[i] : firstVariable;
                     const TypeId b = right.effectiveParameters[i];
+                    if (secondVariable != TypeId::Invalid)
+                    {
+                        const auto variable = std::get<TypeVariable>(queryType(secondVariable)).declaration;
+                        const auto& bounds = queryAsTypeParameterSymbol(variable).upperBounds;
+                        if (std::ranges::all_of(bounds, [&](TypeId bound)
+                            { return canInvokeWith(a, substituteType(bound, {{variable, a}}), false); }))
+                            continue;
+                    }
                     if (canInvokeWith(a, b, false))
                         continue;
                     const ast::Expr* expression = i < arguments.size() ? polyArgument(arguments[i].get()) : nullptr;

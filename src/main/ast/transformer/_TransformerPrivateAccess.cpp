@@ -28,7 +28,7 @@ namespace javac
             std::map<SymbolId, std::vector<uptr<ast::Decl>>> generated;
             std::map<SymbolId, SymbolId> methods;
             std::map<SymbolId, SymbolId> constructors;
-            std::map<SymbolId, semantic::FieldAccessors> fields;
+            std::map<std::pair<SymbolId, SymbolId>, semantic::FieldAccessors> fields;
 
             void declaration(ast::Decl& node) override;
             void statement(ast::Statement* node) override;
@@ -43,7 +43,8 @@ namespace javac
                 TypeId type, ustr name);
             uptr<ast::MethodDecl> method(SymbolId targetOwner, ustr name, TypeId returns);
             SymbolId methodBridge(SymbolId target);
-            SymbolId fieldBridge(SymbolId target, bool write);
+            SymbolId fieldBridge(SymbolId host, SymbolId target, bool write);
+            SymbolId fieldBridgeHost(SymbolId field, const ast::Expr& expr) const;
             SymbolId constructorBridge(SymbolId target);
             void adjustConstructor(const ast::ASTNode& node, std::vector<uptr<ast::Expr>>& arguments);
             void adjustMethod(ast::CallExpr& call);
@@ -175,16 +176,67 @@ namespace javac
             return id;
         }
 
-        SymbolId PrivateAccessLowering::fieldBridge(SymbolId target, bool write)
+        SymbolId PrivateAccessLowering::fieldBridgeHost(SymbolId field, const ast::Expr& expr) const
+        {
+            const auto& symbol = semantics.requireSymbol(field);
+            if (crossesPrivate(field))
+                return symbol.owner;
+            if (std::ranges::find(symbol.modifiers, FlagType::Protected) == symbol.modifiers.end())
+                return SymbolId::Invalid;
+
+            // Across packages the JVM checks both the accessing class and the
+            // receiver. A nested class must go through its enclosing subclass.
+            const auto package = [&](SymbolId id)
+            {
+                while (semantics.findTypeSymbol(id))
+                    id = semantics.requireSymbol(id).owner;
+                return id;
+            };
+            if (package(owner) == package(symbol.owner))
+                return SymbolId::Invalid;
+            const auto subclass = [&](SymbolId type, SymbolId base)
+            {
+                while (type != SymbolId::Invalid)
+                {
+                    if (type == base)
+                        return true;
+                    const auto parent = semantics.requireTypeSymbol(type).superclass;
+                    if (parent == TypeId::Invalid)
+                        break;
+                    type = std::get<semantic::DeclaredType>(semantics.requireType(parent)).declaration;
+                }
+                return false;
+            };
+            const auto* access = dynamic_cast<const ast::MemberAccessExpr*>(&expr);
+            const bool isStatic = std::ranges::find(symbol.modifiers, FlagType::Static) != symbol.modifiers.end();
+            SymbolId receiver = owner;
+            if (!isStatic && access)
+            {
+                const auto* info = semantics.findExpression(*access->receiver);
+                const auto* type = info ? semantics.findType(info->type) : nullptr;
+                const auto* declared = type ? std::get_if<semantic::DeclaredType>(type) : nullptr;
+                if (!declared)
+                    return SymbolId::Invalid;
+                receiver = declared->declaration;
+            }
+            for (auto host = owner; semantics.findTypeSymbol(host); host = semantics.requireSymbol(host).owner)
+            {
+                if (subclass(host, symbol.owner) && (isStatic || subclass(receiver, host)))
+                    return host == owner ? SymbolId::Invalid : host;
+            }
+            return SymbolId::Invalid;
+        }
+
+        SymbolId PrivateAccessLowering::fieldBridge(SymbolId host, SymbolId target, bool write)
         {
             const auto& symbol = semantics.requireSymbol(target);
             const auto type = semantics.requireVariable(target).type;
             const bool isStatic = std::ranges::find(symbol.modifiers, FlagType::Static) != symbol.modifiers.end();
-            auto node = method(symbol.owner, numberedName(write ? generated::ACCESS_STORE_PREFIX : generated::ACCESS_LOAD_PREFIX,
+            auto node = method(host, numberedName(write ? generated::ACCESS_STORE_PREFIX : generated::ACCESS_LOAD_PREFIX,
                 static_cast<std::size_t>(target)), type);
             const auto id = semantics.requireDeclarationId(*node);
-            auto recv = isStatic ? receiver(symbol.owner, true)
-                : local(parameter(id, *node, node->parameters, classType(symbol.owner), generated::RECEIVER));
+            auto recv = isStatic ? receiver(host, true)
+                : local(parameter(id, *node, node->parameters, classType(host), generated::RECEIVER));
 
             auto ret = makeUniq<ast::ReturnStatement>();
             ret->value = member(target, smove(recv));
@@ -198,7 +250,7 @@ namespace javac
                 ret->value = smove(assign);
             }
             node->body->statements.push_back(smove(ret));
-            generated[symbol.owner].push_back(smove(node));
+            generated[host].push_back(smove(node));
             return id;
         }
 
@@ -351,15 +403,18 @@ namespace javac
                 const auto id = semantics.findReferenceId(*expr);
                 const auto* variable = id ? semantics.findVariable(*id) : nullptr;
                 if (!variable || variable->kind != semantic::VariableKind::Field
-                    || variable->constantValue || !crossesPrivate(*id))
+                    || variable->constantValue)
                     return;
-                auto [entry, inserted] = fields.try_emplace(*id);
+                const auto host = fieldBridgeHost(*id, *expr);
+                if (host == SymbolId::Invalid)
+                    return;
+                auto [entry, inserted] = fields.try_emplace(std::pair{host, *id});
                 if (inserted)
                 {
-                    entry->second.read = fieldBridge(*id, false);
+                    entry->second.read = fieldBridge(host, *id, false);
                     const auto& flags = semantics.requireSymbol(*id).modifiers;
                     if (std::ranges::find(flags, FlagType::Final) == flags.end())
-                        entry->second.write = fieldBridge(*id, true);
+                        entry->second.write = fieldBridge(host, *id, true);
                 }
                 semantics.privateFieldAccesses.emplace(expr.get(), entry->second);
             }

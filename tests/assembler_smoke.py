@@ -207,6 +207,52 @@ def method_opcodes(disassembly, name, parameters="int"):
     return " ".join(instructions)
 
 
+def check_nested_access_and_method_handles(compiler, javac, env, root):
+    base = root / "Parent.java"
+    base.write_text("""package api;
+        public class Parent {
+            protected int value = 12;
+            protected Parent(int n) { value = n; }
+        }
+    """, encoding="utf-8")
+    source = root / "HandleTest.java"
+    source.write_text("""import java.lang.invoke.*;
+        public class HandleTest extends api.Parent {
+            HandleTest() { super(7); }
+            class Nested extends api.Parent {
+                Nested() { super(HandleTest.this.value); }
+                int read() { return HandleTest.this.value + value; }
+            }
+            static String label;
+            @SuppressWarnings("unchecked")
+            static <T> T unchecked(Class<T> type, Object o) { return (T)o; }
+            static void setLabel(Class<?> c) { label = c.getName(); }
+            static long twice(long x) { return x * 2; }
+            public static void main(String[] args) throws Throwable {
+                MethodHandles.Lookup lookup = MethodHandles.lookup();
+                MethodHandle h = lookup.findStatic(HandleTest.class, "setLabel",
+                    MethodType.methodType(void.class, Class.class));
+                h.invokeExact((Class<?>) String.class);
+                System.out.println(label);
+                h = lookup.findStatic(HandleTest.class, "twice", MethodType.methodType(long.class, long.class));
+                System.out.println((long) h.invokeExact(21L));
+                HandleTest outer = new HandleTest();
+                System.out.println(outer.new Nested().read());
+                Object value = unchecked(String.class, Integer.valueOf(10));
+                System.out.println(value);
+            }
+        }
+    """, encoding="utf-8")
+    actual, reference = root / "handle-actual", root / "handle-reference"
+    run(compiler, "--compile", "--source", "8", "-o", actual, base, source, env=env)
+    run(javac, "-Xlint:-options", "--release", "8", "-d", reference, base, source)
+    java = javac.with_stem("java")
+    result = run(java, "-Xverify:all", "-cp", actual, "HandleTest")
+    expected = run(java, "-Xverify:all", "-cp", reference, "HandleTest")
+    if result != expected:
+        raise AssertionError(f"Expected {expected!r}, got {result!r}")
+
+
 def check_optimizations(compiler, javac, env, root):
     source = root / "OptimizationCases.java"
     source.write_text("""class ExternalConstant {
@@ -708,6 +754,7 @@ def main():
         actual_rows = sorted(re.findall(local_rows, actual_debug, re.M))
         if len(expected_rows) != 3 or actual_rows != expected_rows:
             raise AssertionError(f"Final local debug ranges: expected {expected_rows}, got {actual_rows}")
+        check_nested_access_and_method_handles(compiler, javac, env, root)
         check_implicit_arrays(compiler, javac, env, root)
         check_implicit_collections(compiler, javac, env, root)
         check_implicit_records(compiler, javac, env, root)
