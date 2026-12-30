@@ -112,6 +112,21 @@ ClassC.java
 public ClassC {}
 public ClassD {} // Legit
 ```
+## Variable shadowing
+
+`AllowVariableShadowing` is off by default. Enable it with `-ex:variable-shadowing`.
+
+A local declaration in an inner scope can reuse the name of an enclosing local variable or parameter. References resolve to the inner variable from its declaration to the end of its scope. The two variables use separate JVM local slots. Declaring the same name twice in one scope still produces a duplicate declaration error.
+
+```java
+int value = 1;
+{
+    long value = 2L;
+    System.out.println(value); // 2
+}
+System.out.println(value); // 1
+```
+
 ## Unchecked throws
 Default: **ON**  
 Extensions: `AllowUncheckedThrows`  

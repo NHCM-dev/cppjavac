@@ -197,6 +197,7 @@ namespace javac::semantic
         bool allowImplicitNewArray;
         bool allowStructureBinding;
         bool allowImplicitNewRecord;
+        bool allowVariableShadowing;
         opt<CollectionInitializer> braceInitializer(TypeId target, SourceUnitId unit, ScopeId scope);
         opt<CollectionInitializer> recordInitializer(TypeId target, SymbolId owner, SourceUnitId unit, ScopeId scope);
         opt<std::vector<std::size_t>> recordArgumentOrder(const ast::ArrayInitializerExpr& initializer,
@@ -626,7 +627,7 @@ namespace javac::semantic
             LangLevel sourceLevel = LangLevel::Eight, bool useReleasePlatform = false,
             std::function<void(std::string_view)> logVerbose = {}, bool allowUncheckedThrows = false,
             bool allowImplicitNewCollection = false, bool allowImplicitNewArray = true, bool allowStructureBinding = false,
-            bool allowImplicitNewRecord = false
+            bool allowImplicitNewRecord = false, bool allowVariableShadowing = false
             );
 
         SemanticResult analyze(std::function<void(SemanticError& error, SemanticResult& result)>* errorCallback);

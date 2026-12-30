@@ -41,7 +41,7 @@ namespace javac
             {AllowGoto, "goto"},
             {AllowPublicClassNameMismatch, "public-class-name-mismatch"},
             {AllowMultiplePublicClasses, "multiple-public-classes"},
-            // {AllowVariableShadowing, "variable-shadowing"},
+            {AllowVariableShadowing, "variable-shadowing"},
             {AllowUncheckedThrows, "unchecked-throws"},
 
             {AllowImplicitNewArray, "implicit-new-array"},

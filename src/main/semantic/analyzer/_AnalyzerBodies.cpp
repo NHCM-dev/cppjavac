@@ -1005,19 +1005,22 @@ namespace javac::semantic
         {
             for (const auto& dimension : declarator.dimensions)
                 checkAnnotations(dimension.annotations, sourceUnitId, scopeId, {u"TYPE_USE"});
-            for (ScopeId current = scope.parent; current != ScopeId::Invalid; current = queryScope(current).parent)
+            if (!allowVariableShadowing)
             {
-                const ScopeRecord& enclosing = queryScope(current);
-                if (enclosing.kind == ScopeKind::Type)
+                for (ScopeId current = scope.parent; current != ScopeId::Invalid; current = queryScope(current).parent)
                 {
-                    break;
-                }
-                const auto entry = enclosing.variables.find(declarator.name);
-                if (entry != enclosing.variables.end() && !entry->second.empty())
-                {
-                    noticeError(SemanticErrorKind::DuplicateDeclaration, sourceUnitId, declarator.range,
-                                {entry->second.front().symbol}, {}, std::nullopt, declarator.name);
-                    break;
+                    const ScopeRecord& enclosing = queryScope(current);
+                    if (enclosing.kind == ScopeKind::Type)
+                    {
+                        break;
+                    }
+                    const auto entry = enclosing.variables.find(declarator.name);
+                    if (entry != enclosing.variables.end() && !entry->second.empty())
+                    {
+                        noticeError(SemanticErrorKind::DuplicateDeclaration, sourceUnitId, declarator.range,
+                                    {entry->second.front().symbol}, {}, std::nullopt, declarator.name);
+                        break;
+                    }
                 }
             }
             TypeId type = baseType;

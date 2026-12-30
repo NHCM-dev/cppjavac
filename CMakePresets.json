@@ -30,7 +30,8 @@
       "toolchainFile": "${sourceDir}/cmake/toolchains/zig-linux.cmake",
       "cacheVariables": {
         "BUILD_SHARED_LIBS": false,
-        "CMAKE_EXE_LINKER_FLAGS": "-static"
+        "CMAKE_EXE_LINKER_FLAGS": "-static",
+        "CMAKE_EXE_LINKER_FLAGS_RELEASE": "-s"
       }
     },
     {

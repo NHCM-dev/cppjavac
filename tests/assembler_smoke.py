@@ -426,6 +426,51 @@ def check_structure_bindings(compiler, javac, env, root):
             raise AssertionError(f"Expected {message!r}: {rejected.stderr}")
 
 
+def check_variable_shadowing(compiler, javac, env, root):
+    source = root / "VariableShadowing.java"
+    source.write_text("""public class VariableShadowing {
+        static void printValues(int value) {
+            {
+                System.out.println(value);
+                long value = 4L;
+                value++;
+                System.out.println(value);
+                {
+                    String value = "inner";
+                    System.out.println(value);
+                }
+                System.out.println(value);
+            }
+            System.out.println(value);
+        }
+        public static void main(String[] args) {
+            printValues(2);
+            int[] item = {7};
+            for (int item : item) {
+                System.out.println(item);
+            }
+            System.out.println(item.length);
+        }
+    }""", encoding="utf-8")
+    output = root / "variable-shadowing"
+    options = ["--compile", "--no-extensions", "-ex:variable-shadowing"]
+    run(compiler, *options, "-o", output, source, env=env)
+    value = run(javac.with_stem("java"), "-Xverify:all", "-cp", output, "VariableShadowing")
+    if value.splitlines() != ["2", "5", "inner", "5", "2", "7", "1"]:
+        raise AssertionError(f"Unexpected variable shadowing results: {value!r}")
+
+    rejected = subprocess.run([compiler, "--compile", "--no-extensions", "--no-output", source], env=env,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    if not rejected.returncode or "duplicate declaration" not in rejected.stderr:
+        raise AssertionError(f"Expected a duplicate declaration with shadowing disabled: {rejected.stderr}")
+
+    source.write_text("class VariableShadowing { void f() { int x = 1; long x = 2L; } }", encoding="utf-8")
+    rejected = subprocess.run([compiler, *options, "--no-output", source], env=env,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    if not rejected.returncode or "duplicate declaration" not in rejected.stderr:
+        raise AssertionError(f"Expected a duplicate declaration in the same scope: {rejected.stderr}")
+
+
 def check_jni_headers(compiler, javac, env, root):
     source = root / "NativeCases.java"
     source.write_text("""package jni_test;
@@ -519,6 +564,7 @@ def main():
         check_implicit_collections(compiler, javac, env, root)
         check_implicit_records(compiler, javac, env, root)
         check_structure_bindings(compiler, javac, env, root)
+        check_variable_shadowing(compiler, javac, env, root)
         check_jni_headers(compiler, javac, env, root)
     print(f"{len(CASES)} cases, {len(result)} results, and {len(OPCODES)} exact bytecode checks passed")
 
